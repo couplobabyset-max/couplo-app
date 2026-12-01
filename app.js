@@ -1590,7 +1590,17 @@ function viewCod(){
     el('tbody',{},...wks.map(k=>{const w=wk[k],p=w.n?w.c/w.n:0;return el('tr',{},el('td',{class:'mono',text:dm(k)+' – '+dm(addDays(k,6))}),el('td',{class:'mono',text:String(w.n)}),el('td',{class:'mono',style:'font-weight:700',text:String(w.c)}),
       el('td',{class:'mono',text:pct(w.c,w.n)}),el('td',{style:'min-width:90px'},el('div',{class:'codbar'},el('i',{style:'width:'+Math.round(p*100/maxP)+'%'}))),el('td',{class:'mono',text:rs(w.ca)}),
       el('td',{class:'mono',text:String(w.dl)}),el('td',{class:'mono',text:String(w.pd)}),el('td',{class:'mono',text:String(w.rt)}))}))))):null;
-  const kpis=el('div',{},flow,share,weekly);const courP=null;
+  /* COD by staff: who takes the most COD orders and how much money is still out */
+  const bs={};os.forEach(o=>{const k=o.staffId||'';const r=bs[k]=bs[k]||{k,n:0,c:0,ca:0,pd:0,pa:0,rt:0,ra:0,pend:0,pa2:0};r.n++;if(o.payment!=='cod')return;
+    r.c++;r.ca+=amt(o);const st=codSt(o);if(st==='paid'){r.pd++;r.pa+=amt(o)}else if(st==='returned'){r.rt++;r.ra+=amt(o)}else{r.pend++;r.pa2+=amt(o)}});
+  const sl=Object.values(bs).filter(r=>r.c).sort((x,y)=>y.ca-x.ca),maxC=Math.max(1,...sl.map(r=>r.ca));
+  const byStaff=sl.length?el('div',{class:'panel'},el('h3',{text:'COD by staff'}),el('p',{class:'hint',text:'Who takes the most COD orders. Pending = not yet paid and not returned (not shipped, on the way or at post office). Return % = returned ÷ COD orders.'}),
+    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Staff','COD orders','COD %','COD amount','','Cash received','Pending','Returned','Return %'].map(t=>el('th',{text:t})))),
+      el('tbody',{},...sl.map((r,i)=>el('tr',{},el('th',{text:(i===0?'🥇 ':'')+nm(r.k)}),el('td',{class:'mono',style:'font-weight:700',text:String(r.c)}),el('td',{class:'mono',text:pct(r.c,r.n)}),
+        el('td',{class:'mono',style:'font-weight:700',text:rs(r.ca)}),el('td',{style:'min-width:90px'},el('div',{class:'codbar'},el('i',{style:'width:'+Math.round(r.ca*100/maxC)+'%'}))),
+        el('td',{class:'mono',text:r.pd+' · '+rs(r.pa)}),el('td',{class:'mono',style:r.pend?'color:#b4690e;font-weight:600':'',text:r.pend+' · '+rs(r.pa2)}),
+        el('td',{class:'mono',style:r.rt?'color:#c0392b':'',text:r.rt+' · '+rs(r.ra)}),el('td',{class:'mono',style:r.rt?'color:#c0392b;font-weight:600':'',text:pct(r.rt,r.c)}))))))):null;
+  const kpis=el('div',{},flow,byStaff,share,weekly);const courP=null;
   /* list */
   const box=el('div');
   const draw=()=>{
