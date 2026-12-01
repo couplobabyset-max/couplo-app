@@ -1773,9 +1773,10 @@ function aiContext_(mgr, can, n) {
     parts.push('ORDER TOTALS BY MONTH (all history; month, staff, type, orders, amount Rs):\n' +
       aiCsv_(['month', 'staff', 'type', 'orders', 'amount'], Object.keys(mon).sort().map(function (k) { var q = k.split('|'); return [q[0], q[1], q[2], mon[k].n, Math.round(mon[k].amt)]; })));
     var repeat = {};
-    orders.forEach(function (o) { var c = aiCustCode_(o.phone, o.customer); if (c) repeat[c] = (repeat[c] || 0) + 1; });
-    var rep = Object.keys(repeat).filter(function (c) { return repeat[c] > 1; });
-    parts.push('REPEAT CUSTOMERS (all history): ' + rep.length + ' customers ordered more than once, out of ' + Object.keys(repeat).length + ' customers.');
+    // repeat = ordered on 2+ different days; several orders the same day (A/B numbers, Premium + Affordable split) are one purchase
+    orders.forEach(function (o) { var c = aiCustCode_(o.phone, o.customer); if (c) { repeat[c] = repeat[c] || {}; repeat[c][String(o.date || '').slice(0, 10)] = 1; } });
+    var rep = Object.keys(repeat).filter(function (c) { return Object.keys(repeat[c]).length > 1; });
+    parts.push('REPEAT CUSTOMERS (all history): ' + rep.length + ' customers ordered again on a later day, out of ' + Object.keys(repeat).length + ' customers (same-day multiple orders count as one purchase).');
   }
   if (sh_('Issues') && (can('orders') || can('work') || can('arena'))) {
     var iss = rows_('Issues').filter(function (r) { return r.date >= from; });
