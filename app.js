@@ -987,15 +987,15 @@ function orderForm(o,onSave,extra){
   const total=()=>lines.reduce((t,r)=>t+(Number(r.am.value)||0),0);
   const showTotal=()=>{totalEl.textContent=rs(total())};
   const priceOf=(name,ty)=>{const p=products.find(p=>p.type===ty&&pkey(p.name)===name);return p?+p.price||0:0};
-  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (same customer). Enter the Premium order No. and the Affordable order No. (each from its own series).'});
+  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (Premium and Affordable) with the SAME order number. Enter just one order No.'});
   /* Order No. = staff letter + month (2 letters) + number, e.g. VNB0102 (V = staff, NB = November). Nothing after the number:
-     no space, no A / B. Premium + Affordable → 2 orders, so a 2nd Order No. box opens for the other part. */
+     no space, no A / B. Premium + Affordable → 2 orders with the same order number. */
   const noBox={ready:false};
   const tName=t=>t==='affordable'?'Affordable':'Premium';
   const isMixed=()=>new Set(lines.map(r=>r.type)).size>1;
   const firstType=()=>o.id?type0:'premium', otherType=()=>firstType()==='premium'?'affordable':'premium';
   const showMix=()=>{const m=isMixed();mixNote.hidden=!m;if(!noBox.ready)return;
-    lon.firstChild.textContent=m?tName(firstType())+' order No.':'Order No.';lon2.hidden=!m;lon2.firstChild.textContent=tName(otherType())+' order No.';
+    lon.firstChild.textContent='Order No.';lon2.hidden=true;lon2.firstChild.textContent=tName(otherType())+' order No.';
 };
   const fillLine=r=>{
     const list=products.filter(p=>p.type===r.type&&p.active!==false);
@@ -1061,10 +1061,9 @@ function orderForm(o,onSave,extra){
     /* group the lines by type: one group = one order. Mixed → 2 orders; the order being edited keeps its own type's lines */
     const groups=['premium','affordable'].map(t=>({type:t,its:items.filter(i=>i.type===t).map(({type,...i})=>i)})).filter(g=>g.its.length);
     if(o.id&&groups.length>1)groups.sort((a,b)=>(b.type===type0)-(a.type===type0));
-    const no1=on.value.toUpperCase(), no2=on2.value.toUpperCase();
-    const e1=noErr(no1,o.orderNo);if(e1){toast((groups.length>1?tName(groups[0].type)+' order No.: ':'')+e1);on.focus();return}
-    if(groups.length>1){const e2=noErr(no2,'');if(e2){toast(tName(groups[1].type)+' order No.: '+e2);on2.focus();return}
-      if(no1===no2){toast('Premium and Affordable need 2 different order numbers.');on2.focus();return}}
+    const no1=on.value.toUpperCase(), no2=no1;  /* Premium + Affordable share one order number */
+    const e1=noErr(no1,o.orderNo);if(e1){toast(e1);on.focus();return}
+    if(groups.length>1&&!/^[A-Z]{3,4}\d+$/.test(no1)){toast('Order No. must be letters + number only, like FNB12 — no A / B.');on.focus();return}
     const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?no1:no2,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
       product:its.map(i=>i.product).join(' + '),qty:its.reduce((t,i)=>t+i.qty,0),amount:its.reduce((t,i)=>t+i.amount,0),items:its.length>1?its:[],type:g.type,payment:pay,note:nt.value.trim()};
       if(!first){delete d.id;['createdAt','designStartAt','designDoneAt','dispatchedAt','awb','courier','codStatus','trackBy','trackAt','ipStatus','ipLast','ipAt'].forEach(k=>delete d[k])}
@@ -2562,7 +2561,7 @@ function viewOrders(){
   const filters=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Filter sales'}),active?el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{of={staff:'',type:'',district:'',product:'',sent:'',pay:'',from:'',to:''};renderAdmin()}}):null),
     el('div',{class:'form2'},fsel('staff','Staff',salesStaff().concat(staff.filter(s=>!s.sales&&base.some(o=>o.staffId===s.id))).map(s=>[s.id,s.name])),fsel('type','Type',[['premium','Premium'],['affordable','Affordable']]),
       fsel('district','District',uniq('district').map(v=>[v,v])),fsel('product','Product',[...new Set(orderLines(base).map(o=>pkey(o.product)).filter(Boolean))].sort().map(v=>[v,v])),fsel('sent','Dispatched',[['yes','Sent'],['no','Not sent']]),fsel('pay','Payment',[['prepaid','Prepaid'],['cod','COD'],['none','Not marked']]),fdate('from','From date'),fdate('to','To date')));
-  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn',type:'button',text:'🔗 Merge same-day',title:'Same customer, same day, A / B / C orders → one order',onclick:mergeSheet}),el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
+  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn',type:'button',text:'🔗 Merge same-day',title:'Same customer, same day: A / B / C orders → one order number',onclick:mergeSheet}),el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
     el('div',{class:'stats'},el('div',{},el('b',{class:'mono',text:String(src.length)}),el('span',{text:'Orders'})),el('div',{},el('b',{class:'mono',text:rs(total)}),el('span',{text:'Sales'})),
       el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='premium').length)}),el('span',{text:'Premium'})),el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='affordable').length)}),el('span',{text:'Affordable'})),
       el('div',{},el('b',{class:'mono',text:String(Object.keys(custs).length)}),el('span',{text:'Customers'})),el('div',{},el('b',{class:'mono',text:String(repeat.length)}),el('span',{text:'Repeat customers'}))),
@@ -2581,24 +2580,28 @@ function viewOrders(){
     rows.length>300?el('p',{class:'hint',text:'Showing the newest 300. Use search to find older ones.'}):null);
   return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
 }
-/* ---------- merge same-day orders: same phone + same date + same type (VNB02A, VNB02B, VNB02C) → one order with all products ----------
-   Only the same staff's orders (each staff has own prefix: VNB…). Premium and Affordable stay separate. Different tracking numbers (separate parcels) are not merged. */
+/* ---------- merge same-day orders: same phone + same date + same staff → ONE order number (no A / B / C) ----------
+   Inside that, Premium lines become one order and Affordable lines one order — both carry the same order number.
+   Also cleans a single order that still has a letter after the number (NNB27A → NNB27). Different tracking numbers inside one type = separate parcels, not merged. */
+const baseNo=n=>{const x=String(n||'').toUpperCase().replace(/[\s\-]+/g,''),m=x.match(/^([A-Z]{3,4}\d+)[A-Z,]*$/);return m?m[1]:x};
 function mergeGroups(all){
-  const g={};all.forEach(o=>{const k=custKey(o);if(!k||k[0]!=='p'||!o.date)return;const key=k+'|'+o.date+'|'+(o.type==='affordable'?'affordable':'premium')+'|'+(o.staffId||'');(g[key]=g[key]||[]).push(o)});
-  return Object.values(g).filter(os=>os.length>1).map(os=>{
-    os.sort((a,b)=>String(a.orderNo||'').localeCompare(String(b.orderNo||''))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
-    const awbs=[...new Set(os.map(o=>String(o.awb||'').trim().toUpperCase()).filter(Boolean))];
-    const keep=os.find(o=>o.awb)||os.find(o=>o.designDoneAt)||os[0];
-    const nos=os.map(o=>String(o.orderNo||'').trim().toUpperCase()),base=nos.map(n=>{const x=n.replace(/[\s\-]+/g,''),m=x.match(/^([A-Z]{3,4}\d+)[A-Z,]*$/);return m?m[1]:x});
-    const no=base.every(b=>b&&b===base[0])?base[0]:String(keep.orderNo||'');
-    const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0}))).filter(i=>i.product);
-    const first=f=>(os.find(o=>o[f])||{})[f]||'';
-    const data={...keep,orderNo:no,customer:keep.customer||first('customer'),phone:keep.phone||first('phone'),district:keep.district||first('district'),pincode:keep.pincode||first('pincode'),
-      product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],
-      payment:os.some(o=>o.payment==='cod')?'cod':(keep.payment||first('payment')),dispatched:os.some(o=>String(o.dispatched).toUpperCase()==='TRUE'),
-      note:[...new Set(os.map(o=>String(o.note||'').trim()).filter(Boolean))].join(' · ')};
-    return{os,keep,data,drop:os.filter(o=>o!==keep),block:awbs.length>1?'Different tracking numbers — separate parcels, not merged.':'',staffName:''};
-  }).sort((a,b)=>b.keep.date.localeCompare(a.keep.date));
+  const cl={};all.forEach(o=>{const k=custKey(o);if(!k||k[0]!=='p'||!o.date)return;const key=k+'|'+o.date+'|'+(o.staffId||'');(cl[key]=cl[key]||[]).push(o)});
+  const out=[];
+  Object.values(cl).forEach(c=>{
+    c.sort((a,b)=>baseNo(a.orderNo).localeCompare(baseNo(b.orderNo))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+    const no=baseNo((c.find(o=>/^[A-Z]{3,4}\d+/.test(baseNo(o.orderNo)))||c[0]).orderNo);
+    ['premium','affordable'].forEach(t=>{const os=c.filter(o=>(o.type==='affordable'?'affordable':'premium')===t);if(!os.length)return;
+      if(os.length===1&&String(os[0].orderNo||'').trim().toUpperCase()===no)return;   /* already clean */
+      const awbs=[...new Set(os.map(o=>String(o.awb||'').trim().toUpperCase()).filter(Boolean))];
+      const keep=os.find(o=>o.awb)||os.find(o=>o.designDoneAt)||os[0];
+      const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0}))).filter(i=>i.product);
+      const first=f=>(os.find(o=>o[f])||{})[f]||'';
+      const data=os.length===1?{...keep,orderNo:no}:{...keep,orderNo:no,customer:keep.customer||first('customer'),phone:keep.phone||first('phone'),district:keep.district||first('district'),pincode:keep.pincode||first('pincode'),
+        product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],
+        payment:os.some(o=>o.payment==='cod')?'cod':(keep.payment||first('payment')),dispatched:os.some(o=>String(o.dispatched).toUpperCase()==='TRUE'),
+        note:[...new Set(os.map(o=>String(o.note||'').trim()).filter(Boolean))].join(' · ')};
+      out.push({os,keep,data,drop:os.filter(o=>o!==keep),block:awbs.length>1?'Different tracking numbers — separate parcels, not merged.':'',staffName:''})})});
+  return out.sort((a,b)=>b.keep.date.localeCompare(a.keep.date));
 }
 async function mergeOne(G){
   await call('saveOrder',{adminPin,order:G.data});
@@ -2607,13 +2610,13 @@ async function mergeOne(G){
 function mergeSheet(){
   const body=el('div',{},el('div',{class:'empty',text:'Loading all orders…'}));
   openOv(el('h2',{text:'Merge same-day orders'}),
-    el('p',{class:'hint',text:'Same customer (phone), same day, same staff, same type → one order with all products and the total amount. Premium and Affordable stay separate. The other order rows are deleted.'}),
+    el('p',{class:'hint',text:'Same customer (phone), same day, same staff → one order number, no A / B / C. Premium products become one order and Affordable products one order — both with the same number. Extra rows are deleted. A single order with a letter after the number (NNB27A) is changed to NNB27.'}),
     body,el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:()=>{closeOv();allOrdersCache=null;reload()}})));
   $('#sheet').style.maxWidth='760px';
   const nm=id=>(staff.find(s=>s.id===id)||{name:id||'—'}).name;
   const draw=()=>{
     const G=mergeGroups(allOrdersCache||[]),ok=G.filter(g=>!g.block);
-    if(!G.length){body.replaceChildren(el('div',{class:'empty',text:'Nothing to merge — no customer has 2+ orders of the same type on the same day.'}));return}
+    if(!G.length){body.replaceChildren(el('div',{class:'empty',text:'Nothing to merge — every order already has one clean number.'}));return}
     const all=el('button',{class:'btn primary',type:'button',text:'Merge all ('+ok.length+')',disabled:!ok.length,onclick:async()=>{
       if(all.dataset.sure!=='1'){all.dataset.sure='1';all.textContent='Tap again — merge '+ok.length+' groups';return}
       all.disabled=true;let n=0;try{for(const g of ok){all.textContent='Merging '+(++n)+' / '+ok.length+'…';await mergeOne(g)}toast('Merged '+ok.length+' groups')}
