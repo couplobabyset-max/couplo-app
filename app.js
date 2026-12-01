@@ -975,52 +975,54 @@ function orderForm(o,onSave,extra){
       if(!di.value.trim()&&j.district){const dd=pkey(j.district);di.value=DISTRICTS.find(x=>x===dd||dd.includes(x))||dd}}
     catch(e){pcInfo.textContent=/not set|Unknown action/i.test(e.message)?'':'Pincode check: '+e.message}};
   pc.addEventListener('input',()=>{clearTimeout(pcCheck._t);pcCheck._t=setTimeout(pcCheck,350)});if(o.pincode)setTimeout(pcCheck,0);
-  /* Type first, then one or more products. Each product line has its own qty and ₹; the total adds up by itself. */
-  let type=o.type==='affordable'?'affordable':'premium';
-  const type0=type;
-  const tyBox=el('div',{class:'seg',role:'radiogroup','aria-label':'Type'});
+  /* One or more products. Each product line has its own Premium / Affordable, qty and ₹; the total adds up by itself.
+     When one customer buys both Premium and Affordable, it is saved as 2 orders (each gets its own order number). */
+  const type0=o.type==='affordable'?'affordable':'premium';
   const lines=[], linesBox=el('div',{style:'display:grid;gap:10px'});
   const totalEl=el('b',{class:'mono',style:'font-size:18px'});
   const total=()=>lines.reduce((t,r)=>t+(Number(r.am.value)||0),0);
   const showTotal=()=>{totalEl.textContent=rs(total())};
-  const priceOf=name=>{const p=products.find(p=>p.type===type&&pkey(p.name)===name);return p?+p.price||0:0};
+  const priceOf=(name,ty)=>{const p=products.find(p=>p.type===ty&&pkey(p.name)===name);return p?+p.price||0:0};
+  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders, each with its own order number (same customer).'});
+  const showMix=()=>{mixNote.hidden=new Set(lines.map(r=>r.type)).size<2};
   const fillLine=r=>{
-    const list=products.filter(p=>p.type===type&&p.active!==false);
-    const opts=[el('option',{value:'',text:'— Choose product —'}),...list.map(p=>el('option',{value:pkey(p.name),text:p.name}))];
-    const keep=r.cur&&type===type0;
+    const list=products.filter(p=>p.type===r.type&&p.active!==false);
+    const opts=[el('option',{value:'',text:'— Choose '+(r.type==='affordable'?'affordable':'premium')+' product —'}),...list.map(p=>el('option',{value:pkey(p.name),text:p.name}))];
+    const keep=r.cur&&r.type===r.type0;
     if(keep&&!list.some(p=>pkey(p.name)===r.cur))opts.push(el('option',{value:r.cur,text:r.cur}));
     opts.push(el('option',{value:'__other',text:'Other (type name)…'}));
     r.pr.replaceChildren(...opts);r.pr.value=keep?r.cur:'';r.other.hidden=true};
   const renum=()=>lines.forEach((r,i)=>{r.num.textContent='Product '+(i+1);r.rm.hidden=lines.length<2});
-  const autoPrice=r=>{if(r.touched)return;const pz=priceOf(r.pr.value);if(pz){r.am.value=pz*(Number(r.qt.value)||1);showTotal()}};
+  const autoPrice=r=>{if(r.touched)return;const pz=priceOf(r.pr.value,r.type);if(pz){r.am.value=pz*(Number(r.qt.value)||1);showTotal()}};
   const addLine=(x,focus)=>{x=x||{};
     const n=lines.length;
-    const r={cur:pkey(x.product),touched:!!x.amount,
+    const ty=x.type==='affordable'||x.type==='premium'?x.type:(n?lines[n-1].type:type0);
+    const r={cur:pkey(x.product),touched:!!x.amount,type:ty,type0:ty,tyBox:el('div',{class:'seg',role:'radiogroup','aria-label':'Type',style:'margin:0'}),
       pr:el('select',{id:'o-pr'+(n?'-'+n:''),'aria-label':'Product'}),
       other:el('input',{type:'text',placeholder:'Type the product name',autocomplete:'off',hidden:true,'aria-label':'Product name'}),
       qt:el('input',{type:'number',min:'1',inputmode:'numeric',value:x.qty||1,'aria-label':'Qty'}),
       am:el('input',{type:'number',min:'0',inputmode:'numeric',value:x.amount||'',placeholder:'₹','aria-label':'Amount ₹'}),
       num:el('b',{})};
-    r.rm=el('button',{class:'btn',type:'button',text:'✕ Remove',style:'padding:6px 10px;font-size:13px',onclick:()=>{lines.splice(lines.indexOf(r),1);r.box.remove();renum();showTotal()}});
+    r.rm=el('button',{class:'btn',type:'button',text:'✕ Remove',style:'padding:6px 10px;font-size:13px',onclick:()=>{lines.splice(lines.indexOf(r),1);r.box.remove();renum();showTotal();showMix()}});
+    const drawLT=()=>{r.tyBox.replaceChildren(...[['premium','Premium'],['affordable','Affordable']].map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(r.type===v),class:'segbtn'+(r.type===v?' on':''),text:t,
+      onclick:()=>{if(r.type===v)return;r.type=v;drawLT();fillLine(r);if(!r.touched){r.am.value='';showTotal()}showMix()}})));r.box&&(r.box.style.borderColor=r.type==='affordable'?'#b4690e':'')};
     r.pr.onchange=()=>{r.other.hidden=r.pr.value!=='__other';if(!r.other.hidden)r.other.focus();autoPrice(r)};
     r.qt.oninput=()=>autoPrice(r);
     r.am.oninput=()=>{r.touched=true;showTotal()};
     r.box=el('div',{style:'border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:6px'},
       el('div',{style:'display:flex;justify-content:space-between;align-items:center'},r.num,r.rm),
-      r.pr,r.other,
+      r.tyBox,r.pr,r.other,
       el('div',{style:'display:grid;grid-template-columns:90px 1fr;gap:8px'},
         el('label',{class:'f'},'Qty',r.qt),el('label',{class:'f'},'Amount ₹',r.am)));
-    fillLine(r);lines.push(r);linesBox.append(r.box);renum();showTotal();if(focus)r.pr.focus()};
+    drawLT();fillLine(r);lines.push(r);linesBox.append(r.box);renum();showTotal();showMix();if(focus)r.pr.focus()};
   const start=itemsOf(o).length?itemsOf(o):[{product:o.product||'',qty:+o.qty||1,amount:+o.amount||0}];
   start.forEach(x=>addLine(x));
   const addBtn=el('button',{class:'btn',type:'button',text:'+ Add product',onclick:()=>addLine({},true)});
-  const drawType=()=>tyBox.replaceChildren(...[['premium','Premium'],['affordable','Affordable']].map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(type===v),class:'segbtn'+(type===v?' on':''),text:t,onclick:()=>{if(type===v)return;type=v;drawType();lines.forEach(fillLine)}})));
-  drawType();
   let pay=o.payment==='cod'||o.payment==='prepaid'?o.payment:'';
   const payBox=el('div',{class:'seg',role:'radiogroup','aria-label':'Payment'});
   const drawPay=()=>payBox.replaceChildren(...[['prepaid','Prepaid'],['cod','COD (cash on delivery)']].map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(pay===v),class:'segbtn'+(pay===v?' on':''),text:t,onclick:()=>{pay=v;drawPay()}})));
   drawPay();
-  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,
+  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
     el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl));
   const [nt,lnt]=f('o-nt','Note (optional)',{type:'text',value:o.note||''});
   const [on,lon]=f('o-no','Order No. (empty = automatic)',{type:'text',value:o.orderNo||'',autocomplete:'off',style:'text-transform:uppercase'});
@@ -1032,20 +1034,29 @@ function orderForm(o,onSave,extra){
     if(d.length===c[0].length+c[2]&&d.startsWith(c[0]))d=d.slice(c[0].length);
     if(d.length!==c[2])return null;return c[0]==='91'?d:c[0]+d};
   btn.onclick=async()=>{
-    const items=lines.map(r=>({product:r.pr.value==='__other'?pkey(r.other.value):r.pr.value,qty:Math.max(1,Number(r.qt.value)||1),amount:Number(r.am.value)||0}));
+    const items=lines.map(r=>({product:r.pr.value==='__other'?pkey(r.other.value):r.pr.value,qty:Math.max(1,Number(r.qt.value)||1),amount:Number(r.am.value)||0,type:r.type}));
     if(!items.length){toast('Add at least one product.');return}
     if(items.some(i=>!i.product)){toast('Choose the product in every line (or remove the empty one).');return}
-    const data={...o,orderNo:on.value.trim().toUpperCase(),dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
-      product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],type,payment:pay,note:nt.value.trim()};
+    /* group the lines by type: one group = one order. Mixed → 2 orders; the order being edited keeps its own type's lines */
+    const groups=['premium','affordable'].map(t=>({type:t,its:items.filter(i=>i.type===t).map(({type,...i})=>i)})).filter(g=>g.its.length);
+    if(o.id&&groups.length>1)groups.sort((a,b)=>(b.type===type0)-(a.type===type0));
+    const typedNo=on.value.trim().toUpperCase();
+    if(groups.length>1&&typedNo&&!o.id){toast('Premium + Affordable makes 2 orders — leave Order No. empty so each gets its own number.');return}
+    const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?typedNo:'',dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
+      product:its.map(i=>i.product).join(' + '),qty:its.reduce((t,i)=>t+i.qty,0),amount:its.reduce((t,i)=>t+i.amount,0),items:its.length>1?its:[],type:g.type,payment:pay,note:nt.value.trim()};
+      if(!first){delete d.id;['createdAt','designStartAt','designDoneAt','dispatchedAt','awb','courier','codStatus','trackBy','trackAt','ipStatus','ipLast','ipAt'].forEach(k=>delete d[k])}
+      return d};
+    const parts=groups.map((g,i)=>mk(g,i===0)), data=parts[0];
     if(!pay){toast('Choose Prepaid or COD.');return}
     if(!data.customer&&!data.phone){toast('Enter the customer name or phone.');return}
     if(data.phone===null){const c=CC.find(c=>c[0]===ccs.value);toast('Phone number needs '+c[2]+' digits for '+c[1].split(' ')[1]+'.');return}
     if(data.pincode&&data.pincode.length!==6){toast('Pincode needs 6 digits.');return}
     btn.disabled=true;btn.textContent='Saving…';
-    try{await onSave(data)}catch(e){toast('Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
+    let done=0;
+    try{for(const d of parts){await onSave(d);done++}if(parts.length>1)setTimeout(()=>toast('Saved as 2 orders — Premium + Affordable (separate order numbers)'),1200)}
+    catch(e){toast(done?'First order saved, but the '+parts[done].type+' part did not: '+e.message+' — add it again as a new order.':'Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
   };
   return el('div',{class:'panel'},el('h3',{text:o.id?'Edit order '+(o.orderNo||''):'New order'}),
-    el('div',{class:'f'},'Type',tyBox),
     el('div',{class:'f'},'Payment',payBox),
     el('div',{class:'form2'},lpr,lon,lnm,lph,ldi,lpc),lnt,ldp,btn);
 }
