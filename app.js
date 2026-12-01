@@ -1539,7 +1539,7 @@ function trackCell(o,onSent){
   const cr=cod?el('span',{class:'hint',style:'margin:0;white-space:nowrap',text:'India Post'}):el('select',{'aria-label':'Courier '+(o.orderNo||'')},el('option',{value:'',text:'Courier…'}),...TRACK_COURIERS.map(c=>el('option',{value:c,text:c,selected:(o.courier||'')===c})));
   const aw=el('input',{type:'text',value:o.awb||'',placeholder:'Tracking no.','aria-label':'Tracking '+(o.orderNo||''),style:'min-width:120px;text-transform:uppercase'});
   pasteScan(aw);
-  const scb=el('button',{class:'btn',type:'button',text:'📷','aria-label':'Scan tracking '+(o.orderNo||''),onclick:()=>scanCode(t=>{aw.value=t;toast('Scanned: '+t)})});
+  const scb=el('span',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',text:'📷',title:'Scan with camera','aria-label':'Scan tracking '+(o.orderNo||''),onclick:()=>scanCode(t=>{aw.value=t;toast('Scanned: '+t)})}),photoBtn(t=>{aw.value=t},'🖼'));
   const sv=el('button',{class:'btn primary',type:'button',text:'Save',onclick:async()=>{
     const courier=cod?'India Post':cr.value;
     if(aw.value.trim()&&!courier){toast('Pick the courier.');cr.focus();return}
@@ -1616,7 +1616,7 @@ function viewCod(){
         const cr=el('input',{type:'text',value:COD_COURIER,readonly:true,title:'COD orders always go by India Post','aria-label':'Courier '+(o.orderNo||''),style:'min-width:110px;background:#f3f0f7'});
         const aw=el('input',{type:'text',value:o.awb||'',placeholder:'Tracking no.','aria-label':'Tracking '+(o.orderNo||''),style:'min-width:120px;text-transform:uppercase'});
         pasteScan(aw);
-        const scb=el('button',{class:'btn',type:'button',text:'📷','aria-label':'Scan tracking '+(o.orderNo||''),onclick:()=>scanCode(t=>{aw.value=t;toast('Scanned: '+t)})});
+        const scb=el('span',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',text:'📷',title:'Scan with camera','aria-label':'Scan tracking '+(o.orderNo||''),onclick:()=>scanCode(t=>{aw.value=t;toast('Scanned: '+t)})}),photoBtn(t=>{aw.value=t},'🖼'));
         const put=async(cs,btns)=>{btns.forEach(x=>x.disabled=true);try{const j=await call('setCod',{adminPin,id:o.id,codStatus:cs,courier:COD_COURIER,awb:aw.value});Object.assign(o,j.order||{codStatus:cs,courier:COD_COURIER,awb:aw.value.trim().toUpperCase()});toast((o.orderNo||'Order')+' · '+(COD_ST.find(x=>x[0]===cs)||['',''])[1]);renderAdmin()}
           catch(e){toast(/Unknown action|No access/i.test(e.message)?'Update the sheet script (Code.gs) first.':'Could not save: '+e.message);btns.forEach(x=>x.disabled=false)}};
         const cs0=codSt(o),dOn=cs0==='delivered'||cs0==='paid',pOn=cs0==='paid',rt=cs0==='returned';
@@ -2407,11 +2407,34 @@ async function scanImage(file){
   const H=await loadScanLib();let d=document.getElementById('scanfile');if(!d){d=el('div',{id:'scanfile',style:'display:none'});document.body.append(d)}
   const q=new H('scanfile');try{return awbFrom(await q.scanFile(file,false))}catch(e){throw new Error('No barcode or QR found in this photo. Try a clearer, straight photo.')}finally{try{q.clear()}catch(e){}}
 }
-function photoBtn(onDone,label){const inp=el('input',{type:'file',accept:'image/*',style:'display:none',onchange:async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Reading the photo…');try{const t=await scanImage(f);onDone(t);toast('Read: '+t)}catch(er){toast(er.message)}}});
-  return el('span',{},inp,el('button',{class:'btn',type:'button',text:label||'🖼 From photo',onclick:()=>inp.click()}))}
+/* tracking no. from a photo / screenshot: barcode first; if none (small WhatsApp photo), read the printed text */
+async function trkFromFile(file){
+  try{return await scanImage(file)}catch(e){}
+  toast('Reading the text on the photo… (few seconds)');
+  const f=await readSlip(file,()=>{});if(f&&f.awb)return f.awb;
+  throw new Error('No tracking number found in this photo. Try a clearer photo or type it.')}
+/* tracking no. from pasted / dropped text (e.g. a WhatsApp message): pick the number out of the sentence */
+function trkFromText(t){t=String(t||'');const m=t.match(TRK_RE);if(m)return(m[1]+m[2]+m[3]).toUpperCase();
+  if(!/\s/.test(t.trim()))return '';
+  const runs=(t.match(/\b[A-Z0-9]{8,16}\b/gi)||[]).filter(x=>/\d/.test(x)&&!/^[6-9]\d{9}$/.test(x)&&!/^\d{6}$/.test(x));
+  return runs.length?runs.sort((a,b)=>b.length-a.length)[0].toUpperCase():''}
+function photoBtn(onDone,label){const inp=el('input',{type:'file',accept:'image/*',style:'display:none',onchange:async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Reading the photo…');try{const t=await trkFromFile(f);onDone(t);toast('Read: '+t)}catch(er){toast(er.message)}}});
+  return el('span',{},inp,el('button',{class:'btn',type:'button',text:label||'🖼 From photo',title:'Pick a photo / screenshot of the slip',onclick:()=>inp.click()}))}
 /* Ctrl+V a receipt photo into a tracking box */
-function pasteScan(input){input.addEventListener('paste',async e=>{const it=[...(e.clipboardData||{}).items||[]].find(x=>x.type&&x.type.startsWith('image/'));if(!it)return;e.preventDefault();toast('Reading the pasted photo…');
-  try{input.value=await scanImage(it.getAsFile());input.dispatchEvent(new Event('input'));toast('Read: '+input.value)}catch(er){toast(er.message)}})}
+/* tracking box: paste a photo (copied from WhatsApp), paste a whole WhatsApp message, or drag a photo / text onto it */
+function pasteScan(input){
+  const put=v=>{input.value=v;input.dispatchEvent(new Event('input'));toast('Read: '+v)};
+  const fromFile=async f=>{toast('Reading the photo…');input.classList.add('busy');try{put(await trkFromFile(f))}catch(er){toast(er.message)}finally{input.classList.remove('busy')}};
+  input.addEventListener('paste',async e=>{const cd=e.clipboardData||{};const it=[...(cd.items||[])].find(x=>x.type&&x.type.startsWith('image/'));
+    if(it){e.preventDefault();fromFile(it.getAsFile());return}
+    const t=trkFromText(cd.getData&&cd.getData('text'));if(t){e.preventDefault();put(t)}});
+  input.addEventListener('dragover',e=>{e.preventDefault();input.style.outline='2px dashed var(--accent)'});
+  input.addEventListener('dragleave',()=>{input.style.outline=''});
+  input.addEventListener('drop',e=>{e.preventDefault();input.style.outline='';const dt=e.dataTransfer||{};
+    const f=[...(dt.files||[])].find(x=>x.type&&x.type.startsWith('image/'));if(f){fromFile(f);return}
+    const raw=dt.getData&&dt.getData('text');const t=trkFromText(raw)||awbFrom(raw);if(t)put(t)});
+  if(!input.placeholder||/^Tracking/.test(input.placeholder))input.placeholder='Tracking no. · paste / drop photo';
+}
 /* ---------- Read courier slip photos (OCR) ----------
    A barcode in a WhatsApp photo is usually too small to scan, but the printed text can be read.
    Reads the tracking no. (India Post EL…IN etc.), the customer's phone numbers and the COD amount,
