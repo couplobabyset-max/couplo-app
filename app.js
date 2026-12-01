@@ -986,7 +986,7 @@ function orderForm(o,onSave,extra){
   const total=()=>lines.reduce((t,r)=>t+(Number(r.am.value)||0),0);
   const showTotal=()=>{totalEl.textContent=rs(total())};
   const priceOf=(name,ty)=>{const p=products.find(p=>p.type===ty&&pkey(p.name)===name);return p?+p.price||0:0};
-  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (same customer). Premium No. like VNB0102, Affordable No. with A in front like AVNB0102.'});
+  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (same customer). Enter the Premium order No. and the Affordable order No. (each from its own series).'});
   /* Order No. = staff letter + month (2 letters) + number, e.g. VNB0102 (V = staff, NB = November). Nothing after the number:
      no space, no A / B. Premium + Affordable → 2 orders, so a 2nd Order No. box opens for the other part. */
   const noBox={ready:false};
@@ -994,8 +994,8 @@ function orderForm(o,onSave,extra){
   const isMixed=()=>new Set(lines.map(r=>r.type)).size>1;
   const firstType=()=>o.id?type0:'premium', otherType=()=>firstType()==='premium'?'affordable':'premium';
   const showMix=()=>{const m=isMixed();mixNote.hidden=!m;if(!noBox.ready)return;
-    lon.firstChild.textContent=m?tName(firstType())+' order No.':'Order No.';lon2.hidden=!m;lon2.firstChild.textContent=tName(otherType())+' order No.';if(m)sync2();
-    on.placeholder=(m?firstType():lines.length&&lines[0].type)==='affordable'?'e.g. AVNB0102':'e.g. VNB0102';on2.placeholder=otherType()==='affordable'?'e.g. AVNB0102':'e.g. VNB0102'};
+    lon.firstChild.textContent=m?tName(firstType())+' order No.':'Order No.';lon2.hidden=!m;lon2.firstChild.textContent=tName(otherType())+' order No.';
+};
   const fillLine=r=>{
     const list=products.filter(p=>p.type===r.type&&p.active!==false);
     const opts=[el('option',{value:'',text:'— Choose '+(r.type==='affordable'?'affordable':'premium')+' product —'}),...list.map(p=>el('option',{value:pkey(p.name),text:p.name}))];
@@ -1036,20 +1036,15 @@ function orderForm(o,onSave,extra){
   const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
     el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl));
   const [nt,lnt]=f('o-nt','Note (optional)',{type:'text',value:o.note||''});
-  const [on,lon]=f('o-no','Order No.',{type:'text',value:o.orderNo||'',placeholder:'e.g. VNB0102',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
-  const [on2,lon2]=f('o-no2','Affordable order No.',{type:'text',value:'',placeholder:'e.g. VNB0103',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
+  const [on,lon]=f('o-no','Order No.',{type:'text',value:o.orderNo||'',placeholder:'e.g. FNB12',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
+  const [on2,lon2]=f('o-no2','Affordable order No.',{type:'text',value:'',placeholder:'e.g. MNB07',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
   lon2.hidden=true;
-  /* Premium: VNB0102 (3 letters + number). Affordable: A in front → AVNB0102 (4 letters + number). */
-  const noErr=(v,old,ty)=>{if(o.id&&v===String(old||'').toUpperCase()&&v)return '';  /* old numbers (e.g. VNB02A) stay as they are when not changed */
-    const af=ty==='affordable',eg=af?'AVNB0102':'VNB0102';
-    if(!v)return 'Enter the order number (e.g. '+eg+').';
-    if(/\s/.test(v))return 'Remove the space in the order number — nothing after the number.';
-    if(af&&!/^A[A-Z]{3}\d+$/.test(v))return 'Affordable order No. must start with A, like AVNB0102 (A + 3 letters + number) — nothing after the number.';
-    if(!af&&!/^[A-Z]{3}\d+$/.test(v))return 'Premium order No. must be 3 letters + number only, like VNB0102 — no A in front, no A / B after.';
+  /* Order No. = staff's own letters (3–4) + number: FNB12, MNB07, PSNB15. No space, no A / B after the number. */
+  const noErr=(v,old)=>{if(o.id&&v===String(old||'').toUpperCase()&&v)return '';  /* old numbers (e.g. BNB37 A) stay as they are when not changed */
+    if(!v)return 'Enter the order number (e.g. FNB12).';
+    if(/\s/.test(v))return 'Remove the space in the order number — like FNB12, nothing after the number.';
+    if(!/^[A-Z]{3,4}\d+$/.test(v))return 'Order No. must be letters + number only, like FNB12 or PSNB15 — no A / B or anything after the number.';
     return ''};
-  /* mixed order: the other part's number fills itself — same number with / without the A in front (can be changed) */
-  const sync2=()=>{if(on2.touched)return;const v=on.value.toUpperCase().trim();on2.value=!v?'':firstType()==='premium'?'A'+v:v.replace(/^A/,'')};
-  on.addEventListener('input',sync2);on2.addEventListener('input',()=>{on2.touched=!!on2.value});
   noBox.ready=true;showMix();
   const dp=el('input',{id:'o-dp',type:'checkbox'});dp.checked=o.dispatched==='TRUE'||o.dispatched===true;
   const ldp=el('label',{for:'o-dp',style:'display:flex;gap:8px;align-items:center;font-weight:500'},dp,'Dispatched');
@@ -1066,9 +1061,9 @@ function orderForm(o,onSave,extra){
     const groups=['premium','affordable'].map(t=>({type:t,its:items.filter(i=>i.type===t).map(({type,...i})=>i)})).filter(g=>g.its.length);
     if(o.id&&groups.length>1)groups.sort((a,b)=>(b.type===type0)-(a.type===type0));
     const no1=on.value.toUpperCase(), no2=on2.value.toUpperCase();
-    const e1=noErr(no1,o.orderNo,groups[0].type);if(e1){toast((groups.length>1?tName(groups[0].type)+' order No.: ':'')+e1);on.focus();return}
-    if(groups.length>1){const e2=noErr(no2,'',groups[1].type);if(e2){toast(tName(groups[1].type)+' order No.: '+e2);on2.focus();return}
-}
+    const e1=noErr(no1,o.orderNo);if(e1){toast((groups.length>1?tName(groups[0].type)+' order No.: ':'')+e1);on.focus();return}
+    if(groups.length>1){const e2=noErr(no2,'');if(e2){toast(tName(groups[1].type)+' order No.: '+e2);on2.focus();return}
+      if(no1===no2){toast('Premium and Affordable need 2 different order numbers.');on2.focus();return}}
     const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?no1:no2,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
       product:its.map(i=>i.product).join(' + '),qty:its.reduce((t,i)=>t+i.qty,0),amount:its.reduce((t,i)=>t+i.amount,0),items:its.length>1?its:[],type:g.type,payment:pay,note:nt.value.trim()};
       if(!first){delete d.id;['createdAt','designStartAt','designDoneAt','dispatchedAt','awb','courier','codStatus','trackBy','trackAt','ipStatus','ipLast','ipAt'].forEach(k=>delete d[k])}
@@ -2593,7 +2588,7 @@ function mergeGroups(all){
     os.sort((a,b)=>String(a.orderNo||'').localeCompare(String(b.orderNo||''))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
     const awbs=[...new Set(os.map(o=>String(o.awb||'').trim().toUpperCase()).filter(Boolean))];
     const keep=os.find(o=>o.awb)||os.find(o=>o.designDoneAt)||os[0];
-    const nos=os.map(o=>String(o.orderNo||'').trim().toUpperCase()),base=nos.map(n=>/\d[A-Z]$/.test(n)?n.slice(0,-1):n);
+    const nos=os.map(o=>String(o.orderNo||'').trim().toUpperCase()),base=nos.map(n=>{const x=n.replace(/[\s\-]+/g,''),m=x.match(/^([A-Z]{3,4}\d+)[A-Z,]*$/);return m?m[1]:x});
     const no=base.every(b=>b&&b===base[0])?base[0]:String(keep.orderNo||'');
     const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0}))).filter(i=>i.product);
     const first=f=>(os.find(o=>o[f])||{})[f]||'';
@@ -2730,7 +2725,7 @@ function emailSlips(m,calc){
 /* ---------- boot ---------- */
 /* ---------- admin: customers — one row per customer (by phone), filter by the date they came, plus customer reports ---------- */
 let leadCache=null,leadLoading=false,adSpendCache={},adSpendLoading='';
-let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',kind:'',ad:'',sort:'new',show:100,quiet:90};
+let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',kind:'',ptype:'',ad:'',sort:'new',show:100,quiet:90};
 /* same customer = same phone (last 10 digits); orders with no phone are joined by name */
 const custKey=o=>{let d=String(o.phone||'').replace(/\D/g,'');if(d.length>10)d=d.slice(-10);if(d.length>=7)return'p:'+d;const n=String(o.customer||'').trim().toLowerCase();return n?'n:'+n:''};
 const waLink=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d;return d.length>=11?'https://wa.me/'+d:''};
@@ -2767,6 +2762,7 @@ function custData(){
   const list=C.filter(c=>(cu.by==='first'?inR(c.first):c.os.some(o=>inR(o.date)))
     &&(!cu.district||c.district===cu.district)&&(!cu.staff||c.staffId===cu.staff)
     &&(!cu.kind||(cu.kind==='repeat')===(c.v>1))
+    &&(!cu.ptype||(()=>{const p=c.os.some(o=>o.type!=='affordable'),a=c.os.some(o=>o.type==='affordable');return cu.ptype==='premium'?p&&!a:cu.ptype==='affordable'?a&&!p:cu.ptype==='both'?p&&a:cu.ptype==='anyP'?p:a})())
     &&(!cu.ad||adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead)===cu.ad)
     &&(!q||c.name.toLowerCase().includes(q)||(qd.length>=3&&String(c.phone).replace(/\D/g,'').includes(qd))))
     .map(c=>{const po=c.os.filter(o=>inR(o.date));return{...c,pn:po.length,pamt:po.reduce((a,o)=>a+(+o.amount||0),0),staffName:sName[c.staffId]||''}});
@@ -2860,6 +2856,7 @@ function viewCustomers(){
       sel('cu-s','Staff (first order)','staff',stOpts,'All'),
       sel('cu-a','Ad','ad',[...R.adOpts,['~noad','In CRM, no ad ID'],['~none','Number not in CRM']],'All ads'),
       sel('cu-k','Customer','kind',[['new','Not repeat'],['repeat','Repeat (came back another day)']],'All'),
+      sel('cu-pt','Bought','ptype',[['anyP','Premium (any)'],['anyA','Affordable (any)'],['premium','Premium only'],['affordable','Affordable only'],['both','Both Premium + Affordable']],'All'),
       sel('cu-o','Sort','sort',[['new','Newest customer first'],['last','Last order first'],['sales','Most spent'],['orders','Most orders'],['name','Name A–Z']])),
     active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',kind:'',ad:''});renderAdmin()}})):null);
   const stat=(v,l)=>el('div',{},el('b',{class:'mono',text:String(v)}),el('span',{text:l}));
