@@ -986,8 +986,15 @@ function orderForm(o,onSave,extra){
   const total=()=>lines.reduce((t,r)=>t+(Number(r.am.value)||0),0);
   const showTotal=()=>{totalEl.textContent=rs(total())};
   const priceOf=(name,ty)=>{const p=products.find(p=>p.type===ty&&pkey(p.name)===name);return p?+p.price||0:0};
-  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders, each with its own order number (same customer).'});
-  const showMix=()=>{mixNote.hidden=new Set(lines.map(r=>r.type)).size<2};
+  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (same customer). Enter a separate order number for each — no A / B.'});
+  /* Order No. = staff letter + month (2 letters) + number, e.g. VNB0102 (V = staff, NB = November). Nothing after the number:
+     no space, no A / B. Premium + Affordable → 2 orders, so a 2nd Order No. box opens for the other part. */
+  const noBox={ready:false};
+  const tName=t=>t==='affordable'?'Affordable':'Premium';
+  const isMixed=()=>new Set(lines.map(r=>r.type)).size>1;
+  const firstType=()=>o.id?type0:'premium', otherType=()=>firstType()==='premium'?'affordable':'premium';
+  const showMix=()=>{const m=isMixed();mixNote.hidden=!m;if(!noBox.ready)return;
+    lon.firstChild.textContent=m?tName(firstType())+' order No.':'Order No.';lon2.hidden=!m;lon2.firstChild.textContent=tName(otherType())+' order No.'};
   const fillLine=r=>{
     const list=products.filter(p=>p.type===r.type&&p.active!==false);
     const opts=[el('option',{value:'',text:'— Choose '+(r.type==='affordable'?'affordable':'premium')+' product —'}),...list.map(p=>el('option',{value:pkey(p.name),text:p.name}))];
@@ -1028,7 +1035,14 @@ function orderForm(o,onSave,extra){
   const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
     el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl));
   const [nt,lnt]=f('o-nt','Note (optional)',{type:'text',value:o.note||''});
-  const [on,lon]=f('o-no','Order No. (empty = automatic)',{type:'text',value:o.orderNo||'',autocomplete:'off',style:'text-transform:uppercase'});
+  const [on,lon]=f('o-no','Order No.',{type:'text',value:o.orderNo||'',placeholder:'e.g. VNB0102',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
+  const [on2,lon2]=f('o-no2','Affordable order No.',{type:'text',value:'',placeholder:'e.g. VNB0103',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
+  lon2.hidden=true;noBox.ready=true;showMix();
+  const noErr=(v,old)=>{if(o.id&&v===String(old||'').toUpperCase()&&v)return '';  /* old numbers (e.g. VNB02A) stay as they are when not changed */
+    if(!v)return 'Enter the order number (e.g. VNB0102).';
+    if(/\s/.test(v))return 'Remove the space in the order number — nothing after the number.';
+    if(!/^[A-Z]{3}\d+$/.test(v))return 'Order No. must be 3 letters + number only, like VNB0102 — no A / B or anything after the number.';
+    return ''};
   const dp=el('input',{id:'o-dp',type:'checkbox'});dp.checked=o.dispatched==='TRUE'||o.dispatched===true;
   const ldp=el('label',{for:'o-dp',style:'display:flex;gap:8px;align-items:center;font-weight:500'},dp,'Dispatched');
   const btn=el('button',{class:'btn primary big',type:'button',text:o.id?'Save changes':'Save order'});
@@ -1043,9 +1057,11 @@ function orderForm(o,onSave,extra){
     /* group the lines by type: one group = one order. Mixed → 2 orders; the order being edited keeps its own type's lines */
     const groups=['premium','affordable'].map(t=>({type:t,its:items.filter(i=>i.type===t).map(({type,...i})=>i)})).filter(g=>g.its.length);
     if(o.id&&groups.length>1)groups.sort((a,b)=>(b.type===type0)-(a.type===type0));
-    const typedNo=on.value.trim().toUpperCase();
-    if(groups.length>1&&typedNo&&!o.id){toast('Premium + Affordable makes 2 orders — leave Order No. empty so each gets its own number.');return}
-    const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?typedNo:'',dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
+    const no1=on.value.toUpperCase(), no2=on2.value.toUpperCase();
+    const e1=noErr(no1,o.orderNo);if(e1){toast((groups.length>1?tName(groups[0].type)+' order No.: ':'')+e1);on.focus();return}
+    if(groups.length>1){const e2=noErr(no2);if(e2){toast(tName(groups[1].type)+' order No.: '+e2);on2.focus();return}
+      if(no1===no2){toast('Premium and Affordable need 2 different order numbers.');on2.focus();return}}
+    const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?no1:no2,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
       product:its.map(i=>i.product).join(' + '),qty:its.reduce((t,i)=>t+i.qty,0),amount:its.reduce((t,i)=>t+i.amount,0),items:its.length>1?its:[],type:g.type,payment:pay,note:nt.value.trim()};
       if(!first){delete d.id;['createdAt','designStartAt','designDoneAt','dispatchedAt','awb','courier','codStatus','trackBy','trackAt','ipStatus','ipLast','ipAt'].forEach(k=>delete d[k])}
       return d};
@@ -1061,7 +1077,7 @@ function orderForm(o,onSave,extra){
   };
   return el('div',{class:'panel'},el('h3',{text:o.id?'Edit order '+(o.orderNo||''):'New order'}),
     el('div',{class:'f'},'Payment',payBox),
-    el('div',{class:'form2'},lpr,lon,lnm,lph,ldi,lpc),lnt,ldp,btn);
+    el('div',{class:'form2'},lpr,lon,lon2,lnm,lph,ldi,lpc),lnt,ldp,btn);
 }
 
 /* ---------- daily work (media / production) ---------- */
