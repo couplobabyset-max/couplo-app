@@ -2725,13 +2725,14 @@ function emailSlips(m,calc){
 /* ---------- boot ---------- */
 /* ---------- admin: customers — one row per customer (by phone), filter by the date they came, plus customer reports ---------- */
 let leadCache=null,leadLoading=false,adSpendCache={},adSpendLoading='';
-let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',kind:'',ptype:'',ad:'',sort:'new',show:100,quiet:90};
+let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',kind:'',ptype:'',ad:'',camp:'',sort:'new',show:100,quiet:90};
 /* same customer = same phone (last 10 digits); orders with no phone are joined by name */
 const custKey=o=>{let d=String(o.phone||'').replace(/\D/g,'');if(d.length>10)d=d.slice(-10);if(d.length>=7)return'p:'+d;const n=String(o.customer||'').trim().toLowerCase();return n?'n:'+n:''};
 const waLink=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d;return d.length>=11?'https://wa.me/'+d:''};
 /* lead rows for a phone: [[ 'yyyy-MM-dd HH:mm', adId ], ...] oldest first (from the Leadvyne CRM sheet) */
 const leadsOf=ph=>{if(!leadCache||!leadCache.leads)return[];let d=String(ph||'').replace(/\D/g,'');if(d.length<7)return[];return leadCache.leads[d.slice(-10)]||[]};
 const adKeyOf=L=>!L?'~none':L.ad||'~noad';
+const campOk=k=>!cu.camp||(k&&k[0]!=='~'&&(adCamp(k)||'~nocamp')===cu.camp);
 const adLabel=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a)return a.name;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.name)return x.name}return'Ad '+id};
 const adCamp=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a&&a.campaign)return a.campaign;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.campaign)return x.campaign}return''};
 /* the message that led to an order = the newest lead on or before the order day; its ad, or failing that
@@ -2764,6 +2765,7 @@ function custData(){
     &&(!cu.kind||(cu.kind==='repeat')===(c.v>1))
     &&(!cu.ptype||(()=>{const p=c.os.some(o=>o.type!=='affordable'),a=c.os.some(o=>o.type==='affordable');return cu.ptype==='premium'?p&&!a:cu.ptype==='affordable'?a&&!p:cu.ptype==='both'?p&&a:cu.ptype==='anyP'?p:a})())
     &&(!cu.ad||adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead)===cu.ad)
+    &&campOk(adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead))
     &&(!q||c.name.toLowerCase().includes(q)||(qd.length>=3&&String(c.phone).replace(/\D/g,'').includes(qd))))
     .map(c=>{const po=c.os.filter(o=>inR(o.date));return{...c,pn:po.length,pamt:po.reduce((a,o)=>a+(+o.amount||0),0),staffName:sName[c.staffId]||''}});
   const sorts={new:(a,b)=>b.first.localeCompare(a.first),last:(a,b)=>b.last.localeCompare(a.last),sales:(a,b)=>b.amt-a.amt,orders:(a,b)=>b.n-a.n||b.amt-a.amt,name:(a,b)=>a.name.localeCompare(b.name)};
@@ -2800,11 +2802,14 @@ function custData(){
   const noLead=pOrders.filter(x=>!x.o._lead).length;
   const byPhone={};C.forEach(c=>{if(c.k.startsWith('p:'))byPhone[c.k.slice(2)]=c});
   const cg={};if(leadCache&&leadCache.leads)Object.entries(leadCache.leads).forEach(([p,rows])=>{const first=rows[0];if(!first||!inR(first[0].slice(0,10)))return;
-    const ad=(rows.find(x=>x[1])||[])[1]||'';const k=ad||'~noad';if(cu.ad&&cu.ad!==k)return;const r=cg[k]=cg[k]||{k,name:ad?adLabel(ad):'No ad ID (status ad / direct)',leads:0,ord:0,a:0,days:[],st:{}};r.leads++;const sid=first[2]||'';const ss=r.st[sid]=r.st[sid]||{l:0,o:0};ss.l++;
+    const ad=(rows.find(x=>x[1])||[])[1]||'';const k=ad||'~noad';if(cu.ad&&cu.ad!==k)return;if(!campOk(k))return;const r=cg[k]=cg[k]||{k,name:ad?adLabel(ad):'No ad ID (status ad / direct)',leads:0,ord:0,a:0,days:[],st:{}};r.leads++;const sid=first[2]||'';const ss=r.st[sid]=r.st[sid]||{l:0,o:0};ss.l++;
     const c=byPhone[p];if(!c)return;const os=c.os.filter(o=>o.date>=first[0].slice(0,10));if(!os.length)return;r.ord++;ss.o++;r.a+=os.reduce((t,o)=>t+(+o.amount||0),0);
     r.days.push(Math.round((new Date(os[0].date+'T12:00:00')-new Date(first[0].slice(0,10)+'T12:00:00'))/864e5))});
   const convRows=Object.values(cg).map(r=>({...r,pct:r.leads?Math.round(r.ord/r.leads*1000)/10:0,med:med(r.days)})).sort((a,b)=>(a.k[0]==='~')-(b.k[0]==='~')||b.leads-a.leads);
-  const adOpts=[...new Set(C.map(c=>adKeyOf(c.lead1)).concat(Object.keys(leadCache&&leadCache.ads||{})))].filter(k=>k[0]!=='~').map(k=>[k,adLabel(k)]).sort((a,b)=>a[1].localeCompare(b[1]));
+  const adKeys=[...new Set(C.map(c=>adKeyOf(c.lead1)).concat(Object.keys(leadCache&&leadCache.ads||{})))].filter(k=>k[0]!=='~');
+  const campOpts=[...new Set(adKeys.map(k=>adCamp(k)).filter(Boolean))].sort().map(c=>[c,c]).concat(adKeys.some(k=>!adCamp(k))?[['~nocamp','Ad with no campaign name']]:[]);
+  /* ad list follows the chosen campaign */
+  const adOpts=adKeys.filter(k=>campOk(k)).map(k=>[k,adLabel(k)+(adCamp(k)&&!cu.camp?' · '+adCamp(k):'')]).sort((a,b)=>a[1].localeCompare(b[1]));
   /* ad × product, ad × district (orders in these dates) and ad × staff (leads in these dates) */
   const adName=k=>k==='~none'?'Not in CRM':k==='~noad'?'No ad ID':adLabel(k);
   const mix={};pOrders.forEach(({o})=>{const k=adKeyOf(o._lead);const r=mix[k]=mix[k]||{k,o:0,p:0,af:0,prod:{},dist:{}};r.o++;o.type==='affordable'?r.af++:r.p++;
@@ -2813,7 +2818,7 @@ function custData(){
   const mixRows=Object.values(mix).sort((a,b)=>(a.k[0]==='~')-(b.k[0]==='~')||b.o-a.o).map(r=>({...r,name:adName(r.k),prods:topOf(r.prod,4),dists:topOf(r.dist,4)}));
   const sName2=Object.fromEntries(staff.map(x=>[x.id,x.name]));
   const staffConv=convRows.flatMap(r=>Object.entries(r.st).map(([sid,v])=>({ad:r.name,k:r.k,staff:sName2[sid]||'Not assigned',l:v.l,o:v.o,pct:v.l?Math.round(v.o/v.l*1000)/10:0}))).filter(x=>x.l).sort((a,b)=>(a.k[0]==='~')-(b.k[0]==='~')||a.ad.localeCompare(b.ad)||b.l-a.l);
-  return{f,t,list,sum,monthly,districts,top,firstProds,staffRows,quiet,all:C,adRows,convRows,adOpts,mixRows,staffConv,weekRows,lagRows,noLead,pOrders:pOrders.length};
+  return{f,t,list,sum,monthly,districts,top,firstProds,staffRows,quiet,all:C,adRows,convRows,adOpts,campOpts,mixRows,staffConv,weekRows,lagRows,noLead,pOrders:pOrders.length};
 }
 function custSheet(c){
   const sName=Object.fromEntries(staff.map(s=>[s.id,s.name])),wa=waLink(c.phone);
@@ -2832,7 +2837,7 @@ function custSheet(c){
 function viewCustomers(){
   if(!allOrdersCache){call('allOrders',{adminPin}).then(j=>{allOrdersCache=j.orders||[];renderAdmin()}).catch(e=>toast('Could not load: '+e.message));return[el('div',{class:'empty',text:'Loading customers…'})]}
   if(!leadCache&&!leadLoading){leadLoading=true;call('leadMatch',{adminPin}).then(j=>{leadCache=j}).catch(e=>{leadCache={leads:{},ads:{},err:e.message}}).finally(()=>{leadLoading=false;renderAdmin()})}
-  const R=custData(), set=(k,v)=>{cu[k]=v;cu.show=100;renderAdmin()};
+  const R=custData(), set=(k,v)=>{cu[k]=v;if(k==='camp')cu.ad='';cu.show=100;renderAdmin()};
   const spKey=R.f+'_'+R.t, owner=!mgrAccess;
   if(owner&&!adSpendCache[spKey]&&adSpendLoading!==spKey){adSpendLoading=spKey;call('adSpendByAd',{adminPin,from:R.f,to:R.t}).then(j=>{adSpendCache[spKey]=j.ads||{}}).catch(e=>{adSpendCache[spKey]={__err:e.message}}).finally(()=>{adSpendLoading='';renderAdmin()})}
   const presets=[['today','Today'],['yesterday','Yesterday'],['week','Last 7 days'],['month','This month'],['lastmonth','Last month'],['year','This year'],['all','All time'],['custom','Pick dates']];
@@ -2841,7 +2846,7 @@ function viewCustomers(){
   const dists=[...new Set(R.all.map(c=>c.district).filter(Boolean))].sort();
   const stIds=[...new Set(R.all.map(c=>c.staffId).filter(Boolean))];
   const stOpts=staff.filter(s=>stIds.includes(s.id)).sort(byOrder).map(s=>[s.id,s.name]);
-  const active=cu.q||cu.district||cu.staff||cu.kind||cu.ad;
+  const active=cu.q||cu.district||cu.staff||cu.kind||cu.ad||cu.camp||cu.ptype;
   const head=el('div',{class:'panel'},
     el('div',{class:'toolbar'},el('h3',{text:'Customers · '+rpLabel(R.f,R.t)}),el('div',{class:'row'},
       el('button',{class:'btn',type:'button',text:'Reload',onclick:()=>{allOrdersCache=null;leadCache=null;renderAdmin()}}),
@@ -2854,11 +2859,12 @@ function viewCustomers(){
       el('label',{class:'f',for:'cu-q'},'Search name / phone',el('input',{id:'cu-q',type:'search',value:cu.q,placeholder:'Name or number',onchange:e=>set('q',e.target.value)})),
       sel('cu-d','District','district',dists.map(v=>[v,v]),'All'),
       sel('cu-s','Staff (first order)','staff',stOpts,'All'),
-      sel('cu-a','Ad','ad',[...R.adOpts,['~noad','In CRM, no ad ID'],['~none','Number not in CRM']],'All ads'),
+      sel('cu-c','Campaign','camp',R.campOpts,'All campaigns'),
+      sel('cu-a','Ad','ad',[...R.adOpts].concat(cu.camp?[]:[['~noad','In CRM, no ad ID'],['~none','Number not in CRM']]),'All ads'),
       sel('cu-k','Customer','kind',[['new','Not repeat'],['repeat','Repeat (came back another day)']],'All'),
       sel('cu-pt','Bought','ptype',[['anyP','Premium (any)'],['anyA','Affordable (any)'],['premium','Premium only'],['affordable','Affordable only'],['both','Both Premium + Affordable']],'All'),
       sel('cu-o','Sort','sort',[['new','Newest customer first'],['last','Last order first'],['sales','Most spent'],['orders','Most orders'],['name','Name A–Z']])),
-    active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',kind:'',ad:''});renderAdmin()}})):null);
+    active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',kind:'',ad:'',camp:'',ptype:''});renderAdmin()}})):null);
   const stat=(v,l)=>el('div',{},el('b',{class:'mono',text:String(v)}),el('span',{text:l}));
   const S=R.sum;
   const summary=el('div',{class:'panel'},el('div',{class:'stats'},stat(S.n,'Customers'),stat(S.isNew,'New'),stat(S.repeat,'Repeat (came back)'),stat(S.orders,'Orders in dates'),stat(rs(S.sales),'Sales in dates'),stat(S.n?rs(S.sales/S.n):'—','Per customer')),
@@ -2901,7 +2907,7 @@ function viewCustomers(){
   if(owner){const SP=adSpendCache[spKey];
     if(!SP)spendP=el('div',{class:'panel'},el('h3',{text:'Ad spend & cost per order'}),el('p',{class:'hint',text:'Loading spend from Meta…'}));
     else if(SP.__err)spendP=el('div',{class:'panel'},el('h3',{text:'Ad spend & cost per order'}),el('p',{class:'hint',style:'color:var(--accent)',text:/unknown action/i.test(SP.__err)?'Needs the new Code.gs deployed.':'Could not read spend: '+SP.__err}));
-    else{const ids=[...new Set(Object.keys(SP).concat(R.adRows.map(r=>r.k)).concat(R.convRows.map(r=>r.k)))].filter(k=>k[0]!=='~'&&(!cu.ad||cu.ad===k));
+    else{const ids=[...new Set(Object.keys(SP).concat(R.adRows.map(r=>r.k)).concat(R.convRows.map(r=>r.k)))].filter(k=>k[0]!=='~'&&(!cu.ad||cu.ad===k)&&campOk(k));
       const rows=ids.map(k=>{const sp=SP[k]||{},o=R.adRows.find(r=>r.k===k)||{},c=R.convRows.find(r=>r.k===k)||{};const spend=sp.spend||0,leads=c.leads||0,ord=o.o||0,sales=o.a||0;
         return{name:sp.name||adLabel(k),camp:sp.campaign||(leadCache&&leadCache.ads&&leadCache.ads[k]||{}).campaign||'',spend,leads,ord,sales,cpl:leads?spend/leads:null,cpo:ord?spend/ord:null,roas:spend?sales/spend:null}}).filter(r=>r.spend||r.ord||r.leads).sort((a,b)=>b.spend-a.spend||b.ord-a.ord);
       const T=rows.reduce((t,r)=>({spend:t.spend+r.spend,leads:t.leads+r.leads,ord:t.ord+r.ord,sales:t.sales+r.sales}),{spend:0,leads:0,ord:0,sales:0});
