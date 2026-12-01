@@ -9,7 +9,7 @@ const hm=d=>pad2(d.getHours())+':'+pad2(d.getMinutes());
 const toMin=t=>{if(!t)return null;const[a,b]=String(t).split(':').map(Number);return a*60+b};
 /* from 14 Nov 2026: working hours start at 9:30 AM — coming in earlier still counts from 9:30 (hours, half day, overtime).
    Days before that keep their real IN time, so old records stay exactly as they were. */
-const WORK_START='09:30',RULE_FROM='2026-11-14',OT_FROM='2026-11-01'; /* overtime counted from 1 Nov 2026 */const inMin=(t,ds)=>{const m=toMin(t);return m==null?null:(ds||'')>=RULE_FROM?Math.max(m,toMin(WORK_START)):m};
+const WORK_START='09:30',RULE_FROM='2026-11-14',OT_FROM='2026-11-01',OT_MIN_DAYS=20; /* overtime counted from 1 Nov 2026; OT is added only when the person worked at least 20 days that month (full + half + paid WFH) */const inMin=(t,ds)=>{const m=toMin(t);return m==null?null:(ds||'')>=RULE_FROM?Math.max(m,toMin(WORK_START)):m};
 const fmtMin=m=>m==null?'':Math.floor(m/60)+'h '+pad2(m%60)+'m';
 const t12=t=>{if(!t)return '';let[h,m]=String(t).split(':').map(Number);const ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+pad2(m)+' '+ap};
 const rs=n=>'₹'+Math.round(n||0).toLocaleString('en-IN');
@@ -276,6 +276,7 @@ function calcPay(m,s){
   for(const d of dates){if(d.getDay()!==0)continue;const ds=ymd(d);if(ds>td){val[ds]=null;continue}
     const nb=[-1,1].map(o=>{const x=new Date(d);x.setDate(x.getDate()+o);return ymd(x)}).filter(x=>x in val&&val[x]!==null);
     const cut=nb.length>0&&nb.every(x=>val[x]===0);val[ds]=cut?0:1;cut?info.sunCut++:info.sunPaid++}
+  info.worked=info.full+info.half+info.wfhPaid;info.otRaw=info.ot;info.otCut=info.worked<OT_MIN_DAYS&&info.ot>0;if(info.worked<OT_MIN_DAYS)info.ot=0;
   const paid=Object.values(val).reduce((t,v)=>t+(v||0),0);
   const salary=Number(s.salary)||0, perDay=salary/nd, earned=Math.round(perDay*paid);
   const p=adminPay[s.id]||{}; const adv=p.advance||0, extra=p.extra||0;
@@ -344,11 +345,11 @@ function viewRegister(){
       else c.append(el('span',{class:'c-hrs',text:sun?'':'—'}));
       tr.append(c)});
     tbody.append(tr)});
-  const otTot=list.map(s=>dates.reduce((t,d)=>t+otMin(adminRecs[ymd(d)+'__'+s.id]),0));
-  const tfoot=el('tfoot',{},el('tr',{},el('th',{text:'OT total'}),...otTot.map(v=>el('td',{class:'mono',style:v?'color:#0a7a3d;font-weight:700':'',text:v?fmtMin(v):'—'}))));
+  const otTot=list.map(s=>calcPay(adminMonth,s));
+  const tfoot=el('tfoot',{},el('tr',{},el('th',{text:'OT total'}),...otTot.map(c=>c.otCut?el('td',{class:'mono',style:'color:#999',title:'Only '+c.worked+' working days — OT is added from '+OT_MIN_DAYS+' days',text:'0 (under '+OT_MIN_DAYS+' days)'}):el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:700':'',text:c.ot?fmtMin(c.ot):'—'}))));
   const reg=el('div',{class:'panel'},
     el('div',{class:'toolbar'},el('h3',{text:'Monthly register'}),el('button',{class:'btn primary',type:'button',text:'Download Excel',onclick:()=>exportXlsx(m)})),
-    el('p',{class:'hint',text:'Tap any cell to fix a time or mark leave / work from home. Under 6 hours shows as a half day. Red means OUT was not tapped. From 14 Nov: hours count from 9:30 AM even if someone comes earlier. Green OT = overtime: time worked beyond '+adminMinH+' hours.'}),
+    el('p',{class:'hint',text:'Tap any cell to fix a time or mark leave / work from home. Under 6 hours shows as a half day. Red means OUT was not tapped. From 14 Nov: hours count from 9:30 AM even if someone comes earlier. Green OT = overtime: time worked beyond '+adminMinH+' hours. Overtime is added only if the person worked at least '+OT_MIN_DAYS+' days in the month.'}),
     list.length?el('div',{class:'scroll'},el('table',{},thead,tbody,tfoot)):el('div',{class:'empty',text:'Add staff in the Staff tab to see the register.'}));
   return[todayPanel,reg];
 }
@@ -807,7 +808,7 @@ function viewSalary(){
   if(calc[0]&&calc[0].c.future)warn.push('This month is not over yet. Days after today are not counted.');
   const tbl=el('table',{},el('thead',{},el('tr',{},...['Name','Salary','Full','Half','WFH paid','WFH no order','Leave','Absent','Sun paid','Sun cut','OT hours','Paid days','Earned','Bonus','Advance','Net pay',''].map(t=>el('th',{text:t})))),
     el('tbody',{},...calc.map(({s,c})=>el('tr',{},el('th',{text:s.name}),el('td',{class:'mono',text:rs(c.salary)}),
-      ...[c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut].map(v=>el('td',{class:'mono',text:String(v)})),el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:600':'',text:c.ot?fmtMin(c.ot):'—'}),
+      ...[c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut].map(v=>el('td',{class:'mono',text:String(v)})),c.otCut?el('td',{class:'mono',style:'color:#999',title:fmtMin(c.otRaw)+' not added — only '+c.worked+' working days',text:'0 (under '+OT_MIN_DAYS+' days)'}):el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:600':'',text:c.ot?fmtMin(c.ot):'—'}),
       el('td',{class:'mono',text:c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
       el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}))))),
     el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...Array(9).fill(0).map(()=>el('td')),el('td',{class:'mono',text:(t=>t?fmtMin(t):'—')(calc.reduce((t,x)=>t+x.c.ot,0))}),...Array(4).fill(0).map(()=>el('td')),el('td',{class:'mono',text:rs(total)}),el('td'))));
@@ -815,7 +816,7 @@ function viewSalary(){
       el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email slips',onclick:()=>emailSlips(m,calc)}))),
     ...warn.map(w=>el('div',{class:'banner',text:w})),
     el('div',{class:'scroll'},tbl),
-    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. OT hours = time worked beyond '+adminMinH+' hours a day; shown for information, it does not change the pay.'}))];
+    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. OT hours = time worked beyond '+adminMinH+' hours a day; shown for information, it does not change the pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
 }
 function editPay(s,m){
   const p=adminPay[s.id]||{};
@@ -2183,8 +2184,8 @@ function myAttendance(d){
     return el('tr',{class:sun?'sun':''},el('th',{},el('span',{class:'mono',text:pad2(x.getDate())}),' '+DAYS[x.getDay()].slice(0,3)),el('td',{class:'mono '+cls,text:st}),el('td',{class:'mono c-hrs',text:hrs}),el('td',{class:'mono',style:ot?'color:#0a7a3d;font-weight:600':'',text:ot?fmtMin(ot):''}),
       el('td',{class:'c-hrs',text:r?[r.lateReason?'Late: '+r.lateReason:'',r.earlyReason?'Early: '+r.earlyReason:'',r.note||''].filter(Boolean).join(' · '):''}))});
   const stat=(n,l)=>el('div',{},el('b',{class:'mono',text:String(n)}),el('span',{text:l}));
-  return[el('div',{class:'panel'},el('h3',{text:'Summary'}),el('div',{class:'stats'},stat(full,'Full days'),stat(half,'Half days'),stat(leave,'Leave'),stat(absent,'Absent'),stat(wfh,'WFH'),stat(late,'Late'),stat(early,'Left early'),stat(fmtMin(mins),'Total hours'),stat(otT?fmtMin(otT):'0h 00m','Overtime')),
-      el('p',{class:'hint',text:'Office rule: in by '+t12(d.lateAfter)+', at least '+d.minHours+' hours a day. From 14 Nov, hours count from 9:30 AM even if you come earlier. Under 6 hours counts as a half day. Overtime = time worked beyond '+d.minHours+' hours a day. If something is wrong, tell HR.'})),
+  return[el('div',{class:'panel'},el('h3',{text:'Summary'}),el('div',{class:'stats'},stat(full,'Full days'),stat(half,'Half days'),stat(leave,'Leave'),stat(absent,'Absent'),stat(wfh,'WFH'),stat(late,'Late'),stat(early,'Left early'),stat(fmtMin(mins),'Total hours'),(full+half+wfh)<OT_MIN_DAYS&&otT?stat('0h 00m','Overtime (needs '+OT_MIN_DAYS+' working days, you have '+(full+half+wfh)+')'):stat(otT?fmtMin(otT):'0h 00m','Overtime')),
+      el('p',{class:'hint',text:'Office rule: in by '+t12(d.lateAfter)+', at least '+d.minHours+' hours a day. From 14 Nov, hours count from 9:30 AM even if you come earlier. Under 6 hours counts as a half day. Overtime = time worked beyond '+d.minHours+' hours a day, and it is added only if you work at least '+OT_MIN_DAYS+' days in the month. If something is wrong, tell HR.'})),
     el('div',{class:'panel'},el('h3',{text:'Day by day'}),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','In – Out','Hours','OT','Reason / note'].map(t=>el('th',{text:t})))),el('tbody',{},...rows))))];
 }
 function myOrdersView(edit,d){
@@ -2676,7 +2677,7 @@ function exportSalary(m,calc){
   if(typeof XLSX==='undefined'){toast('Excel tool did not load. Check the internet and reload.');return}
   const[y,mo]=m.split('-').map(Number);
   const rows=[['SALARY '+MON[mo-1].toUpperCase()+' '+y],['NAME','ROLE','MONTHLY SALARY','FULL DAYS','HALF DAYS','WFH PAID','WFH NO ORDER','LEAVE','ABSENT','SUNDAYS PAID','SUNDAYS CUT','OT HOURS','PAID DAYS','DAYS IN MONTH','PER DAY','EARNED','BONUS','ADVANCE','NET PAY','NOTE']];
-  calc.forEach(({s,c})=>rows.push([s.name,roleText(s.role),c.salary,c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut,c.ot?Math.floor(c.ot/60)+':'+pad2(c.ot%60):'',c.paid,c.nd,Math.round(c.perDay*100)/100,c.earned,c.extra,c.adv,c.net,c.note]));
+  calc.forEach(({s,c})=>rows.push([s.name,roleText(s.role),c.salary,c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut,c.ot?Math.floor(c.ot/60)+':'+pad2(c.ot%60):(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':''),c.paid,c.nd,Math.round(c.perDay*100)/100,c.earned,c.extra,c.adv,c.net,c.note]));
   rows.push(['TOTAL','',calc.reduce((t,x)=>t+x.c.salary,0),'','','','','','','','',(t=>t?Math.floor(t/60)+':'+pad2(t%60):'')(calc.reduce((t,x)=>t+x.c.ot,0)),'','','',calc.reduce((t,x)=>t+x.c.earned,0),calc.reduce((t,x)=>t+x.c.extra,0),calc.reduce((t,x)=>t+x.c.adv,0),calc.reduce((t,x)=>t+x.c.net,0),'']);
   const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[1].map((h,i)=>({wch:i<2?14:Math.max(9,h.length+2)}));
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'SALARY');
