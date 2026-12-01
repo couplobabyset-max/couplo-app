@@ -2566,7 +2566,7 @@ function viewOrders(){
   const filters=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Filter sales'}),active?el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{of={staff:'',type:'',district:'',product:'',sent:'',pay:'',from:'',to:''};renderAdmin()}}):null),
     el('div',{class:'form2'},fsel('staff','Staff',salesStaff().concat(staff.filter(s=>!s.sales&&base.some(o=>o.staffId===s.id))).map(s=>[s.id,s.name])),fsel('type','Type',[['premium','Premium'],['affordable','Affordable']]),
       fsel('district','District',uniq('district').map(v=>[v,v])),fsel('product','Product',[...new Set(orderLines(base).map(o=>pkey(o.product)).filter(Boolean))].sort().map(v=>[v,v])),fsel('sent','Dispatched',[['yes','Sent'],['no','Not sent']]),fsel('pay','Payment',[['prepaid','Prepaid'],['cod','COD'],['none','Not marked']]),fdate('from','From date'),fdate('to','To date')));
-  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
+  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn',type:'button',text:'🔗 Merge same-day',title:'Same customer, same day, A / B / C orders → one order',onclick:mergeSheet}),el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
     el('div',{class:'stats'},el('div',{},el('b',{class:'mono',text:String(src.length)}),el('span',{text:'Orders'})),el('div',{},el('b',{class:'mono',text:rs(total)}),el('span',{text:'Sales'})),
       el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='premium').length)}),el('span',{text:'Premium'})),el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='affordable').length)}),el('span',{text:'Affordable'})),
       el('div',{},el('b',{class:'mono',text:String(Object.keys(custs).length)}),el('span',{text:'Customers'})),el('div',{},el('b',{class:'mono',text:String(repeat.length)}),el('span',{text:'Repeat customers'}))),
@@ -2584,6 +2584,57 @@ function viewOrders(){
         el('td',{},el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>adminOrderSheet(o)})))})))),
     rows.length>300?el('p',{class:'hint',text:'Showing the newest 300. Use search to find older ones.'}):null);
   return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
+}
+/* ---------- merge same-day orders: same phone + same date + same type (VNB02A, VNB02B, VNB02C) → one order with all products ----------
+   Only the same staff's orders (each staff has own prefix: VNB…). Premium and Affordable stay separate. Different tracking numbers (separate parcels) are not merged. */
+function mergeGroups(all){
+  const g={};all.forEach(o=>{const k=custKey(o);if(!k||k[0]!=='p'||!o.date)return;const key=k+'|'+o.date+'|'+(o.type==='affordable'?'affordable':'premium')+'|'+(o.staffId||'');(g[key]=g[key]||[]).push(o)});
+  return Object.values(g).filter(os=>os.length>1).map(os=>{
+    os.sort((a,b)=>String(a.orderNo||'').localeCompare(String(b.orderNo||''))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+    const awbs=[...new Set(os.map(o=>String(o.awb||'').trim().toUpperCase()).filter(Boolean))];
+    const keep=os.find(o=>o.awb)||os.find(o=>o.designDoneAt)||os[0];
+    const nos=os.map(o=>String(o.orderNo||'').trim().toUpperCase()),base=nos.map(n=>/\d[A-Z]$/.test(n)?n.slice(0,-1):n);
+    const no=base.every(b=>b&&b===base[0])?base[0]:String(keep.orderNo||'');
+    const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0}))).filter(i=>i.product);
+    const first=f=>(os.find(o=>o[f])||{})[f]||'';
+    const data={...keep,orderNo:no,customer:keep.customer||first('customer'),phone:keep.phone||first('phone'),district:keep.district||first('district'),pincode:keep.pincode||first('pincode'),
+      product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],
+      payment:os.some(o=>o.payment==='cod')?'cod':(keep.payment||first('payment')),dispatched:os.some(o=>String(o.dispatched).toUpperCase()==='TRUE'),
+      note:[...new Set(os.map(o=>String(o.note||'').trim()).filter(Boolean))].join(' · ')};
+    return{os,keep,data,drop:os.filter(o=>o!==keep),block:awbs.length>1?'Different tracking numbers — separate parcels, not merged.':'',staffName:''};
+  }).sort((a,b)=>b.keep.date.localeCompare(a.keep.date));
+}
+async function mergeOne(G){
+  await call('saveOrder',{adminPin,order:G.data});
+  for(const o of G.drop)await call('deleteOrder',{adminPin,id:o.id});
+}
+function mergeSheet(){
+  const body=el('div',{},el('div',{class:'empty',text:'Loading all orders…'}));
+  openOv(el('h2',{text:'Merge same-day orders'}),
+    el('p',{class:'hint',text:'Same customer (phone), same day, same staff, same type → one order with all products and the total amount. Premium and Affordable stay separate. The other order rows are deleted.'}),
+    body,el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:()=>{closeOv();allOrdersCache=null;reload()}})));
+  $('#sheet').style.maxWidth='760px';
+  const nm=id=>(staff.find(s=>s.id===id)||{name:id||'—'}).name;
+  const draw=()=>{
+    const G=mergeGroups(allOrdersCache||[]),ok=G.filter(g=>!g.block);
+    if(!G.length){body.replaceChildren(el('div',{class:'empty',text:'Nothing to merge — no customer has 2+ orders of the same type on the same day.'}));return}
+    const all=el('button',{class:'btn primary',type:'button',text:'Merge all ('+ok.length+')',disabled:!ok.length,onclick:async()=>{
+      if(all.dataset.sure!=='1'){all.dataset.sure='1';all.textContent='Tap again — merge '+ok.length+' groups';return}
+      all.disabled=true;let n=0;try{for(const g of ok){all.textContent='Merging '+(++n)+' / '+ok.length+'…';await mergeOne(g)}toast('Merged '+ok.length+' groups')}
+      catch(e){toast('Stopped at group '+n+': '+e.message)}
+      try{allOrdersCache=(await call('allOrders',{adminPin})).orders||[]}catch(e){}draw()}});
+    body.replaceChildren(el('div',{class:'toolbar'},el('b',{text:G.length+' groups · '+G.reduce((t,g)=>t+g.os.length,0)+' orders → '+G.length+' orders'}),all),
+      ...G.slice(0,200).map(g=>{
+        const btn=g.block?el('span',{class:'hint',style:'color:#c0392b;font-weight:600;margin:0',text:g.block}):el('button',{class:'btn',type:'button',text:'Merge',onclick:async()=>{
+          if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='Tap again to merge';return}
+          btn.disabled=true;btn.textContent='Merging…';try{await mergeOne(g);toast('Merged → '+g.data.orderNo);allOrdersCache=allOrdersCache.filter(o=>!g.drop.includes(o));Object.assign(g.keep,g.data,{items:JSON.stringify(g.data.items),dispatched:g.data.dispatched?'TRUE':'FALSE'});draw()}
+          catch(e){toast('Could not merge: '+e.message);btn.disabled=false;btn.textContent='Merge'}}});
+        return el('div',{class:'panel',style:'margin:8px 0;padding:10px'},
+          el('div',{class:'toolbar'},el('b',{text:dm(g.keep.date)+'/'+g.keep.date.slice(2,4)+' · '+(g.data.customer||'—')+' · '+(g.data.phone||'')+' · '+(g.keep.type==='affordable'?'Affordable':'Premium')}),btn),
+          el('div',{class:'scroll'},el('table',{},el('tbody',{},...g.os.map(o=>el('tr',{},el('td',{class:'mono',text:o.orderNo||'—'}),el('td',{text:o.product||'—'}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{text:nm(o.staffId)}),el('td',{class:'mono',text:o.awb||''})))))),
+          el('p',{class:'hint',style:'margin:4px 0 0;font-weight:600',text:'→ '+g.data.orderNo+' · '+g.data.product+' · '+rs(g.data.amount)+' · '+nm(g.keep.staffId)}))}),
+      G.length>200?el('p',{class:'hint',text:'Showing 200. Merge these, then open again for the rest.'}):null)};
+  (allOrdersCache?Promise.resolve():call('allOrders',{adminPin}).then(j=>{allOrdersCache=j.orders||[]})).then(draw).catch(e=>body.replaceChildren(el('div',{class:'empty',text:'Could not load: '+e.message})));
 }
 function adminOrderSheet(o){
   const ss=el('select',{id:'o-st'},...salesStaff().map(s=>el('option',{value:s.id,text:s.name,selected:o?o.staffId===s.id:false})));
