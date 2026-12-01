@@ -10,7 +10,7 @@ var SHEETS = {
   Attendance: ['key','date','staffId','status','in','out','note','lateReason','earlyReason'],
   Sales:      ['key','date','staffId','leads','premium','affordable','amount','calls','answered','missed','called'],
   Pay:        ['key','month','staffId','advance','extra','note'],
-  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt'],  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
+  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt'],  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
   Products:   ['id','name','type','price','active','order'],
   Tasks:      ['id','category','name','kind','order','active','options'],
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
@@ -740,7 +740,7 @@ function handle_(b) {
       var co = rows_('Orders').filter(function (x) { return x.id === b.id; })[0];
       if (!co) return { ok: false, error: 'Order not found' };
       var cs = String(b.codStatus || ''); if (['', 'shipped', 'delivered', 'paid', 'returned'].indexOf(cs) < 0) return { ok: false, error: 'Bad status' };
-      var awb0 = co.awb; co.codStatus = cs; co.courier = String(b.courier || '').trim(); co.awb = String(b.awb || '').trim().toUpperCase(); if (co.awb !== awb0) { co.ipStatus = ''; co.ipLast = ''; co.ipAt = ''; }
+      var awb0 = co.awb; if (String(co.codStatus || '') !== cs) co.codAt = cs ? n.date + ' ' + n.time : ''; co.codStatus = cs; co.courier = String(b.courier || '').trim(); co.awb = String(b.awb || '').trim().toUpperCase(); if (co.awb !== awb0) { co.ipStatus = ''; co.ipLast = ''; co.ipAt = ''; }
       if (cs && cs !== 'returned' && co.dispatched !== 'TRUE') { co.dispatched = 'TRUE'; co.dispatchedAt = co.dispatchedAt || n.date + ' ' + n.time; }
       ordersHeader_(); upsert_('Orders', co);
       return { ok: true, order: co };
@@ -1257,7 +1257,7 @@ function keepStages_(o, old, n) {
   var was = old ? old.dispatchedAt || '' : '';
   o.dispatchedAt = o.dispatched === 'TRUE' ? (was || n.date + ' ' + n.time) : '';
   /* COD tracking (COD tab) is never wiped by an order edit */
-  ['codStatus', 'courier', 'awb', 'trackBy', 'trackAt', 'ipStatus', 'ipLast', 'ipAt'].forEach(function (k) { o[k] = old ? (old[k] || '') : ''; });
+  ['codStatus', 'courier', 'awb', 'trackBy', 'trackAt', 'ipStatus', 'ipLast', 'ipAt', 'codAt'].forEach(function (k) { o[k] = old ? (old[k] || '') : ''; });
 }
 
 /* ---- dates ---- */
@@ -2101,8 +2101,8 @@ function ipApply_(o, t, n) {
   o.ipLast = last ? (String(last.time).slice(0, 16).replace('T', ' ') + ' · ' + last.place + ' · ' + last.status).slice(0, 180) : '';
   o.ipAt = n.date + ' ' + n.time;
   if (o.payment === 'cod' && o.codStatus !== 'paid') {
-    if (t.kind === 'delivered' && (o.codStatus === '' || o.codStatus === 'shipped')) o.codStatus = 'delivered';
-    if (t.kind === 'returned' && o.codStatus !== 'returned') o.codStatus = 'returned';
+    if (t.kind === 'delivered' && (o.codStatus === '' || o.codStatus === 'shipped')) { o.codStatus = 'delivered'; o.codAt = n.date + ' ' + n.time; }
+    if (t.kind === 'returned' && o.codStatus !== 'returned') { o.codStatus = 'returned'; o.codAt = n.date + ' ' + n.time; }
   }
   if (o.dispatched !== 'TRUE') { o.dispatched = 'TRUE'; o.dispatchedAt = o.dispatchedAt || n.date + ' ' + n.time; }
 }

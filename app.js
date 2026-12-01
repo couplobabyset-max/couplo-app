@@ -1590,17 +1590,35 @@ function viewCod(){
     el('tbody',{},...wks.map(k=>{const w=wk[k],p=w.n?w.c/w.n:0;return el('tr',{},el('td',{class:'mono',text:dm(k)+' – '+dm(addDays(k,6))}),el('td',{class:'mono',text:String(w.n)}),el('td',{class:'mono',style:'font-weight:700',text:String(w.c)}),
       el('td',{class:'mono',text:pct(w.c,w.n)}),el('td',{style:'min-width:90px'},el('div',{class:'codbar'},el('i',{style:'width:'+Math.round(p*100/maxP)+'%'}))),el('td',{class:'mono',text:rs(w.ca)}),
       el('td',{class:'mono',text:String(w.dl)}),el('td',{class:'mono',text:String(w.pd)}),el('td',{class:'mono',text:String(w.rt)}))}))))):null;
-  /* COD by staff: who takes the most COD orders and how much money is still out */
-  const bs={};os.forEach(o=>{const k=o.staffId||'';const r=bs[k]=bs[k]||{k,n:0,c:0,ca:0,pd:0,pa:0,rt:0,ra:0,pend:0,pa2:0};r.n++;if(o.payment!=='cod')return;
-    r.c++;r.ca+=amt(o);const st=codSt(o);if(st==='paid'){r.pd++;r.pa+=amt(o)}else if(st==='returned'){r.rt++;r.ra+=amt(o)}else{r.pend++;r.pa2+=amt(o)}});
-  const sl=Object.values(bs).filter(r=>r.c).sort((x,y)=>y.ca-x.ca),maxC=Math.max(1,...sl.map(r=>r.ca));
-  const byStaff=sl.length?el('div',{class:'panel'},el('h3',{text:'COD by staff'}),el('p',{class:'hint',text:'Who takes the most COD orders. Pending = not yet paid and not returned (not shipped, on the way or at post office). Return % = returned ÷ COD orders.'}),
-    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Staff','COD orders','COD %','COD amount','','Cash received','Pending','Returned','Return %'].map(t=>el('th',{text:t})))),
-      el('tbody',{},...sl.map((r,i)=>el('tr',{},el('th',{text:(i===0?'🥇 ':'')+nm(r.k)}),el('td',{class:'mono',style:'font-weight:700',text:String(r.c)}),el('td',{class:'mono',text:pct(r.c,r.n)}),
-        el('td',{class:'mono',style:'font-weight:700',text:rs(r.ca)}),el('td',{style:'min-width:90px'},el('div',{class:'codbar'},el('i',{style:'width:'+Math.round(r.ca*100/maxC)+'%'}))),
-        el('td',{class:'mono',text:r.pd+' · '+rs(r.pa)}),el('td',{class:'mono',style:r.pend?'color:#b4690e;font-weight:600':'',text:r.pend+' · '+rs(r.pa2)}),
-        el('td',{class:'mono',style:r.rt?'color:#c0392b':'',text:r.rt+' · '+rs(r.ra)}),el('td',{class:'mono',style:r.rt?'color:#c0392b;font-weight:600':'',text:pct(r.rt,r.c)}))))))):null;
-  const kpis=el('div',{},flow,byStaff,share,weekly);const courP=null;
+  /* COD by staff: every stage with count + money, so it reads at a glance */
+  const STG=[['all','Total COD',null],['','📦 To send',null],['shipped','🚚 On the way',null],['delivered','🏤 At post office','#b4690e'],['paid','✅ Cash collected','#0a7a3d'],['returned','↩️ Returned','#c0392b']];
+  const bs={};os.forEach(o=>{const k=o.staffId||'';const r=bs[k]=bs[k]||{k,n:0,st:{}};r.n++;if(o.payment!=='cod')return;
+    [ 'all',codSt(o)].forEach(x=>{const c=r.st[x]=r.st[x]||{n:0,a:0};c.n++;c.a+=amt(o)})});
+  const sl=Object.values(bs).filter(r=>r.st.all).sort((x,y)=>y.st.all.a-x.st.all.a);
+  const tot={k:'',n:sl.reduce((t,r)=>t+r.n,0),st:{}};sl.forEach(r=>STG.forEach(([k])=>{const c=r.st[k];if(!c)return;const T=tot.st[k]=tot.st[k]||{n:0,a:0};T.n+=c.n;T.a+=c.a}));
+  const cell=(c,col,bold)=>el('td',{style:'line-height:1.25'},el('div',{class:'mono',style:'font-weight:700;'+(c&&c.n&&col?'color:'+col:''),text:c&&c.n?String(c.n):'—'}),c&&c.n?el('small',{class:'mono',style:'color:var(--muted,#777)'+(bold?';font-weight:700':''),text:rs(c.a)}):null);
+  const rowOf=(r,name,isTot)=>el('tr',isTot?{style:'border-top:2px solid var(--line,#ddd);background:rgba(0,0,0,.03)'}:{},el('th',{text:name}),...STG.map(([k,,col])=>cell(r.st[k],col,isTot)),
+    el('td',{class:'mono',text:pct((r.st.all||{}).n||0,r.n)}),el('td',{class:'mono',style:(r.st.returned||{}).n?'color:#c0392b;font-weight:600':'',text:pct((r.st.returned||{}).n||0,(r.st.all||{}).n||0)}));
+  const byStaff=sl.length?el('div',{class:'panel'},el('h3',{text:'COD by staff'}),
+    el('p',{class:'hint',text:'Each box: number of orders on top, money below. 📦 To send = not shipped yet · 🚚 On the way = with India Post · 🏤 At post office = delivered to the customer, cash still with the post office (collect it) · ✅ Cash collected = money with us · ↩️ Returned = parcel came back.'}),
+    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{text:'Staff'}),...STG.map(([,t])=>el('th',{text:t})),el('th',{text:'COD % of orders'}),el('th',{text:'Return %'}))),
+      el('tbody',{},...sl.map((r,i)=>rowOf(r,(i===0?'🥇 ':'')+nm(r.k))),sl.length>1?rowOf(tot,'Total',true):null)))):null;
+  /* cash collected in a period — by the day it was marked "Cash received" (older ones without that date use the order date) */
+  const wkStart=ds=>{const x=new Date(ds+'T12:00:00');x.setDate(x.getDate()-((x.getDay()+6)%7));return ymd(x)};
+  const mStart=todayStr.slice(0,8)+'01',lmEnd=addDays(mStart,-1),lmStart=lmEnd.slice(0,8)+'01',tw=wkStart(todayStr);
+  const CP={week:['This week',tw,todayStr],lweek:['Last week',addDays(tw,-7),addDays(tw,-1)],month:['This month',mStart,todayStr],lmonth:['Last month',lmStart,lmEnd],all:['All loaded','0000','9999']};
+  if(!CP[codF.cp])codF.cp='month';
+  const [cpL,cpF,cpT]=CP[codF.cp],paidD=o=>String(o.codAt||o.date||'').slice(0,10);
+  const got=by('paid').filter(o=>{const d=paidD(o);return d>=cpF&&d<=cpT});
+  const gs={};got.forEach(o=>{const r=gs[o.staffId||'']=gs[o.staffId||'']||{k:o.staffId||'',n:0,a:0};r.n++;r.a+=amt(o)});
+  const gl=Object.values(gs).sort((x,y)=>y.a-x.a),noDate=by('paid').filter(o=>!o.codAt).length;
+  const cash=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'💰 Cash collected · '+cpL}),
+      el('div',{class:'fchips'},...Object.entries(CP).map(([k,[t]])=>el('button',{type:'button',class:'fchip'+(codF.cp===k?' on':''),text:t,onclick:()=>{codF.cp=k;renderAdmin()}})))),
+    el('div',{class:'kpis'},stat(rs(sum(got)),'Collected '+cpL.toLowerCase(),got.length+' orders','') ,stat(rs(sum(atPO)),'🏤 Still at post office',atPO.length+' orders — collect',atPO.length?'warnk':''),stat(rs(sum(toDeliver)),'📦🚚 Not delivered yet',toDeliver.length+' orders')),
+    gl.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Staff','Orders','Amount collected'].map(t=>el('th',{text:t})))),
+      el('tbody',{},...gl.map(r=>el('tr',{},el('th',{text:nm(r.k)}),el('td',{class:'mono',text:String(r.n)}),el('td',{class:'mono',style:'font-weight:700;color:#0a7a3d',text:rs(r.a)})))))):el('p',{class:'hint',text:'No cash collected in this period.'}),
+    el('p',{class:'hint',text:'Counted by the day an order was marked "Cash received".'+(noDate?' '+noDate+' older orders have no such date, so they use the order date.':'')+' Only orders inside the period picked at the top are loaded — for older orders pick a longer period.'}));
+  const kpis=el('div',{},flow,cash,byStaff,share,weekly);const courP=null;
   /* list */
   const box=el('div');
   const draw=()=>{
