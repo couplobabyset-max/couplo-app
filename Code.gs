@@ -25,7 +25,8 @@ var SHEETS = {
   Issues:     ['id','date','orderNo','kind','blame','note','by','status','createdAt'],  // reprint / damage / rework; blame = staff id; status pending | approved | rejected
   Bonus:      ['id','date','staffId','points','note','createdAt'],  // admin +/- points (top reel, mistakes…)
   CallLog:    ['id','date','time','staffId','phone','outcome'],   // sales staff tap Called / No answer / Not interested on their 📞 Call first list
-  AdSpend:    ['date','amount','note']   // Meta ad spend per day (owner only) — split over sales staff by their leads in the Leads tab
+  AdSpend:    ['date','amount','note'],   // Meta ad spend per day (owner only) — split over sales staff by their leads in the Leads tab
+  Content:    ['id','date','title','type','who','notes','script','shoot','edit','posted','updatedAt']   // content calendar: one row per planned post; each stage = "NAME · yyyy-MM-dd HH:mm" when done
 };
 /* daily work items. category = a staff category (Media, Production, Office) OR one staff id (e.g. jaseera).
    kind: count = a number, yesno = done / not done, colours = colour + how many, items = fixed list + how many, text = short note */
@@ -541,7 +542,7 @@ function handle_(b) {
         att: rows_('Attendance').filter(function (r) { return r.staffId === p.id && r.date.indexOf(mm) === 0; }),
         orders: p.sales ? rows_('Orders').filter(function (o) { return o.staffId === p.id && o.date.indexOf(mm) === 0; }) : [],
         category: myCat, tasks: myCat === 'Regular' ? [] : taskList_().filter(function (t) { return t.active && (myCats.indexOf(t.category) >= 0 || t.category === p.id); }), work: workRows_(mm, p.id),
-        hr: myCats.indexOf('HR') >= 0 ? hrLeadsData_(mm) : null, callList: !!p.sales && crmCfg_().mods.calls, access: p.access, unlocked: unlocked_(p.id, n), unlockAsked: !!unlockReq_(p.id, n), myLeads: rows_('Sales').filter(function (r) { return r.staffId === p.id && r.date >= ad_(n.date, -40); }).map(function (r) { return { date: r.date, leads: Number(r.leads) || 0 }; }) };
+        hr: myCats.indexOf('HR') >= 0 ? hrLeadsData_(mm) : null, content: contentStaff_(p), callList: !!p.sales && crmCfg_().mods.calls, access: p.access, unlocked: unlocked_(p.id, n), unlockAsked: !!unlockReq_(p.id, n), myLeads: rows_('Sales').filter(function (r) { return r.staffId === p.id && r.date >= ad_(n.date, -40); }).map(function (r) { return { date: r.date, leads: Number(r.leads) || 0 }; }) };
     }
     case 'hrSaveLeads': { // HR staff type the daily lead count for each sales person (same rows the admin Leads tab saves)
       var hr = staffList_().filter(function (x) { return x.id === b.staffId; })[0];
@@ -663,6 +664,7 @@ function handle_(b) {
     }
   }
   var ar = arenaStaffAction_(b, n); if (ar) return ar;
+  var cs = contentStaffAction_(b, n); if (cs) return cs;
   /* everything below needs the admin PIN */
   var pin = setting_('adminPin');
   var mgr = null; // null = owner with the admin PIN (everything). Otherwise a staff member opening only the tabs ticked for them.
@@ -675,6 +677,7 @@ function handle_(b) {
   }
   var can = function (tab) { return !mgr || mgr.access.indexOf(tab) >= 0; };
   var aa = arenaAdminAction_(b, n); if (aa) return aa;
+  var ca = contentAdminAction_(b, n); if (ca) return ca;
   switch (b.action) {
     case 'month': {
       var m = String(b.month); // yyyy-MM
@@ -1547,7 +1550,8 @@ var ACTION_TAB = {
   saveWork: 'work', saveTask: 'work', deleteTask: 'work',
   aiAsk: 'ai',
   crmCenter: 'crm',
-  arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena'
+  arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
+  contentMonth: 'content', contentUpload: 'content', contentDelete: 'content'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
 /* token sent by a staff manager in place of the admin PIN: "m:<staffId>:<pin>" */
@@ -2158,4 +2162,76 @@ function indiaPostSetup() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'syncIndiaPost') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('syncIndiaPost').timeBased().everyHours(1).create();
   Logger.log('India Post login OK (' + ipCfg_().base + '). Hourly tracking check is on.');
+}
+
+/* ---------- Content calendar (Dec 2026) ----------
+   The owner uploads each month's plan in Admin → Content. Only the content staff see the 🎬 Content tab
+   and tick Script → Shoot → Edit → Posted. Content staff = Settings "contentStaff" (staff ids, comma separated);
+   when that is empty, the staff whose name starts with SALMAN. */
+var CONTENT_STAGES = ['script', 'shoot', 'edit', 'posted'];
+function contentSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('Content'), c = SHEETS.Content;
+  if (!sh) {
+    sh = ss.insertSheet('Content');
+    sh.getRange(1, 1, sh.getMaxRows(), c.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, c.length).setValues([c]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function contentStaff_(p) {
+  if (!p) return false;
+  var list = String(setting_('contentStaff') || '').toLowerCase().split(',').map(function (x) { return x.trim(); }).filter(String);
+  if (list.length) return list.indexOf(String(p.id).toLowerCase()) >= 0;
+  return String(p.name || '').trim().toLowerCase().indexOf('salman') === 0;
+}
+function contentRows_(month) {
+  contentSheet_();
+  return rows_('Content').filter(function (r) { return r.date.indexOf(month) === 0; })
+    .sort(function (a, b) { return (a.date + a.title).localeCompare(b.date + b.title); })
+    .map(function (r) { var o = {}; SHEETS.Content.forEach(function (c) { o[c] = r[c]; }); return o; });
+}
+function contentMonth_(b, n) { return /^\d{4}-\d{2}$/.test(String(b.month)) ? String(b.month) : n.date.slice(0, 7); }
+function contentStaffAction_(b, n) {
+  if (b.action !== 'contentMine' && b.action !== 'contentTick') return null;
+  var me = staffList_().filter(function (x) { return x.id === b.staffId; })[0];
+  if (!me || !me.pin || String(me.pin) !== String(b.pin)) return { ok: false, error: 'Wrong PIN' };
+  if (!contentStaff_(me)) return { ok: false, error: 'Only the content team can open this' };
+  var month = contentMonth_(b, n);
+  if (b.action === 'contentTick') {
+    var st = String(b.stage);
+    if (CONTENT_STAGES.indexOf(st) < 0) return { ok: false, error: 'Unknown stage' };
+    contentSheet_();
+    var r = findRow_('Content', String(b.id));
+    if (!r) return { ok: false, error: 'Content not found. Refresh.' };
+    var o = {}; SHEETS.Content.forEach(function (c) { o[c] = r[c]; });
+    o[st] = b.done ? me.name + ' · ' + n.date + ' ' + n.time : '';
+    o.updatedAt = n.date + ' ' + n.time;
+    upsert_('Content', o);
+    month = o.date.slice(0, 7);
+  }
+  return { ok: true, month: month, items: contentRows_(month) };
+}
+function contentAdminAction_(b, n) {
+  if (b.action !== 'contentMonth' && b.action !== 'contentUpload' && b.action !== 'contentDelete') return null;
+  var sh = contentSheet_(), month = contentMonth_(b, n);
+  if (b.action === 'contentUpload') {
+    var good = (Array.isArray(b.items) ? b.items : []).filter(function (i) { return i && /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) && String(i.title || '').trim(); });
+    if (!good.length) return { ok: false, error: 'No rows with a date and a title were found' };
+    if (good.length > 400) return { ok: false, error: 'Too many rows (max 400 at a time)' };
+    var months = {}; good.forEach(function (i) { months[String(i.date).slice(0, 7)] = 1; });
+    if (b.replace) deleteWhere_('Content', function (r) { return months[r.date.slice(0, 7)]; });
+    var stamp = n.date + ' ' + n.time, base = new Date().getTime().toString(36);
+    var vals = good.map(function (i, k) {
+      var o = { id: 'c' + base + '-' + k, date: String(i.date), title: String(i.title).trim().slice(0, 200), type: String(i.type || '').trim().slice(0, 40),
+                who: String(i.who || '').trim().slice(0, 60), notes: String(i.notes || '').trim().slice(0, 1000), script: '', shoot: '', edit: '', posted: '', updatedAt: stamp };
+      return SHEETS.Content.map(function (c) { return o[c]; });
+    });
+    sh.getRange(sh.getLastRow() + 1, 1, vals.length, SHEETS.Content.length).setNumberFormat('@').setValues(vals);
+    forget_('Content');
+    month = Object.keys(months).sort()[0];
+  }
+  if (b.action === 'contentDelete') remove_('Content', String(b.id));
+  return { ok: true, month: month, items: contentRows_(month),
+           staff: staffList_().filter(function (s) { return s.active && contentStaff_(s); }).map(function (s) { return s.name; }) };
 }

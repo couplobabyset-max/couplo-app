@@ -195,6 +195,26 @@ table.wk td,table.wk th{text-align:center}
 table.wk tbody th,table.wk tfoot th{text-align:left}
 table.wk td.wt{font-weight:700;border-right:2px solid var(--line)}
 .kpi.warnk b{color:var(--warn)}
+/* Content calendar (🎬 Content tab) */
+.cwrap,.cboard{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cstrip>div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.cstrip span{display:block;font-size:12.5px;color:var(--muted)}
+.cstrip b{font:700 26px/1.1 var(--f-display)}.cstrip small{color:var(--muted);font-size:13px}
+.cbar{height:8px;border-radius:8px;background:var(--sunk);overflow:hidden}.cbar i{display:block;height:100%;background:var(--accent)}
+.cfil{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.cfil button{flex:none;font:600 13.5px var(--f-body);padding:9px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap}
+.cfil button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.cday{font-size:13px;font-weight:600;color:var(--muted);margin-top:6px}
+.ccard{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.ccard.going{border-left-color:var(--c-aff)}.ccard.done{border-left-color:var(--ok)}.ccard.late{border-left-color:#C0392B}
+.ccard .meta{color:var(--muted);font-size:13px}
+.ctitle{font-weight:600;font-size:16px}
+.cstg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cstg button{min-height:44px;border-radius:10px;border:1.5px dashed var(--line);background:transparent;color:var(--muted);font:600 13.5px var(--f-body);cursor:pointer;padding:0 4px}
+.cstg button.next{border-color:var(--c-aff);color:var(--ink)}
+.cstg button.on{background:var(--accent);border:1.5px solid var(--accent);color:var(--accent-ink)}
+.cstg button:disabled{cursor:default}
 .panel h3.sub{font-size:15px;color:var(--muted);margin-top:4px}
 /* week colours (like the order sheet) */
 :root{--wk0:#F8CBAD;--wk1:#F4B183;--wk2:#C55A11;--wk3:#843C0C;--wkme:#548235}
@@ -272,6 +292,6 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=97"></script>
+<script src="app.js?v=98"></script>
 </body>
 </html>

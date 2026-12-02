@@ -77,7 +77,7 @@ const hasTab=(acc,t)=>(acc||[]).includes(t)||((t==='dispatch'||t==='daily'||t===
 const can=t=>!mgrAccess||(t!=='ads'&&hasTab(mgrAccess,t)); /* Ads (spend) is owner only */
 /* drops the Leads column (index i) from a header/row list for people without the Leads tab */
 const xL=(a,i)=>can('sales')?a:a.filter((_,j)=>j!==i);
-const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['products','Products'],['work','Work'],['sales','Leads'],['ads','Ads'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
+const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['products','Products'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
 const TITLES={home:'Couplo Team',kiosk:'Check in / out',orders:'My page',admin:'Admin'};
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
   document.querySelector('.brand h1').textContent=TITLES[v];banner('');
@@ -298,7 +298,7 @@ function renderAdmin(){
   if(!adminOpen)return;
   if(!can(adminView))adminView=(ADMIN_TABS.find(([v])=>can(v))||['orders'])[0];
   const back=null;
-  const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
+  const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
   const ub=unlockBanner();if(ub)parts.push(ub);
   if(adminView==='dash')parts.push(...viewDashboard());
   else if(adminView==='crm')parts.push(...viewCrm());
@@ -316,6 +316,7 @@ function renderAdmin(){
   else if(adminView==='ads')parts.push(...viewAds());
   else if(adminView==='salary')parts.push(...viewSalary());
   else if(adminView==='ai')parts.push(...viewAi());
+  else if(adminView==='content')parts.push(...viewContent());
   else parts.push(...viewStaff());
   /* tabs: a menu on the left on wide screens, a wrapping bar on top on phones (CSS .adm) */
   $('#admin').replaceChildren(el('div',{class:'adm'},adminNav(),el('div',{class:'admmain'},...parts)));
@@ -2182,13 +2183,13 @@ async function ordersHome(edit){
   myTasks=d.tasks||[];myWork=d.work||[];
   if(d.category==='Regular'&&!me.sales){myTasks=[];myWork=[]} /* Regular staff see only attendance */
   const isProd=/Design|Printing/.test(d.category||'');
-  const tabList=(isProd?[['design',/Design/.test(d.category)?'🎨 Design work':'🖨️ Printing work']]:[]).concat(me.sales?[['day','⭐ My day']]:[]).concat(me.sales&&d.callList?[['call','📞 Call first']]:[]).concat([['arena','🏆 Arena'],['att','My attendance']]).concat(me.sales?[['orders','My orders'],['cust','👥 My customers']]:[]).concat(myTasks.length?[['work','My work']]:[]).concat(d.hr?[['leads','Daily leads']]:[]);
-  if(portalTab==='auto')portalTab=isProd?'design':me.sales?'day':myTasks.length?'work':'att';
+  const tabList=(isProd?[['design',/Design/.test(d.category)?'🎨 Design work':'🖨️ Printing work']]:[]).concat(me.sales?[['day','⭐ My day']]:[]).concat(me.sales&&d.callList?[['call','📞 Call first']]:[]).concat([['arena','🏆 Arena'],['att','My attendance']]).concat(me.sales?[['orders','My orders'],['cust','👥 My customers']]:[]).concat(myTasks.length?[['work','My work']]:[]).concat(d.hr?[['leads','Daily leads']]:[]).concat(d.content?[['content','🎬 Content']]:[]);
+  if(portalTab==='auto')portalTab=d.content?'content':isProd?'design':me.sales?'day':myTasks.length?'work':'att';
   if(!tabList.some(t=>t[0]===portalTab))portalTab='att';
   me.portalTabs=tabList;const given=ADMIN_TABS.filter(([v])=>hasTab(d.access,v));
   const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome()}})),
     ...given.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':'false',text:t,onclick:()=>openMgr(d.access,v)})));
-  const body=portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():myOrdersView(edit,d);
+  const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():myOrdersView(edit,d);
   const warn=me.pin==='1234'?el('div',{class:'banner'},'You are using the default PIN 1234. ',el('button',{class:'btn',type:'button',text:'Change PIN now',onclick:changeMyPin})):null;
   box.replaceChildren(...[head,warn,tabs,...body].filter(Boolean));
 }
@@ -3072,5 +3073,112 @@ function viewAi(){
     el('p',{class:'hint',text:'Ask in Malayalam, Manglish or English. It reads the last 60 days of orders'+(can('register')?', attendance':'')+(can('work')?', work':'')+(can('sales')?', leads':'')+(!mgrAccess?', ad spend':'')+' and monthly totals. It cannot change anything. Customer names and phone numbers are not sent to the AI.'}),
     aiChat.length?null:chips,log,ta,
     el('div',{class:'row',style:'margin-top:8px'},sendB,aiChat.length?el('button',{class:'btn',type:'button',text:'New chat',onclick:()=>{aiChat=[];renderAdmin()}}):null))]}
+
+/* ---------- Content calendar (Dec 2026): owner uploads each month's plan (Admin → 🎬 Content); only the content staff (Salman) see the tab and tick Script → Shoot → Edit → Posted ---------- */
+const CSTG=[['script','Script'],['shoot','Shoot'],['edit','Edit'],['posted','Posted']];
+const CMONTHS=['january','february','march','april','may','june','july','august','september','october','november','december'];
+let cMonth=null,cFilter='all';
+const cLabel=m=>{const d=new Date(m+'-01T00:00');return MON[d.getMonth()]+' '+d.getFullYear()};
+const cLate=i=>i.date<ymd(new Date())&&!i.posted;
+function cMonthNav(onChange){
+  const d=new Date(cMonth+'-01T00:00'),mv=k=>{cMonth=ymOf(new Date(d.getFullYear(),d.getMonth()+k,1));onChange()};
+  return el('div',{class:'row',style:'align-items:center'},el('button',{class:'btn',type:'button','aria-label':'Previous month',text:'‹',onclick:()=>mv(-1)}),
+    el('b',{style:'min-width:90px;text-align:center',text:cLabel(cMonth)}),el('button',{class:'btn',type:'button','aria-label':'Next month',text:'›',onclick:()=>mv(1)}));
+}
+function contentBoard(items,opt){
+  const wrap=el('div',{class:'cboard'});
+  const draw=()=>{
+    const td=ymd(new Date()),we=ymd(new Date(Date.now()+6*864e5));
+    const F=[['all','All',items],['today','Today',items.filter(i=>i.date===td)],['week','Next 7 days',items.filter(i=>i.date>=td&&i.date<=we)],['late','Overdue',items.filter(cLate)],
+      ['shoot','Shoot pending',items.filter(i=>!i.shoot)],['edit','Editing pending',items.filter(i=>i.shoot&&!i.edit)],['posted','Posted',items.filter(i=>i.posted)]];
+    if(!F.some(f=>f[0]===cFilter))cFilter='all';
+    const pct=items.length?Math.round(F[6][2].length/items.length*100):0;
+    const kids=[el('div',{class:'cstrip'},...CSTG.map(([k,l])=>el('div',{},el('span',{text:l}),el('b',{text:String(items.filter(i=>i[k]).length)}),el('small',{text:' / '+items.length})))),
+      el('div',{class:'cbar'},el('i',{style:'width:'+pct+'%'})),
+      el('p',{class:'hint',text:items.length?pct+'% posted · '+F[3][2].length+' overdue · '+F[5][2].length+' waiting for editing':'No content planned for this month.'})];
+    if(items.length)kids.push(el('div',{class:'cfil'},...F.map(([k,l,a])=>el('button',{type:'button','aria-pressed':String(cFilter===k),text:l+' '+a.length,onclick:()=>{cFilter=k;draw()}}))));
+    const list=F.find(f=>f[0]===cFilter)[2];let last='';
+    if(items.length&&!list.length)kids.push(el('div',{class:'empty',text:'Nothing in this list.'}));
+    for(const it of list){
+      if(it.date!==last){last=it.date;kids.push(el('div',{class:'cday',text:new Date(it.date+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+(it.date===td?' · Today':'')}))}
+      const nx=(CSTG.find(([k])=>!it[k])||[])[0],late=cLate(it);
+      const btns=CSTG.map(([k,l])=>{const b=el('button',{type:'button',class:(it[k]?'on':'')+(k===nx?' next':''),'aria-pressed':String(!!it[k]),title:it[k]||'',disabled:!opt.tick,text:(it[k]?'✓ ':'')+l,
+        onclick:async()=>{b.disabled=true;try{items=await opt.tick(it,k,!it[k]);draw()}catch(e){toast(e.message);b.disabled=false}}});return b});
+      const done=CSTG.filter(([k])=>it[k]).map(([k,l])=>l+': '+it[k]).join('  ·  ');
+      kids.push(el('div',{class:'ccard'+(late?' late':!nx?' done':it.script?' going':'')},
+        el('div',{class:'ctitle',text:it.title}),
+        (it.type||it.who||late)?el('div',{class:'meta',text:[it.type,it.who,late?'Overdue':''].filter(Boolean).join(' · ')}):null,
+        it.notes?el('div',{class:'meta',text:'Notes: '+it.notes}):null,
+        el('div',{class:'cstg'},...btns),
+        done?el('div',{class:'meta',text:done}):null,
+        opt.del?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Delete',onclick:async e=>{e.target.disabled=true;try{items=await opt.del(it);draw()}catch(er){toast(er.message);e.target.disabled=false}}})):null))}
+    wrap.replaceChildren(...kids)};
+  draw();return wrap;
+}
+/* file → rows: CSV here, Excel through SheetJS (loaded only when needed) */
+function cCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}else if(ch==='"')q=true;else if(ch===','){r.push(f);f=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(f);rows.push(r);r=[];f=''}else f+=ch}if(f||r.length){r.push(f);rows.push(r)}return rows.filter(x=>x.some(y=>String(y).trim()))}
+function cXLSX(){return new Promise((ok,no)=>{if(window.XLSX)return ok();const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load the Excel reader. Save the sheet as CSV and try again.'));document.head.appendChild(s)})}
+async function cReadFile(f){if(/\.csv$/i.test(f.name))return cCSV(await f.text());await cXLSX();const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''})}
+function cDate(v){
+  if(v instanceof Date&&!isNaN(v))return ymd(v);
+  if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return ymd(new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()))}
+  const s=String(v||'').trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return m[1]+'-'+pad2(+m[2])+'-'+pad2(+m[3]);
+  if(m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/))return(m[3].length===2?'20'+m[3]:m[3])+'-'+pad2(+m[2])+'-'+pad2(+m[1]);
+  return null}
+function cParse(rows,fname){
+  if(!rows.length)return[];
+  const WD=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+  const hi=rows.slice(0,5).findIndex(r=>r.filter(c=>WD.includes(String(c||'').toLowerCase().trim())).length>=5);
+  const mk=(date,title,type,who,notes)=>({date,title:String(title).trim(),type:String(type||'').trim(),who:String(who||'').trim(),notes:String(notes||'').trim()});
+  if(hi>=0){ /* month grid: weekday header, then a row of day numbers and a row of content */
+    const txt=(fname+' '+rows.slice(0,hi+1).flat().join(' ')).toLowerCase();
+    let mi=CMONTHS.findIndex(m=>txt.includes(m)),y=(txt.match(/20\d\d/)||[])[0];
+    if(mi<0)mi=CMONTHS.findIndex(m=>new RegExp('\\b'+m.slice(0,3)+'\\b').test(txt));
+    const base=new Date(cMonth+'-01T00:00');if(mi<0)mi=base.getMonth();
+    if(!y){const now=new Date();y=String(mi<now.getMonth()-6?now.getFullYear()+1:now.getFullYear())}
+    const out=[];
+    for(let r=hi+1;r<rows.length-1;r++){const nums=rows[r].map(v=>String(v??'').trim());if(!nums.some(v=>/^\d{1,2}$/.test(v)))continue;const con=rows[r+1]||[];
+      nums.forEach((n,i)=>{const t=String(con[i]??'').trim();if(/^\d{1,2}$/.test(n)&&t&&+n>=1&&+n<=31)out.push(mk(y+'-'+pad2(mi+1)+'-'+pad2(+n),t))});r++}
+    return out}
+  const head=rows[0].map(h=>String(h||'').toLowerCase().trim()),col=(...ns)=>head.findIndex(h=>ns.some(n=>h.includes(n)));
+  const c={d:col('date','day'),t:col('title','topic','content','idea'),ty:col('type','format'),w:col('assign','who','person','staff'),n:col('note','detail','brief')};
+  if(c.d<0||c.t<0)throw new Error('Could not find Date and Title columns, or a Sunday–Saturday calendar.');
+  return rows.slice(1).map(r=>{const d=cDate(r[c.d]),t=String(r[c.t]??'').trim();return d&&t?mk(d,t,c.ty>=0?r[c.ty]:'',c.w>=0?r[c.w]:'',c.n>=0?r[c.n]:''):null}).filter(Boolean);
+}
+function viewContent(){
+  cMonth=cMonth||ymOf(new Date());
+  const box=el('div',{class:'cwrap'});
+  const draw=(items,staffNames)=>{
+    const msg=el('p',{class:'hint'}),ask=el('div',{class:'row'});
+    const file=el('input',{type:'file',id:'cfile',accept:'.xlsx,.xls,.csv',style:'display:none',onchange:async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;ask.replaceChildren();msg.textContent='Reading '+f.name+'…';
+      try{const list=cParse(await cReadFile(f),f.name);if(!list.length)throw new Error('No rows with a date and title were found.');
+        const ms=[...new Set(list.map(i=>i.date.slice(0,7)))];
+        msg.textContent='Found '+list.length+' items for '+ms.map(cLabel).join(', ')+'. Check the month is right, then upload.';
+        const send=async rep=>{ask.replaceChildren();msg.textContent='Uploading…';try{const r=await call('contentUpload',{adminPin,items:list,replace:rep});cMonth=r.month;toast('Uploaded '+list.length+' items');draw(r.items,r.staff)}catch(er){msg.textContent=er.message}};
+        ask.replaceChildren(el('button',{class:'btn primary',type:'button',text:'Upload',onclick:()=>send(false)}),el('button',{class:'btn',type:'button',text:'Replace that month (clears ticks)',onclick:()=>send(true)}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:()=>{ask.replaceChildren();msg.textContent=''}}))}
+      catch(er){msg.textContent=er.message}}});
+    box.replaceChildren(
+      el('div',{class:'toolbar'},el('h3',{style:'margin:0;font:600 19px var(--f-display)',text:'Content calendar'}),cMonthNav(load)),
+      el('p',{class:'hint',text:(staffNames&&staffNames.length?staffNames.join(', '):'Nobody yet')+' can see and tick this. Ticks show who did it and when.'}),
+      contentBoard(items,{del:async it=>(await call('contentDelete',{adminPin,id:it.id,month:cMonth})).items}),
+      el('div',{class:'panel'},el('h3',{text:'Upload a month'}),
+        el('p',{class:'hint',text:'Excel or CSV. Your usual month grid works (Sunday–Saturday header, a row of dates, then a row of content) — put the month in the file name, e.g. "January content calendar". A list with Date, Title, Type, Assigned, Notes columns also works.'}),
+        el('div',{class:'row'},el('label',{class:'btn primary',for:'cfile',text:'Choose file'}),file),msg,ask))};
+  const load=async()=>{box.replaceChildren(el('div',{class:'empty',text:'Loading '+cLabel(cMonth)+'…'}));
+    try{const r=await call('contentMonth',{adminPin,month:cMonth});draw(r.items,r.staff)}
+    catch(e){box.replaceChildren(el('div',{class:'empty',text:/Unknown action/i.test(e.message)?'Update the sheet script (Code.gs) first, then deploy a new version.':e.message}))}};
+  load();return[box];
+}
+function myContentView(){
+  cMonth=cMonth||ymOf(new Date());
+  const box=el('div',{class:'cwrap'});
+  const draw=items=>box.replaceChildren(el('div',{class:'toolbar'},el('h3',{style:'margin:0;font:600 19px var(--f-display)',text:'Content calendar'}),cMonthNav(load)),
+    el('p',{class:'hint',text:'Tap a stage when it is done. Tap again to undo.'}),
+    contentBoard(items,{tick:async(it,k,done)=>(await call('contentTick',{staffId:me.id,pin:me.pin,id:it.id,stage:k,done})).items}));
+  const load=async()=>{box.replaceChildren(el('div',{class:'empty',text:'Loading '+cLabel(cMonth)+'…'}));
+    try{draw((await call('contentMine',{staffId:me.id,pin:me.pin,month:cMonth})).items)}catch(e){box.replaceChildren(el('div',{class:'empty',text:e.message}))}};
+  load();return[box];
+}
 boot();
 })();
