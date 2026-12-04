@@ -122,6 +122,7 @@ html{overflow-x:hidden;overscroll-behavior-x:none}body{overflow-x:clip;max-width
 .tbx thead th{z-index:2}
 .tbx tbody th,.tbx thead th:first-child{position:sticky;left:0;background:var(--surface);z-index:1;box-shadow:1px 0 0 var(--line)}
 .tbx thead th:first-child{background:var(--sunk);z-index:3}
+.tbx table.disptbl tbody td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;box-shadow:1px 0 0 var(--line)}
 .tbx tbody tr:hover th,.tbx tbody tr:hover td{background:var(--accent-soft)}
 .tbx .sbtn{position:absolute;top:50%;transform:translateY(-50%);z-index:4;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--accent);font-size:22px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none}
 .tbx .sbtn.l{left:6px}.tbx .sbtn.r{right:6px}
@@ -292,6 +293,6 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=100"></script>
+<script src="app.js?v=101"></script>
 </body>
 </html>
