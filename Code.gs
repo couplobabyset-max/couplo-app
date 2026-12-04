@@ -281,11 +281,18 @@ function staffList_() {
     return { id: s.id, name: s.name, role: s.role, salary: Number(s.salary) || 0, pin: s.pin,
              sales: bool_(s.sales), active: s.active === '' ? true : bool_(s.active), order: s.order === '' ? null : Number(s.order), email: s.email || '',
              access: String(s.access || '').split(',').map(function (x) { return x.trim(); }).filter(String), hours: Number(hm[s.id]) || 0,
-             payFixed: !!(pc[s.id] && pc[s.id].fixed), allowance: (pc[s.id] && Number(pc[s.id].allowance)) || 0, allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '' };
+             payFixed: !!(pc[s.id] && pc[s.id].fixed), allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '', allowHist: allowHist_(pc[s.id]) };
   });
 }
 /* pay setup per person (Settings → staffPay = {"staffId": {"fixed": true, "allowance": 3000, "allowanceName": "HR allowance"}}).
    fixed = full monthly salary whatever the attendance (e.g. work-from-home staff); allowance = fixed amount added every month on top */
+/* fixed extra can change over time: [{from: '2026-11', amount: 3000}, {from: '2027-02', amount: 5000}] — each amount runs from its month until the next one */
+function allowHist_(c) {
+  if (!c) return [];
+  var h = Array.isArray(c.allow) ? c.allow : (Number(c.allowance) > 0 ? [{ from: '2026-11', amount: Number(c.allowance) }] : []);
+  return h.filter(function (x) { return /^\d{4}-\d{2}$/.test(String(x.from)); }).map(function (x) { return { from: String(x.from), amount: Math.max(0, Math.round(Number(x.amount) || 0)) }; })
+    .sort(function (a, b) { return a.from < b.from ? -1 : 1; });
+}
 function staffPay_() { try { return JSON.parse(setting_('staffPay') || '{}') || {}; } catch (e) { return {}; } }
 /* hours a day for one person when it differs from the office rule (Settings → staffHours = {"staffId": 9.5}). 0 = office rule */
 function staffHours_() { try { return JSON.parse(setting_('staffHours') || '{}') || {}; } catch (e) { return {}; } }
@@ -801,8 +808,8 @@ function handle_(b) {
         upsert_('Settings', { key: 'staffHours', value: JSON.stringify(hh) }); forget_('Staff');
       }
       if ((!mgr || can('salary')) && st.payFixed !== undefined) { // fixed monthly salary / fixed allowance
-        var pp = staffPay_(), al = Math.max(0, Math.round(Number(st.allowance) || 0));
-        if (st.payFixed || al) pp[st.id] = { fixed: !!st.payFixed, allowance: al, allowanceName: String(st.allowanceName || '').trim().slice(0, 40) }; else delete pp[st.id];
+        var pp = staffPay_(), ah = allowHist_({ allow: st.allowHist || [] });
+        if (st.payFixed || ah.length) pp[st.id] = { fixed: !!st.payFixed, allow: ah, allowanceName: String(st.allowanceName || '').trim().slice(0, 40) }; else delete pp[st.id];
         upsert_('Settings', { key: 'staffPay', value: JSON.stringify(pp) }); forget_('Staff');
       }
       if (mgr) logEdit_('Staff changed by ' + mgr.name, st.id, n.date, prev ? prev.name : 'new', st.name);

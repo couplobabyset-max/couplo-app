@@ -251,7 +251,9 @@ const reload=()=>loadMonth(adminMonth);
 function monthDates(m){const[y,mo]=m.split('-').map(Number);const n=new Date(y,mo,0).getDate();return Array.from({length:n},(_,i)=>new Date(y,mo-1,i+1))}
 const activeStaff=()=>staff.filter(s=>s.active!==false).sort(byOrder);
 const salesStaff=()=>staff.filter(s=>s.sales).sort(byOrder);
-const payStaff=()=>staff.filter(s=>s.active!==false||s.sales||s.payFixed||Number(s.allowance)>0).sort(byOrder);
+const payStaff=()=>staff.filter(s=>s.active!==false||s.sales||s.payFixed||(s.allowHist||[]).some(x=>x.amount>0)).sort(byOrder);
+/* fixed extra (e.g. HR allowance) for a month: the latest amount set from that month or before. 0 before the first one */
+const allowFor=(s,m)=>{let a=0;(s&&s.allowHist||[]).forEach(x=>{if(x.from<=m)a=Number(x.amount)||0});return a};
 function ordersOn(ds,sid){const x=adminSales[ds+'__'+sid];return x?x.premium+x.affordable:0}
 /* overtime (admin only): time worked beyond the office minimum hours (Settings → minHours, default 8). Under 15 min is ignored. */
 let adminMinH=8;
@@ -286,7 +288,7 @@ function calcPay(m,s){
   info.worked=info.full+info.half+info.wfhPaid;info.otRaw=info.ot;info.otCut=info.worked<OT_MIN_DAYS&&info.ot>0;if(info.worked<OT_MIN_DAYS)info.ot=0;
   const paid=Object.values(val).reduce((t,v)=>t+(v||0),0);
   const salary=Number(s.salary)||0, perDay=salary/nd, fixed=!!s.payFixed, earned=fixed?salary:Math.round(perDay*paid);
-  const allow=Math.round(Number(s.allowance)||0), allowName=s.allowanceName||'Allowance';
+  const allow=Math.round(allowFor(s,m)), allowName=s.allowanceName||'Allowance';
   const perHour=perDay/hoursOf(s.id), otPay=Math.round(perHour*(info.ot||0)/60);
   const p=adminPay[s.id]||{}; const adv=p.advance||0, extra=p.extra||0;
   return{...info,nd,paid,salary,perDay,perHour,otPay,earned,adv,extra,fixed,allow,allowName,net:earned+allow+otPay+extra-adv,note:p.note||'',future:dates.some(d=>ymd(d)>td)};
@@ -841,7 +843,7 @@ function viewStaff(){
   const all=[...staff].sort(byOrder);
   const staffPanel=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Staff'}),el('button',{class:'btn',type:'button',text:'+ Add staff',onclick:()=>editStaff(null)})),
     all.length?el('div',{},...all.map(s=>el('div',{class:'staffrow'},
-      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month'+(s.payFixed?' (fixed)':''):'No salary set'):null,can('salary')&&Number(s.allowance)>0?'+ '+rs(s.allowance)+' '+(s.allowanceName||'allowance'):null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
+      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month'+(s.payFixed?' (fixed)':''):'No salary set'):null,can('salary')&&allowFor(s,ymOf(new Date()))>0?'+ '+rs(allowFor(s,ymOf(new Date())))+' '+(s.allowanceName||'allowance')+' now':null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
       el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Details',onclick:()=>staffDetail(s)}),el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editStaff(s)}))))):el('div',{class:'empty',text:'No staff yet.'}));
   const setPanel=el('div',{class:'panel'},el('h3',{text:'Settings'}),
     el('p',{class:'hint',text:'The office phone opens the normal link and shows only check-in. Add #admin to the end of the link on the owner\'s or HR\'s phone to see these tabs. Everything is saved in your Google Sheet.'}),
@@ -903,7 +905,16 @@ function editStaff(s){
   const sal=el('input',{id:'s-sal',type:'number',min:'0',value:s?.salary||'',placeholder:'e.g. 9000'});
   const em=el('input',{id:'s-em',type:'email',value:s?.email||'',placeholder:'name@gmail.com'});
   const pt=el('select',{id:'s-pt'},el('option',{value:'att',text:'By attendance (leave days are cut)',selected:!s?.payFixed}),el('option',{value:'fixed',text:'Fixed monthly — full salary every month (e.g. work from home)',selected:!!s?.payFixed}));
-  const alw=el('input',{id:'s-al',type:'number',min:'0',inputmode:'numeric',value:Number(s?.allowance)>0?s.allowance:'',placeholder:'0'});
+  /* fixed extra changes over time: set the amount and the month it starts from; earlier months keep their old amount */
+  const hist=(s?.allowHist||[]).map(x=>({...x}));const curM=adminMonth||ymOf(new Date());
+  const alw=el('input',{id:'s-al',type:'number',min:'0',inputmode:'numeric',value:allowFor(s,curM)||'',placeholder:'0'});
+  const mOpts=[];{const now=new Date();for(let i=-3;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);mOpts.push(ymOf(d))}}if(!mOpts.includes('2026-11'))mOpts.push('2026-11');
+  const alFrom=el('select',{id:'s-alf'},...[...new Set(mOpts)].sort().reverse().map(v=>el('option',{value:v,selected:v===curM,text:MON[+v.slice(5)-1]+' '+v.slice(0,4)})));
+  const histBox=el('div',{class:'hint'});
+  const drawHist=()=>histBox.replaceChildren(...(hist.length?[el('div',{style:'font-weight:600;margin-top:4px',text:'Amount history'}),...hist.slice().sort((a,b)=>a.from<b.from?-1:1).map(x=>el('div',{style:'display:flex;gap:8px;align-items:center'},el('span',{style:'flex:1',text:'From '+MON[+x.from.slice(5)-1]+' '+x.from.slice(0,4)+': '+rs(x.amount)}),el('button',{class:'btn',type:'button',text:'Remove',onclick:()=>{hist.splice(hist.indexOf(x),1);drawHist()}})))]:[el('span',{text:'No fixed extra yet.'})]));
+  drawHist();
+  const setAl=()=>{const v=Math.max(0,Math.round(Number(alw.value)||0)),f=alFrom.value;const ex=hist.find(x=>x.from===f);if(ex)ex.amount=v;else hist.push({from:f,amount:v});drawHist()};
+  alw.addEventListener('change',setAl);alFrom.addEventListener('change',()=>{if(alw.value!=='')setAl()});
   const alN=el('input',{id:'s-aln',type:'text',maxlength:'40',value:s?.allowanceName||'',placeholder:'e.g. HR allowance'});
   const pn=el('input',{id:'s-pn',type:'text',inputmode:'numeric',maxlength:'4',value:s?.pin||'',placeholder:'4 digits'});
   const hrs=el('input',{id:'s-hr',type:'number',min:'1',max:'16',step:'0.5',inputmode:'decimal',value:s&&Number(s.hours)>0?s.hours:'',placeholder:'Office rule'});
@@ -920,14 +931,15 @@ function editStaff(s){
   const aBoxes=ADMIN_TABS.filter(([v])=>v!=='dispatch'&&v!=='daily'&&v!=='cod'&&v!=='ads').map(([v,t])=>{const b=el('input',{type:'checkbox',value:v,style:'width:20px;height:20px;margin:0'});b.checked=curA.includes(v);return el('label',{style:'display:flex;align-items:center;gap:10px;font-weight:500;cursor:pointer'},b,t)});
   const accBox=mgrAccess?null:el('div',{class:'f'},el('span',{},'Admin tabs this person can open (with their own PIN)'),el('p',{class:'hint',text:'Leave all empty for normal staff. Ticked tabs open from an "Admin panel" button on their page, and they can edit there. Leads, Salary and Staff show money and private data.'}),
     el('div',{style:'display:flex;flex-wrap:wrap;gap:6px 16px;padding:4px 0'},...aBoxes));
-  const save=async()=>{const name=nm.value.trim().toUpperCase();if(!name){toast('Enter a name.');return}
+  const save=async()=>{if(can('salary')&&alw.value!==''&&allowFor({allowHist:hist},alFrom.value)!==Math.round(Number(alw.value)||0))setAl();const name=nm.value.trim().toUpperCase();if(!name){toast('Enter a name.');return}
     const cats=picked();if(!cats.length){toast('Tick at least one category.');return}
     const pin=pn.value.trim();if(pin&&!/^\d{4}$/.test(pin)){toast('PIN must be exactly 4 digits.');return}
     const id=s?.id||name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now().toString(36).slice(-4);
     const access=mgrAccess?(s?.access||[]):aBoxes.map(l=>l.firstChild).filter(b=>b.checked).map(b=>b.value);
-    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,...(can('salary')?{payFixed:pt.value==='fixed',allowance:Number(alw.value)||0,allowanceName:alN.value.trim()}:{}),pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
+    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,...(can('salary')?{payFixed:pt.value==='fixed',allowHist:hist.filter(x=>x.amount>0||hist.some(y=>y.from<x.from)),allowanceName:alN.value.trim()}:{}),pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
   openOv(el('h2',{text:s?'Edit staff':'Add staff'}),el('label',{class:'f',for:'s-nm'},'Name',nm),can('salary')?el('label',{class:'f',for:'s-sal'},'Monthly salary (₹)',sal):null,can('salary')?el('label',{class:'f',for:'s-pt'},'Salary type',pt):null,
-    can('salary')?el('div',{class:'row'},el('label',{class:'f',style:'flex:1;min-width:120px',for:'s-al'},'Fixed extra every month (₹)',alw),el('label',{class:'f',style:'flex:1;min-width:140px',for:'s-aln'},'Name on slip',alN)):null,el('label',{class:'f',for:'s-em'},'Email (for salary slips)',em),
+    can('salary')?el('div',{class:'f'},el('span',{},'Fixed extra every month (e.g. HR allowance)'),el('p',{class:'hint',text:'Type the amount and pick the month it starts. It stays the same every month until you set a new amount from a later month. Earlier months keep their old amount. 0 = stop from that month.'}),
+      el('div',{class:'row'},el('label',{class:'f',style:'flex:1;min-width:110px',for:'s-al'},'Amount (₹)',alw),el('label',{class:'f',style:'flex:1;min-width:120px',for:'s-alf'},'From month',alFrom),el('label',{class:'f',style:'flex:1;min-width:130px',for:'s-aln'},'Name on slip',alN)),histBox):null,el('label',{class:'f',for:'s-em'},'Email (for salary slips)',em),
     mgrAccess?el('p',{class:'hint',text:s?((s.hasPin||s.pin)?'PIN is set. Only the owner can reset a PIN.':'No PIN yet: the staff makes their own PIN at first login.'):'The new staff makes their own PIN at first login.'}):el('label',{class:'f',for:'s-pn'},'PIN (4 digits). Leave empty so the staff can create their own PIN',pn),
     el('div',{class:'f'},el('span',{},'Category (tick one or more)'),sl),mgrAccess?null:el('label',{class:'f',for:'s-hr'},'Work hours a day (from 9:30 AM). Empty = office rule. e.g. 9.5 = till 7:00 PM',hrs),el('label',{class:'f',for:'s-od'},'Order on screen',od),el('label',{class:'f',for:'s-ac'},'Check-in',ac),accBox,
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:save}),s&&!mgrAccess?delStaffBtn(s):null,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
