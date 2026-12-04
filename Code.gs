@@ -276,13 +276,17 @@ function unlockReqs_(n) { var o = {}; staffList_().filter(function (s) { return 
 function unlocked_(id, n) { return setting_('unlock_' + id) === n.date; } // admin unlock lasts only for the day it was given
 function bool_(v) { return String(v).toUpperCase() === 'TRUE'; }
 function staffList_() {
-  var hm = staffHours_();
+  var hm = staffHours_(), pc = staffPay_();
   return rows_('Staff').map(function (s) {
     return { id: s.id, name: s.name, role: s.role, salary: Number(s.salary) || 0, pin: s.pin,
              sales: bool_(s.sales), active: s.active === '' ? true : bool_(s.active), order: s.order === '' ? null : Number(s.order), email: s.email || '',
-             access: String(s.access || '').split(',').map(function (x) { return x.trim(); }).filter(String), hours: Number(hm[s.id]) || 0 };
+             access: String(s.access || '').split(',').map(function (x) { return x.trim(); }).filter(String), hours: Number(hm[s.id]) || 0,
+             payFixed: !!(pc[s.id] && pc[s.id].fixed), allowance: (pc[s.id] && Number(pc[s.id].allowance)) || 0, allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '' };
   });
 }
+/* pay setup per person (Settings → staffPay = {"staffId": {"fixed": true, "allowance": 3000, "allowanceName": "HR allowance"}}).
+   fixed = full monthly salary whatever the attendance (e.g. work-from-home staff); allowance = fixed amount added every month on top */
+function staffPay_() { try { return JSON.parse(setting_('staffPay') || '{}') || {}; } catch (e) { return {}; } }
 /* hours a day for one person when it differs from the office rule (Settings → staffHours = {"staffId": 9.5}). 0 = office rule */
 function staffHours_() { try { return JSON.parse(setting_('staffHours') || '{}') || {}; } catch (e) { return {}; } }
 function minHoursOf_(s) { return (s && Number(s.hours) > 0) ? Number(s.hours) : Number(setting_('minHours') || 8); }
@@ -796,6 +800,11 @@ function handle_(b) {
         if (hv > 0 && hv <= 16) hh[st.id] = hv; else delete hh[st.id];
         upsert_('Settings', { key: 'staffHours', value: JSON.stringify(hh) }); forget_('Staff');
       }
+      if ((!mgr || can('salary')) && st.payFixed !== undefined) { // fixed monthly salary / fixed allowance
+        var pp = staffPay_(), al = Math.max(0, Math.round(Number(st.allowance) || 0));
+        if (st.payFixed || al) pp[st.id] = { fixed: !!st.payFixed, allowance: al, allowanceName: String(st.allowanceName || '').trim().slice(0, 40) }; else delete pp[st.id];
+        upsert_('Settings', { key: 'staffPay', value: JSON.stringify(pp) }); forget_('Staff');
+      }
       if (mgr) logEdit_('Staff changed by ' + mgr.name, st.id, n.date, prev ? prev.name : 'new', st.name);
       return { ok: true };
     }
@@ -849,6 +858,19 @@ function handle_(b) {
         lateAfter: setting_('lateAfter') || '09:40', minHours: Number(setting_('minHours') || 8) };
     }
     case 'sendReportNow': return dailyReport(n.date);
+    case 'emailStaffPdf': { // attendance / hours / overtime / work PDF to each staff — no salary amount in the mail (owner's rule, Dec 2026)
+      var lst = staffList_(), snt = [], skp = [];
+      (b.items || []).forEach(function (it) {
+        var p2 = lst.filter(function (x) { return x.id === it.staffId; })[0];
+        if (!p2 || !p2.email) { skp.push(p2 ? p2.name : it.staffId); return; }
+        MailApp.sendEmail({ to: p2.email, subject: 'Attendance ' + it.monthLabel + ' - Couplo Design Studio',
+          htmlBody: 'Hi ' + p2.name + ',<br><br>Your attendance, working hours, overtime and work for <b>' + it.monthLabel + '</b> are attached.<br>If anything looks wrong, please tell HR.<br><br>Couplo Design Studio, Vengara',
+          name: 'Couplo Design Studio',
+          attachments: [Utilities.newBlob(Utilities.base64Decode(it.pdf), 'application/pdf', it.filename)] });
+        snt.push(p2.name);
+      });
+      return { ok: true, sent: snt, skipped: skp };
+    }
     case 'emailSlips': {
       var list = staffList_(), sent = [], skipped = [];
       (b.items || []).forEach(function (it) {

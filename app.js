@@ -251,7 +251,7 @@ const reload=()=>loadMonth(adminMonth);
 function monthDates(m){const[y,mo]=m.split('-').map(Number);const n=new Date(y,mo,0).getDate();return Array.from({length:n},(_,i)=>new Date(y,mo-1,i+1))}
 const activeStaff=()=>staff.filter(s=>s.active!==false).sort(byOrder);
 const salesStaff=()=>staff.filter(s=>s.sales).sort(byOrder);
-const payStaff=()=>staff.filter(s=>s.active!==false||s.sales).sort(byOrder);
+const payStaff=()=>staff.filter(s=>s.active!==false||s.sales||s.payFixed||Number(s.allowance)>0).sort(byOrder);
 function ordersOn(ds,sid){const x=adminSales[ds+'__'+sid];return x?x.premium+x.affordable:0}
 /* overtime (admin only): time worked beyond the office minimum hours (Settings → minHours, default 8). Under 15 min is ignored. */
 let adminMinH=8;
@@ -285,10 +285,11 @@ function calcPay(m,s){
     const cut=nb.length>0&&nb.every(x=>val[x]===0);val[ds]=cut?0:1;cut?info.sunCut++:info.sunPaid++}
   info.worked=info.full+info.half+info.wfhPaid;info.otRaw=info.ot;info.otCut=info.worked<OT_MIN_DAYS&&info.ot>0;if(info.worked<OT_MIN_DAYS)info.ot=0;
   const paid=Object.values(val).reduce((t,v)=>t+(v||0),0);
-  const salary=Number(s.salary)||0, perDay=salary/nd, earned=Math.round(perDay*paid);
+  const salary=Number(s.salary)||0, perDay=salary/nd, fixed=!!s.payFixed, earned=fixed?salary:Math.round(perDay*paid);
+  const allow=Math.round(Number(s.allowance)||0), allowName=s.allowanceName||'Allowance';
   const perHour=perDay/hoursOf(s.id), otPay=Math.round(perHour*(info.ot||0)/60);
   const p=adminPay[s.id]||{}; const adv=p.advance||0, extra=p.extra||0;
-  return{...info,nd,paid,salary,perDay,perHour,otPay,earned,adv,extra,net:earned+otPay+extra-adv,note:p.note||'',future:dates.some(d=>ymd(d)>td)};
+  return{...info,nd,paid,salary,perDay,perHour,otPay,earned,adv,extra,fixed,allow,allowName,net:earned+allow+otPay+extra-adv,note:p.note||'',future:dates.some(d=>ymd(d)>td)};
 }
 function adminNav(){
   const views=ADMIN_TABS.filter(([v])=>can(v));
@@ -815,17 +816,17 @@ function viewSalary(){
   const noSal=calc.filter(x=>!x.c.salary).map(x=>x.s.name);if(noSal.length)warn.push('No monthly salary set for: '+noSal.join(', ')+'. Add it in the Staff tab.');
   const miss=calc.filter(x=>x.c.noOut).map(x=>x.s.name+' ('+x.c.noOut+')');if(miss.length)warn.push('Missing OUT (counted as full day until fixed): '+miss.join(', ')+'.');
   if(calc[0]&&calc[0].c.future)warn.push('This month is not over yet. Days after today are not counted.');
-  const tbl=el('table',{},el('thead',{},el('tr',{},...['Name','Salary','Full','Half','WFH paid','WFH no order','Leave','Absent','Sun paid','Sun cut','OT hours','Paid days','Earned','OT pay','Bonus','Advance','Net pay',''].map(t=>el('th',{text:t})))),
+  const tbl=el('table',{},el('thead',{},el('tr',{},...['Name','Salary','Full','Half','WFH paid','WFH no order','Leave','Absent','Sun paid','Sun cut','OT hours','Paid days','Earned','Allowance','OT pay','Bonus','Advance','Net pay',''].map(t=>el('th',{text:t})))),
     el('tbody',{},...calc.map(({s,c})=>el('tr',{},el('th',{},staffLink(s)),el('td',{class:'mono',text:rs(c.salary)}),
       ...[c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut].map(v=>el('td',{class:'mono',text:String(v)})),c.otCut?el('td',{class:'mono',style:'color:#999',title:fmtMin(c.otRaw)+' not added — only '+c.worked+' working days',text:'0 (under '+OT_MIN_DAYS+' days)'}):el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:600':'',text:c.ot?fmtMin(c.ot):'—'}),
-      el('td',{class:'mono',text:c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',style:c.otPay?'color:#0a7a3d;font-weight:600':'',text:c.otPay?'+ '+rs(c.otPay):'—'}),el('td',{class:'mono',text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
-      el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}),el('button',{class:'btn',type:'button',text:'📄 Slip',title:'Download '+s.name+'\'s salary slip',onclick:()=>exportSlip(m,s,c)}),el('button',{class:'btn',type:'button',text:'📤 Send',title:'Send '+s.name+' the salary slip + attendance (WhatsApp)',onclick:()=>sendStaffPdf(m,s,c)})))))),
-    el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...Array(9).fill(0).map(()=>el('td')),el('td',{class:'mono',text:(t=>t?fmtMin(t):'—')(calc.reduce((t,x)=>t+x.c.ot,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.otPay,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(total)}),el('td'))));
+      el('td',{class:'mono',text:c.fixed?'Fixed':c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',title:c.allow?c.allowName:'',text:c.allow?'+ '+rs(c.allow):'—'}),el('td',{class:'mono',style:c.otPay?'color:#0a7a3d;font-weight:600':'',text:c.otPay?'+ '+rs(c.otPay):'—'}),el('td',{class:'mono',text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
+      el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}),el('button',{class:'btn',type:'button',text:'📄 Slip',title:'Download '+s.name+'\'s salary slip',onclick:()=>exportSlip(m,s,c)}),el('button',{class:'btn',type:'button',text:'📤 Send',title:'Send '+s.name+' attendance, hours, overtime and work (no salary) on WhatsApp',onclick:()=>sendStaffPdf(m,s,c)})))))),
+    el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...Array(9).fill(0).map(()=>el('td')),el('td',{class:'mono',text:(t=>t?fmtMin(t):'—')(calc.reduce((t,x)=>t+x.c.ot,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.allow,0))}),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.otPay,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(total)}),el('td'))));
   return[el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Salary · '+MON[mo-1]+' '+y}),el('div',{class:'row'},
-      el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email slips',onclick:()=>emailSlips(m,calc)}))),
+      el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email attendance to staff',title:'Each staff gets their attendance, hours, overtime and work — no salary amounts',onclick:()=>emailSlips(m,calc)}))),
     ...warn.map(w=>el('div',{class:'banner',text:w})),
     el('div',{class:'scroll'},tbl),
-    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
+    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. "Fixed" staff (Staff → Edit → Salary type) get the full salary every month whatever the attendance. A fixed extra (e.g. HR allowance) is added in full every month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
 }
 function editPay(s,m){
   const p=adminPay[s.id]||{};
@@ -840,7 +841,7 @@ function viewStaff(){
   const all=[...staff].sort(byOrder);
   const staffPanel=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Staff'}),el('button',{class:'btn',type:'button',text:'+ Add staff',onclick:()=>editStaff(null)})),
     all.length?el('div',{},...all.map(s=>el('div',{class:'staffrow'},
-      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month':'No salary set'):null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
+      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month'+(s.payFixed?' (fixed)':''):'No salary set'):null,can('salary')&&Number(s.allowance)>0?'+ '+rs(s.allowance)+' '+(s.allowanceName||'allowance'):null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
       el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Details',onclick:()=>staffDetail(s)}),el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editStaff(s)}))))):el('div',{class:'empty',text:'No staff yet.'}));
   const setPanel=el('div',{class:'panel'},el('h3',{text:'Settings'}),
     el('p',{class:'hint',text:'The office phone opens the normal link and shows only check-in. Add #admin to the end of the link on the owner\'s or HR\'s phone to see these tabs. Everything is saved in your Google Sheet.'}),
@@ -901,6 +902,9 @@ function editStaff(s){
   const nm=el('input',{id:'s-nm',type:'text',value:s?.name||'',placeholder:'Name'});
   const sal=el('input',{id:'s-sal',type:'number',min:'0',value:s?.salary||'',placeholder:'e.g. 9000'});
   const em=el('input',{id:'s-em',type:'email',value:s?.email||'',placeholder:'name@gmail.com'});
+  const pt=el('select',{id:'s-pt'},el('option',{value:'att',text:'By attendance (leave days are cut)',selected:!s?.payFixed}),el('option',{value:'fixed',text:'Fixed monthly — full salary every month (e.g. work from home)',selected:!!s?.payFixed}));
+  const alw=el('input',{id:'s-al',type:'number',min:'0',inputmode:'numeric',value:Number(s?.allowance)>0?s.allowance:'',placeholder:'0'});
+  const alN=el('input',{id:'s-aln',type:'text',maxlength:'40',value:s?.allowanceName||'',placeholder:'e.g. HR allowance'});
   const pn=el('input',{id:'s-pn',type:'text',inputmode:'numeric',maxlength:'4',value:s?.pin||'',placeholder:'4 digits'});
   const hrs=el('input',{id:'s-hr',type:'number',min:'1',max:'16',step:'0.5',inputmode:'decimal',value:s&&Number(s.hours)>0?s.hours:'',placeholder:'Office rule'});
   const od=el('input',{id:'s-od',type:'number',value:s?.order??'',placeholder:'1, 2, 3…'});
@@ -921,8 +925,9 @@ function editStaff(s){
     const pin=pn.value.trim();if(pin&&!/^\d{4}$/.test(pin)){toast('PIN must be exactly 4 digits.');return}
     const id=s?.id||name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now().toString(36).slice(-4);
     const access=mgrAccess?(s?.access||[]):aBoxes.map(l=>l.firstChild).filter(b=>b.checked).map(b=>b.value);
-    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
-  openOv(el('h2',{text:s?'Edit staff':'Add staff'}),el('label',{class:'f',for:'s-nm'},'Name',nm),can('salary')?el('label',{class:'f',for:'s-sal'},'Monthly salary (₹)',sal):null,el('label',{class:'f',for:'s-em'},'Email (for salary slips)',em),
+    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,...(can('salary')?{payFixed:pt.value==='fixed',allowance:Number(alw.value)||0,allowanceName:alN.value.trim()}:{}),pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
+  openOv(el('h2',{text:s?'Edit staff':'Add staff'}),el('label',{class:'f',for:'s-nm'},'Name',nm),can('salary')?el('label',{class:'f',for:'s-sal'},'Monthly salary (₹)',sal):null,can('salary')?el('label',{class:'f',for:'s-pt'},'Salary type',pt):null,
+    can('salary')?el('div',{class:'row'},el('label',{class:'f',style:'flex:1;min-width:120px',for:'s-al'},'Fixed extra every month (₹)',alw),el('label',{class:'f',style:'flex:1;min-width:140px',for:'s-aln'},'Name on slip',alN)):null,el('label',{class:'f',for:'s-em'},'Email (for salary slips)',em),
     mgrAccess?el('p',{class:'hint',text:s?((s.hasPin||s.pin)?'PIN is set. Only the owner can reset a PIN.':'No PIN yet: the staff makes their own PIN at first login.'):'The new staff makes their own PIN at first login.'}):el('label',{class:'f',for:'s-pn'},'PIN (4 digits). Leave empty so the staff can create their own PIN',pn),
     el('div',{class:'f'},el('span',{},'Category (tick one or more)'),sl),mgrAccess?null:el('label',{class:'f',for:'s-hr'},'Work hours a day (from 9:30 AM). Empty = office rule. e.g. 9.5 = till 7:00 PM',hrs),el('label',{class:'f',for:'s-od'},'Order on screen',od),el('label',{class:'f',for:'s-ac'},'Check-in',ac),accBox,
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:save}),s&&!mgrAccess?delStaffBtn(s):null,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
@@ -2718,9 +2723,9 @@ function exportXlsx(m){
 function exportSalary(m,calc){
   if(typeof XLSX==='undefined'){toast('Excel tool did not load. Check the internet and reload.');return}
   const[y,mo]=m.split('-').map(Number);
-  const rows=[['SALARY '+MON[mo-1].toUpperCase()+' '+y],['NAME','ROLE','MONTHLY SALARY','FULL DAYS','HALF DAYS','WFH PAID','WFH NO ORDER','LEAVE','ABSENT','SUNDAYS PAID','SUNDAYS CUT','OT HOURS','PAID DAYS','DAYS IN MONTH','PER DAY','EARNED','OT PAY','BONUS','ADVANCE','NET PAY','NOTE']];
-  calc.forEach(({s,c})=>rows.push([s.name,roleText(s.role),c.salary,c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut,c.ot?Math.floor(c.ot/60)+':'+pad2(c.ot%60):(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':''),c.paid,c.nd,Math.round(c.perDay*100)/100,c.earned,c.otPay,c.extra,c.adv,c.net,c.note]));
-  rows.push(['TOTAL','',calc.reduce((t,x)=>t+x.c.salary,0),'','','','','','','','',(t=>t?Math.floor(t/60)+':'+pad2(t%60):'')(calc.reduce((t,x)=>t+x.c.ot,0)),'','','',calc.reduce((t,x)=>t+x.c.earned,0),calc.reduce((t,x)=>t+x.c.otPay,0),calc.reduce((t,x)=>t+x.c.extra,0),calc.reduce((t,x)=>t+x.c.adv,0),calc.reduce((t,x)=>t+x.c.net,0),'']);
+  const rows=[['SALARY '+MON[mo-1].toUpperCase()+' '+y],['NAME','ROLE','MONTHLY SALARY','FULL DAYS','HALF DAYS','WFH PAID','WFH NO ORDER','LEAVE','ABSENT','SUNDAYS PAID','SUNDAYS CUT','OT HOURS','PAID DAYS','DAYS IN MONTH','PER DAY','EARNED','ALLOWANCE','OT PAY','BONUS','ADVANCE','NET PAY','NOTE']];
+  calc.forEach(({s,c})=>rows.push([s.name,roleText(s.role),c.salary,c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut,c.ot?Math.floor(c.ot/60)+':'+pad2(c.ot%60):(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':''),c.paid,c.nd,Math.round(c.perDay*100)/100,c.earned,c.allow,c.otPay,c.extra,c.adv,c.net,c.note]));
+  rows.push(['TOTAL','',calc.reduce((t,x)=>t+x.c.salary,0),'','','','','','','','',(t=>t?Math.floor(t/60)+':'+pad2(t%60):'')(calc.reduce((t,x)=>t+x.c.ot,0)),'','','',calc.reduce((t,x)=>t+x.c.earned,0),calc.reduce((t,x)=>t+x.c.allow,0),calc.reduce((t,x)=>t+x.c.otPay,0),calc.reduce((t,x)=>t+x.c.extra,0),calc.reduce((t,x)=>t+x.c.adv,0),calc.reduce((t,x)=>t+x.c.net,0),'']);
   const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[1].map((h,i)=>({wch:i<2?14:Math.max(9,h.length+2)}));
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'SALARY');
   saveFile('SALARY_'+MON[mo-1].toUpperCase()+'_'+y+'.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}),XLSXT);
@@ -2735,9 +2740,9 @@ function slipDoc(m,list){
     doc.setTextColor(30);let yy=108;doc.setFontSize(9);doc.text('Employee',26,yy);doc.text('Role',W/2,yy);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(s.name,26,yy+15);doc.text(roleText(s.role)||'-',W/2,yy+15);yy+=44;
     const sect=t=>{doc.setFillColor(243,235,243);doc.rect(26,yy-11,W-52,17,'F');doc.setFont('helvetica','bold');doc.setFontSize(9.5);doc.setTextColor(81,31,82);doc.text(t,32,yy);doc.setTextColor(30);yy+=19};
     const line=(a,b,bold)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(9.5);doc.text(a,32,yy);doc.text(String(b),W-32,yy,{align:'right'});yy+=15};
-    sect('ATTENDANCE');line('Days in month',c.nd);line('Full days worked',c.full);line('Half days',c.half);if(c.wfhPaid||c.wfhUnpaid)line('Work from home (paid / no orders)',c.wfhPaid+' / '+c.wfhUnpaid);
-    line('Leave / absent',c.leave+c.absent);line('Sundays paid / cut',c.sunPaid+' / '+c.sunCut);if(c.ot)line('Overtime hours',fmtMin(c.ot));line('Total paid days',c.paid,true);yy+=6;
-    sect('SALARY');line('Monthly salary',rsPlain(c.salary));line('Per day','Rs. '+(Math.round(c.perDay*100)/100).toFixed(2));line('Deduction for leave / half days','- '+rsPlain(c.salary-c.earned));line('Earned salary',rsPlain(c.earned));if(c.otPay)line('Overtime ('+fmtMin(c.ot)+')','+ '+rsPlain(c.otPay));
+    if(c.fixed){sect('ATTENDANCE');line('Salary type','Fixed monthly (not by attendance)');line('Days in month',c.nd,true);yy+=6}else{sect('ATTENDANCE');line('Days in month',c.nd);line('Full days worked',c.full);line('Half days',c.half);if(c.wfhPaid||c.wfhUnpaid)line('Work from home (paid / no orders)',c.wfhPaid+' / '+c.wfhUnpaid);
+    line('Leave / absent',c.leave+c.absent);line('Sundays paid / cut',c.sunPaid+' / '+c.sunCut);if(c.ot)line('Overtime hours',fmtMin(c.ot));line('Total paid days',c.paid,true);yy+=6;}
+    sect('SALARY');if(c.fixed){line('Monthly salary (fixed)',rsPlain(c.salary))}else{line('Monthly salary',rsPlain(c.salary));line('Per day','Rs. '+(Math.round(c.perDay*100)/100).toFixed(2));line('Deduction for leave / half days','- '+rsPlain(c.salary-c.earned));line('Earned salary',rsPlain(c.earned))}if(c.allow)line(c.allowName+' (fixed)','+ '+rsPlain(c.allow));if(c.otPay)line('Overtime ('+fmtMin(c.ot)+')','+ '+rsPlain(c.otPay));
     if(c.extra)line('Bonus / extra',rsPlain(c.extra));if(c.adv)line('Advance','- '+rsPlain(c.adv));yy+=4;
     doc.setFillColor(81,31,82);doc.rect(26,yy-14,W-52,24,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text('NET SALARY',32,yy+2);doc.text(rsPlain(c.net),W-32,yy+2,{align:'right'});doc.setTextColor(30);yy+=30;
     if(c.note){doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(doc.splitTextToSize('Note: '+c.note,W-52),26,yy)}
@@ -2758,7 +2763,7 @@ function attPages(doc,m,s,c,newPage){
   th();
   monthDates(m).filter(d=>ymd(d)<=todayStr).forEach(d=>{const ds=ymd(d),sun=d.getDay()===0,raw=adminRecs[ds+'__'+s.id],r=fixRec(raw),o=ordersOn(ds,s.id);
     if(yy>H-60){doc.addPage();head();yy=84;th()}
-    if(sun){doc.setFillColor(248,246,248);doc.rect(22,yy-9,W-44,13,'F')}
+    if(sun){doc.setFillColor(248,246,248);doc.rect(22,yy-9,W-44,12,'F')}
     let IN='',OUT='',HRS='',OT='',ST='',col=[30,30,30];
     if(r&&r.status==='leave'){if(s.sales&&o>0&&!sun){ST='Leave > paid as WFH ('+o+' orders)';col=[10,122,61]}else{ST='Leave';col=[192,57,43]}}
     else if(r&&r.status==='wfh'){ST=s.sales?(o>0?'WFH ('+o+' orders)':'WFH · no orders'):'WFH';col=(s.sales&&!o)?[192,57,43]:[10,122,61]}
@@ -2767,22 +2772,31 @@ function attPages(doc,m,s,c,newPage){
     doc.setFont('helvetica',sun?'bold':'normal');doc.setFontSize(8.5);doc.setTextColor(30);
     doc.text(pad2(d.getDate())+'/'+pad2(mo),X[0],yy);doc.text(DAYS[d.getDay()].slice(0,3),X[1],yy);doc.text(IN,X[2],yy);doc.text(OUT,X[3],yy);doc.text(HRS,X[4],yy);
     if(OT){doc.setTextColor(10,122,61);doc.setFont('helvetica','bold');doc.text(OT,X[5],yy);doc.setFont('helvetica','normal')}
-    doc.setTextColor(...col);doc.text(ST,X[6],yy,{align:'right'});doc.setTextColor(30);yy+=13});
+    doc.setTextColor(...col);doc.text(ST,X[6],yy,{align:'right'});doc.setTextColor(30);yy+=12});
   yy+=8;if(yy>H-70){doc.addPage();head();yy=84}
   doc.setDrawColor(200);doc.line(22,yy-8,W-22,yy-8);doc.setFont('helvetica','bold');doc.setFontSize(9);
   const tot=['Full '+c.full,'Half '+c.half,'WFH paid '+c.wfhPaid,'Leave '+c.leave,'Absent '+c.absent,'Sundays paid '+c.sunPaid+' / cut '+c.sunCut];
   doc.text(tot.join('   ·   '),26,yy+4,{maxWidth:W-52});yy+=18;
-  doc.setTextColor(10,122,61);doc.text('Overtime: '+(c.otCut?'0 (under '+OT_MIN_DAYS+' days worked)':(c.ot?fmtMin(c.ot):'—')),26,yy+4);doc.setTextColor(30);
+  doc.setTextColor(10,122,61);doc.text('Overtime: '+(c.otCut?'0 (under '+OT_MIN_DAYS+' days worked)':(c.ot?fmtMin(c.ot):'—')),26,yy+4);doc.setTextColor(30);yy+=20;
+  /* work done this month (from the Work tab) — no money anywhere on this page */
+  const list=(typeof tasksFor==='function'?tasksFor(s):[]).filter(t=>t.kind!=='text'),mine=(adminWork||[]).filter(w=>w.staffId===s.id);
+  const wr=list.map(t=>[t.name,workTotal(t,mine.filter(w=>w.taskId===t.id))]).filter(r=>r[1]);
+  const myO=(adminOrders||[]).filter(o=>o.staffId===s.id);
+  if(s.sales&&myO.length)wr.unshift(['Orders taken',String(myO.length)+' ('+myO.filter(o=>o.type!=='affordable').length+' premium, '+myO.filter(o=>o.type==='affordable').length+' affordable)']);
+  if(wr.length){if(yy>H-60-wr.length*13){doc.addPage();head();yy=84}
+    doc.setFillColor(243,235,243);doc.rect(22,yy-10,W-44,15,'F');doc.setFont('helvetica','bold');doc.setFontSize(8.5);doc.setTextColor(81,31,82);doc.text('WORK THIS MONTH',26,yy);doc.setTextColor(30);yy+=15;
+    doc.setFont('helvetica','normal');wr.forEach(([a,b])=>{if(yy>H-40){doc.addPage();head();yy=84}doc.text(String(a),26,yy);doc.text(String(b),W-26,yy,{align:'right'});yy+=13})}
   return doc;
 }
 function attDoc(m,s,c){const J=window.jspdf&&window.jspdf.jsPDF;if(!J)return null;return attPages(new J({unit:'pt',format:'a5'}),m,s,c||calcPay(m,s),false)}
 function exportAtt(m,s,c){const doc=attDoc(m,s,c);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
   const[y,mo]=m.split('-').map(Number);saveFile('Attendance_'+MON[mo-1]+'_'+y+'_'+String(s.name).replace(/[^A-Za-z0-9]+/g,'_')+'.pdf',doc.output('arraybuffer'),'application/pdf')}
-/* salary slip + attendance pages in one PDF, opened in the phone's share sheet (WhatsApp etc.) to send to the staff member */
-async function sendStaffPdf(m,s,c){c=c||calcPay(m,s);const doc=slipDoc(m,[{s,c}]);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
-  attPages(doc,m,s,c,true);const[y,mo]=m.split('-').map(Number);const name='Salary_and_Attendance_'+MON[mo-1]+'_'+y+'_'+String(s.name).replace(/[^A-Za-z0-9]+/g,'_')+'.pdf';
+/* what goes to the staff member: attendance, working hours, overtime time and work done — never any salary amount (owner's rule, Dec 2026).
+   Opens the phone's share sheet (WhatsApp etc.) */
+async function sendStaffPdf(m,s,c){c=c||calcPay(m,s);const doc=attDoc(m,s,c);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
+  const[y,mo]=m.split('-').map(Number);const name='Attendance_'+MON[mo-1]+'_'+y+'_'+String(s.name).replace(/[^A-Za-z0-9]+/g,'_')+'.pdf';
   const f=new File([doc.output('arraybuffer')],name,{type:'application/pdf'});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name,text:s.name+' — salary slip and attendance, '+MON[mo-1]+' '+y});return}catch(e){if(e&&e.name==='AbortError')return}}
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name,text:s.name+' — attendance and work, '+MON[mo-1]+' '+y});return}catch(e){if(e&&e.name==='AbortError')return}}
   saveFile(name,doc.output('arraybuffer'),'application/pdf');toast('Sharing is not available here — the PDF was downloaded. Send it on WhatsApp from Downloads.')}
 function exportSlip(m,s,c){
   const doc=slipDoc(m,[{s,c:c||calcPay(m,s)}]);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
@@ -2814,7 +2828,7 @@ function staffDetail(s){
   const sect=t=>el('h3',{style:'margin:16px 0 6px',text:t});
   const att=el('div',{class:'stats'},stat(c.full,'Full days'),stat(c.half,'Half days'),stat(c.wfhPaid,'WFH paid'+(c.leaveWfh?' ('+c.leaveWfh+' from leave)':'')),stat(c.wfhUnpaid,'WFH no order'),stat(c.leave,'Leave'),stat(c.absent,'Absent'),stat(c.sunPaid+' / '+c.sunCut,'Sundays paid / cut'),stat(c.otCut?'0':(c.ot?fmtMin(c.ot):'—'),'Overtime'));
   const pay=showPay?el('div',{},sect('Salary'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
-    ...[['Monthly salary',rs(c.salary)],['Per day',rs(c.perDay)],['Paid days',c.paid+' / '+c.nd],['Earned',rs(c.earned)],['Overtime pay',c.otPay?'+ '+rs(c.otPay)+' ('+fmtMin(c.ot)+')':(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':'—')],['Bonus / extra',c.extra?rs(c.extra):'—'],['Advance',c.adv?'− '+rs(c.adv):'—']].map(([a,b])=>el('tr',{},el('th',{text:a}),el('td',{class:'mono',text:b}))),
+    ...[...(c.fixed?[['Monthly salary (fixed)',rs(c.salary)]]:[['Monthly salary',rs(c.salary)],['Per day',rs(c.perDay)],['Paid days',c.paid+' / '+c.nd],['Earned',rs(c.earned)]]),...(c.allow?[[c.allowName+' (fixed)','+ '+rs(c.allow)]]:[]),['Overtime pay',c.otPay?'+ '+rs(c.otPay)+' ('+fmtMin(c.ot)+')':(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':'—')],['Bonus / extra',c.extra?rs(c.extra):'—'],['Advance',c.adv?'− '+rs(c.adv):'—']].map(([a,b])=>el('tr',{},el('th',{text:a}),el('td',{class:'mono',text:b}))),
     el('tr',{},el('th',{text:'Net pay'}),el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}))))),payEdit(s,m)):null;
   const sales=s.sales?el('div',{},sect('Sales'),el('div',{class:'stats'},stat(myOrders.length,'Orders'),stat(prem,'Premium'),stat(aff,'Affordable'),stat(rs(amt),'Order value'),stat(leads,'Leads'))):null;
   const work=list.length?el('div',{},sect('Work this month · '+new Set(mine.map(w=>w.date)).size+' days filled'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
@@ -2829,7 +2843,7 @@ function staffDetail(s){
   openOv(el('div',{class:'toolbar'},el('h2',{style:'margin:0',text:s.name}),el('span',{class:'meta',text:MON[mo-1]+' '+y})),
     el('p',{class:'meta',text:[roleText(s.role)||catOf(s),s.email||null,s.active===false?'Not on check-in':null].filter(Boolean).join(' · ')}),
     ...[sect('Attendance'),att,pay,sales,work,days].filter(Boolean),
-    el('div',{class:'row',style:'margin-top:14px'},showPay?el('button',{class:'btn primary',type:'button',text:'📤 Send slip + attendance',title:'Opens WhatsApp / share with one PDF: salary slip and attendance',onclick:()=>sendStaffPdf(m,s,c)}):null,showPay?el('button',{class:'btn',type:'button',text:'📄 Salary slip',onclick:()=>exportSlip(m,s,c)}):null,el('button',{class:'btn',type:'button',text:'🗓 Attendance PDF',onclick:()=>exportAtt(m,s,c)}),el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
+    el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn primary',type:'button',text:'📤 Send to staff',title:'Opens WhatsApp / share with a PDF of attendance, hours, overtime and work — no salary amounts',onclick:()=>sendStaffPdf(m,s,c)}),el('button',{class:'btn',type:'button',text:'🗓 Attendance PDF',onclick:()=>exportAtt(m,s,c)}),showPay?el('button',{class:'btn',type:'button',text:'📄 Salary slip (office copy)',onclick:()=>exportSlip(m,s,c)}):null,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='680px';
 }
 function exportSlips(m,calc){
@@ -2842,14 +2856,14 @@ function emailSlips(m,calc){
   const withMail=calc.filter(x=>x.s.email), without=calc.filter(x=>!x.s.email).map(x=>x.s.name);
   if(!withMail.length){toast('No staff has an email yet. Add emails in the Staff tab.');return}
   if(!(window.jspdf&&window.jspdf.jsPDF)){toast('PDF tool did not load. Check the internet and reload.');return}
-  const go=el('button',{class:'btn primary big',type:'button',text:'Send '+withMail.length+' slips'});
+  const go=el('button',{class:'btn primary big',type:'button',text:'Send to '+withMail.length+' staff'});
   go.onclick=async()=>{go.disabled=true;go.textContent='Sending…';
-    try{const items=withMail.map(({s,c})=>{const d=slipDoc(m,[{s,c}]);return{staffId:s.id,monthLabel:label,net:Math.round(c.net).toLocaleString('en-IN'),filename:'Salary_Slip_'+MON[mo-1]+'_'+y+'_'+s.name+'.pdf',pdf:d.output('datauristring').split(',')[1]}});
-      const j=await call('emailSlips',{adminPin,items});closeOv();toast('Sent to '+j.sent.length+' staff'+(j.skipped.length?' · skipped '+j.skipped.join(', '):''))}
+    try{const items=withMail.map(({s,c})=>{const d=attDoc(m,s,c);return{staffId:s.id,monthLabel:label,filename:'Attendance_'+MON[mo-1]+'_'+y+'_'+s.name+'.pdf',pdf:d.output('datauristring').split(',')[1]}});
+      let j;try{j=await call('emailStaffPdf',{adminPin,items})}catch(x){if(/Unknown action/i.test(x.message)){go.disabled=false;go.textContent='Try again';toast('Update the sheet script (Code.gs) first.');return}throw x}closeOv();toast('Sent to '+j.sent.length+' staff'+(j.skipped.length?' · skipped '+j.skipped.join(', '):''))}
     catch(e){go.disabled=false;go.textContent='Try again';toast('Could not send: '+e.message)}};
-  openOv(el('h2',{text:'Email salary slips'}),el('p',{text:label+' slips will go to:'}),
-    el('div',{},...withMail.map(({s,c})=>el('div',{class:'staffrow'},el('div',{},el('div',{style:'font-weight:600',text:s.name}),el('div',{class:'meta',text:s.email})),el('span',{class:'mono',text:rs(c.net)})))),
-    without.length?el('p',{text:'No email for: '+without.join(', ')+'. They will not get a slip.'}):null,
+  openOv(el('h2',{text:'Email attendance to staff'}),el('p',{text:label+': attendance, working hours, overtime and work. No salary amounts are sent. It will go to:'}),
+    el('div',{},...withMail.map(({s})=>el('div',{class:'staffrow'},el('div',{},el('div',{style:'font-weight:600',text:s.name}),el('div',{class:'meta',text:s.email}))))),
+    without.length?el('p',{text:'No email for: '+without.join(', ')+'. They will not get it.'}):null,
     go,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv}));
 }
 
