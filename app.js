@@ -45,7 +45,7 @@ async function call(action,data){
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2800)}
 function banner(msg){const b=$('#banner');b.textContent=msg||'';b.hidden=!msg}
 function closeOv(){$('#ov').hidden=true;$('#sheet').replaceChildren()}
-function openOv(...kids){$('#sheet').style.maxWidth='';$('#sheet').replaceChildren(...kids);$('#ov').hidden=false}
+function openOv(...kids){$('#sheet').style.maxWidth='';$('#sheet').replaceChildren(...kids.filter(k=>k!=null&&k!==''));$('#ov').hidden=false}
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closeOv()});
 
 /* ---------- first-time link setup ---------- */
@@ -2751,6 +2751,19 @@ function exportSlip(m,s,c){
 }
 /* Staff details: one tap on a name (Register, Salary, Staff) opens everything about that person for the month */
 function staffLink(s){return el('button',{class:'linkbtn',type:'button',title:'Full details of '+s.name,text:s.name,onclick:e=>{e.stopPropagation();staffDetail(s)}})}
+/* add bonus / extra, advance and a note right inside the staff details panel */
+function payEdit(s,m){
+  const p=adminPay[s.id]||{};
+  const ex=el('input',{id:'d-ex',type:'number',min:'0',inputmode:'numeric',value:p.extra||'',placeholder:'0'});
+  const adv=el('input',{id:'d-adv',type:'number',min:'0',inputmode:'numeric',value:p.advance||'',placeholder:'0'});
+  const nt=el('input',{id:'d-nt',type:'text',value:p.note||'',placeholder:'e.g. Diwali bonus'});
+  const btn=el('button',{class:'btn primary',type:'button',text:'Save bonus / advance'});
+  btn.onclick=async()=>{btn.disabled=true;try{await call('savePay',{adminPin,pay:{month:m,staffId:s.id,advance:Number(adv.value)||0,extra:Number(ex.value)||0,note:nt.value.trim()}});toast('Saved for '+s.name);await loadMonth(m);staffDetail(staff.find(x=>x.id===s.id)||s)}catch(e){toast('Could not save: '+e.message);btn.disabled=false}};
+  return el('div',{class:'panel',style:'margin-top:10px'},el('div',{class:'row'},
+      el('label',{class:'f',style:'flex:1;min-width:120px',for:'d-ex'},'Bonus / extra to add (₹)',ex),
+      el('label',{class:'f',style:'flex:1;min-width:120px',for:'d-adv'},'Advance to deduct (₹)',adv)),
+    el('label',{class:'f',for:'d-nt'},'Note (shows on the slip)',nt),btn);
+}
 function staffDetail(s){
   const m=adminMonth,[y,mo]=m.split('-').map(Number),td=todayStr,c=calcPay(m,s),showPay=can('salary');
   const myOrders=(adminOrders||[]).filter(o=>o.staffId===s.id);
@@ -2762,7 +2775,7 @@ function staffDetail(s){
   const att=el('div',{class:'stats'},stat(c.full,'Full days'),stat(c.half,'Half days'),stat(c.wfhPaid,'WFH paid'+(c.leaveWfh?' ('+c.leaveWfh+' from leave)':'')),stat(c.wfhUnpaid,'WFH no order'),stat(c.leave,'Leave'),stat(c.absent,'Absent'),stat(c.sunPaid+' / '+c.sunCut,'Sundays paid / cut'),stat(c.otCut?'0':(c.ot?fmtMin(c.ot):'—'),'Overtime'));
   const pay=showPay?el('div',{},sect('Salary'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
     ...[['Monthly salary',rs(c.salary)],['Per day',rs(c.perDay)],['Paid days',c.paid+' / '+c.nd],['Earned',rs(c.earned)],['Overtime pay',c.otPay?'+ '+rs(c.otPay)+' ('+fmtMin(c.ot)+')':(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':'—')],['Bonus / extra',c.extra?rs(c.extra):'—'],['Advance',c.adv?'− '+rs(c.adv):'—']].map(([a,b])=>el('tr',{},el('th',{text:a}),el('td',{class:'mono',text:b}))),
-    el('tr',{},el('th',{text:'Net pay'}),el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}))))),c.note?el('p',{class:'hint',text:'Note: '+c.note}):null):null;
+    el('tr',{},el('th',{text:'Net pay'}),el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}))))),payEdit(s,m)):null;
   const sales=s.sales?el('div',{},sect('Sales'),el('div',{class:'stats'},stat(myOrders.length,'Orders'),stat(prem,'Premium'),stat(aff,'Affordable'),stat(rs(amt),'Order value'),stat(leads,'Leads'))):null;
   const work=list.length?el('div',{},sect('Work this month · '+new Set(mine.map(w=>w.date)).size+' days filled'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
     ...list.filter(t=>t.kind!=='text').map(t=>el('tr',{},el('th',{text:t.name}),el('td',{class:'mono',text:workTotal(t,mine.filter(w=>w.taskId===t.id))||'—'}))))))):null;
@@ -2775,7 +2788,7 @@ function staffDetail(s){
   const days=el('div',{},sect('Day by day'),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{text:'Date'}),el('th',{text:'Attendance'}),s.sales?el('th',{text:'Orders'}):null,list.length?el('th',{text:'Work'}):null)),el('tbody',{},...rows))));
   openOv(el('div',{class:'toolbar'},el('h2',{style:'margin:0',text:s.name}),el('span',{class:'meta',text:MON[mo-1]+' '+y})),
     el('p',{class:'meta',text:[roleText(s.role)||catOf(s),s.email||null,s.active===false?'Not on check-in':null].filter(Boolean).join(' · ')}),
-    sect('Attendance'),att,pay,sales,work,days,
+    ...[sect('Attendance'),att,pay,sales,work,days].filter(Boolean),
     el('div',{class:'row',style:'margin-top:14px'},showPay?el('button',{class:'btn primary',type:'button',text:'📄 Download salary slip',onclick:()=>exportSlip(m,s,c)}):null,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='680px';
 }
