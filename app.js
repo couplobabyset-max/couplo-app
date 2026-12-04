@@ -3148,25 +3148,41 @@ function cParse(rows,fname){
 }
 function viewContent(){
   cMonth=cMonth||ymOf(new Date());
-  const box=el('div',{class:'cwrap'});
+  const box=el('div',{class:'cwrap'});let cInfo={};
+  const got=r=>{cInfo={link:r.link||'',syncErr:r.syncErr||''};cMonth=r.month||cMonth;draw(r.items,r.staff)};
+  const linkPanel=()=>{
+    const lm=el('p',{class:'hint'});
+    const act=async(body,btn,ok)=>{btn.disabled=true;lm.textContent='Reading the sheet…';try{got(await call('contentLink',Object.assign({adminPin,month:cMonth},body)));toast(ok)}catch(er){lm.textContent=er.message;btn.disabled=false}};
+    if(cInfo.link){
+      const sync=el('button',{class:'btn',type:'button',text:'↻ Sync now',onclick:async e=>{e.target.disabled=true;lm.textContent='Syncing…';try{got(await call('contentMonth',{adminPin,month:cMonth,sync:true}));toast('Synced from the sheet')}catch(er){lm.textContent=er.message;e.target.disabled=false}}});
+      const un=el('button',{class:'btn',type:'button',text:'Unlink',onclick:e=>{if(confirm('Stop syncing '+cLabel(cMonth)+' from the Google Sheet? Items already here stay.'))act({unlink:true},e.target,'Unlinked')}});
+      return el('div',{class:'panel'},el('h3',{text:'🔗 Live Google Sheet'}),
+        el('p',{class:'hint'},'Linked: ',el('a',{href:cInfo.link,target:'_blank',rel:'noopener',text:'open the sheet'}),'. Any change you make in that sheet shows here (and in Salman\'s tab) within a minute. Ticks stay when you edit a title.'),
+        cInfo.syncErr?el('p',{class:'hint',style:'color:#b42318',text:cInfo.syncErr}):'',el('div',{class:'row'},sync,un),lm)}
+    const inp=el('input',{type:'url',placeholder:'https://docs.google.com/spreadsheets/d/…',style:'flex:1;min-width:0'});
+    const go=el('button',{class:'btn primary',type:'button',text:'Link sheet',onclick:e=>act({url:inp.value},e.target,'Sheet linked')});
+    return el('div',{class:'panel'},el('h3',{text:'🔗 Link a Google Sheet (live)'}),
+      el('p',{class:'hint',text:'Paste the month\'s calendar sheet link. The app reads it every time Content opens, so edits in the sheet show here automatically — no re-upload. The month is taken from the sheet name (e.g. "december content calendar").'}),
+      el('div',{class:'row'},inp,go),lm)};
   const draw=(items,staffNames)=>{
     const msg=el('p',{class:'hint'}),ask=el('div',{class:'row'});
     const file=el('input',{type:'file',id:'cfile',accept:'.xlsx,.xls,.csv',style:'display:none',onchange:async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;ask.replaceChildren();msg.textContent='Reading '+f.name+'…';
       try{const list=cParse(await cReadFile(f),f.name);if(!list.length)throw new Error('No rows with a date and title were found.');
         const ms=[...new Set(list.map(i=>i.date.slice(0,7)))];
         msg.textContent='Found '+list.length+' items for '+ms.map(cLabel).join(', ')+'. Check the month is right, then upload.';
-        const send=async rep=>{ask.replaceChildren();msg.textContent='Uploading…';try{const r=await call('contentUpload',{adminPin,items:list,replace:rep});cMonth=r.month;toast('Uploaded '+list.length+' items');draw(r.items,r.staff)}catch(er){msg.textContent=er.message}};
+        const send=async rep=>{ask.replaceChildren();msg.textContent='Uploading…';try{const r=await call('contentUpload',{adminPin,items:list,replace:rep});toast('Uploaded '+list.length+' items');got(r)}catch(er){msg.textContent=er.message}};
         ask.replaceChildren(el('button',{class:'btn primary',type:'button',text:'Upload',onclick:()=>send(false)}),el('button',{class:'btn',type:'button',text:'Replace that month (clears ticks)',onclick:()=>send(true)}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:()=>{ask.replaceChildren();msg.textContent=''}}))}
       catch(er){msg.textContent=er.message}}});
     box.replaceChildren(
       el('div',{class:'toolbar'},el('h3',{style:'margin:0;font:600 19px var(--f-display)',text:'Content calendar'}),cMonthNav(load)),
       el('p',{class:'hint',text:(staffNames&&staffNames.length?staffNames.join(', '):'Nobody yet')+' can see and tick this. Ticks show who did it and when.'}),
       contentBoard(items,{del:async it=>(await call('contentDelete',{adminPin,id:it.id,month:cMonth})).items}),
+      linkPanel(),
       el('div',{class:'panel'},el('h3',{text:'Upload a month'}),
         el('p',{class:'hint',text:'Excel or CSV. Your usual month grid works (Sunday–Saturday header, a row of dates, then a row of content) — put the month in the file name, e.g. "January content calendar". A list with Date, Title, Type, Assigned, Notes columns also works.'}),
         el('div',{class:'row'},el('label',{class:'btn primary',for:'cfile',text:'Choose file'}),file),msg,ask))};
   const load=async()=>{box.replaceChildren(el('div',{class:'empty',text:'Loading '+cLabel(cMonth)+'…'}));
-    try{const r=await call('contentMonth',{adminPin,month:cMonth});draw(r.items,r.staff)}
+    try{got(await call('contentMonth',{adminPin,month:cMonth}))}
     catch(e){box.replaceChildren(el('div',{class:'empty',text:/Unknown action/i.test(e.message)?'Update the sheet script (Code.gs) first, then deploy a new version.':e.message}))}};
   load();return[box];
 }

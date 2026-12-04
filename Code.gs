@@ -1551,7 +1551,7 @@ var ACTION_TAB = {
   aiAsk: 'ai',
   crmCenter: 'crm',
   arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
-  contentMonth: 'content', contentUpload: 'content', contentDelete: 'content'
+  contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
 /* token sent by a staff manager in place of the admin PIN: "m:<staffId>:<pin>" */
@@ -2187,6 +2187,7 @@ function contentStaff_(p) {
 }
 function contentRows_(month) {
   contentSheet_();
+  try { contentSync_(month, false); } catch (e) {}
   return rows_('Content').filter(function (r) { return r.date.indexOf(month) === 0; })
     .sort(function (a, b) { return (a.date + a.title).localeCompare(b.date + b.title); })
     .map(function (r) { var o = {}; SHEETS.Content.forEach(function (c) { o[c] = r[c]; }); return o; });
@@ -2213,8 +2214,23 @@ function contentStaffAction_(b, n) {
   return { ok: true, month: month, items: contentRows_(month) };
 }
 function contentAdminAction_(b, n) {
-  if (b.action !== 'contentMonth' && b.action !== 'contentUpload' && b.action !== 'contentDelete') return null;
-  var sh = contentSheet_(), month = contentMonth_(b, n);
+  if (b.action !== 'contentMonth' && b.action !== 'contentUpload' && b.action !== 'contentDelete' && b.action !== 'contentLink') return null;
+  var sh = contentSheet_(), month = contentMonth_(b, n), syncErr = '';
+  if (b.action === 'contentLink') {
+    var links = contentLinks_();
+    if (b.unlink) { delete links[month]; upsert_('Settings', { key: 'contentLinks', value: JSON.stringify(links) }); }
+    else {
+      var sid = contentSheetId_(b.url);
+      if (!sid) return { ok: false, error: 'Paste the Google Sheet link (docs.google.com/spreadsheets/d/…)' };
+      var got;
+      try { got = contentReadSheet_(sid, month); } catch (e) { return { ok: false, error: 'Could not open that sheet. Share it with couplobabyset@gmail.com and try again. (' + e.message + ')' }; }
+      if (!got.items.length) return { ok: false, error: 'No dates with content were found in that sheet' };
+      month = got.month; links[month] = sid;
+      upsert_('Settings', { key: 'contentLinks', value: JSON.stringify(links) });
+      syncErr = contentSync_(month, true);
+    }
+  }
+  if (b.action === 'contentMonth' && b.sync) syncErr = contentSync_(month, true);
   if (b.action === 'contentUpload') {
     var good = (Array.isArray(b.items) ? b.items : []).filter(function (i) { return i && /^\d{4}-\d{2}-\d{2}$/.test(String(i.date)) && String(i.title || '').trim(); });
     if (!good.length) return { ok: false, error: 'No rows with a date and a title were found' };
@@ -2232,6 +2248,106 @@ function contentAdminAction_(b, n) {
     month = Object.keys(months).sort()[0];
   }
   if (b.action === 'contentDelete') remove_('Content', String(b.id));
-  return { ok: true, month: month, items: contentRows_(month),
+  var lk = contentLinks_()[month];
+  return { ok: true, month: month, items: contentRows_(month), link: lk ? 'https://docs.google.com/spreadsheets/d/' + lk + '/edit' : '', syncErr: syncErr || '',
            staff: staffList_().filter(function (s) { return s.active && contentStaff_(s); }).map(function (s) { return s.name; }) };
+}
+
+/* ---- Live link (Dec 2026): the owner links a month's Google Sheet calendar; every time the Content screens open
+   (at most once a minute) the app re-reads that sheet, so any change in the sheet shows in the app.
+   Settings "contentLinks" = { "2026-12": "<spreadsheet id>" }. Rows are matched by date, so ticks stay
+   when a title is edited; a day emptied in the sheet disappears from the app. */
+function contentLinks_() { try { return JSON.parse(setting_('contentLinks') || '{}') || {}; } catch (e) { return {}; } }
+function contentSheetId_(u) {
+  var s = String(u || '').trim(), m = s.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  return m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : '');
+}
+var CMONTHS_ = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+var WEEKDAYS_ = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+/* month grid (weekday header, a row of day numbers, then a row of content) or a list with Date + Title columns */
+function contentParse_(rows, name, fallbackMonth) {
+  var out = [], tz = TZ;
+  var hi = -1;
+  for (var r0 = 0; r0 < Math.min(6, rows.length); r0++) {
+    var hits = rows[r0].filter(function (c) { return WEEKDAYS_.indexOf(String(c).toLowerCase().trim()) >= 0; }).length;
+    if (hits >= 5) { hi = r0; break; }
+  }
+  if (hi >= 0) {
+    var txt = (name + ' ' + rows.slice(0, hi + 1).map(function (r) { return r.join(' '); }).join(' ')).toLowerCase();
+    var mi = -1, i;
+    for (i = 0; i < 12; i++) if (txt.indexOf(CMONTHS_[i]) >= 0) { mi = i; break; }
+    if (mi < 0) for (i = 0; i < 12; i++) if (new RegExp('\\b' + CMONTHS_[i].slice(0, 3) + '\\b').test(txt)) { mi = i; break; }
+    if (mi < 0) mi = Number(String(fallbackMonth).slice(5, 7)) - 1;
+    var ym = txt.match(/20\d\d/), y;
+    if (ym) y = ym[0];
+    else { var now = new Date(), cm = now.getMonth(); y = String(mi < cm - 6 ? now.getFullYear() + 1 : now.getFullYear()); }
+    for (var r = hi + 1; r < rows.length - 1; r++) {
+      var nums = rows[r].map(function (v) { return String(v).trim(); });
+      if (!nums.some(function (v) { return /^\d{1,2}$/.test(v); })) continue;
+      var con = rows[r + 1] || [];
+      nums.forEach(function (d, k) {
+        var t = String(con[k] == null ? '' : con[k]).replace(/\s+/g, ' ').trim();
+        if (/^\d{1,2}$/.test(d) && t && +d >= 1 && +d <= 31) out.push({ date: y + '-' + ('0' + (mi + 1)).slice(-2) + '-' + ('0' + d).slice(-2), title: t.slice(0, 200) });
+      });
+      r++;
+    }
+  } else if (rows.length) {
+    var head = rows[0].map(function (h) { return String(h).toLowerCase().trim(); });
+    var col = function (ns) { for (var j = 0; j < head.length; j++) for (var q = 0; q < ns.length; q++) if (head[j].indexOf(ns[q]) >= 0) return j; return -1; };
+    var cd = col(['date', 'day']), ct = col(['title', 'topic', 'content', 'idea']), cy = col(['type', 'format']), cw = col(['assign', 'who', 'person', 'staff']), cn = col(['note', 'detail', 'brief']);
+    if (cd >= 0 && ct >= 0) rows.slice(1).forEach(function (r) {
+      var raw = r[cd], d = '';
+      if (raw instanceof Date) d = Utilities.formatDate(raw, tz, 'yyyy-MM-dd');
+      else { var s = String(raw).trim(), m;
+        if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) d = m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+        else if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/))) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2); }
+      var t = String(r[ct]).replace(/\s+/g, ' ').trim();
+      if (d && t) out.push({ date: d, title: t.slice(0, 200), type: cy >= 0 ? String(r[cy]).trim().slice(0, 40) : '', who: cw >= 0 ? String(r[cw]).trim().slice(0, 60) : '', notes: cn >= 0 ? String(r[cn]).trim().slice(0, 1000) : '' });
+    });
+  }
+  var months = {}; out.forEach(function (o) { months[o.date.slice(0, 7)] = (months[o.date.slice(0, 7)] || 0) + 1; });
+  var best = Object.keys(months).sort(function (a, b) { return months[b] - months[a]; })[0] || fallbackMonth;
+  return { month: best, items: out };
+}
+function contentReadSheet_(sid, fallbackMonth) {
+  var ss = SpreadsheetApp.openById(sid), sh = ss.getSheets()[0];
+  var vals = sh.getDataRange().getValues().map(function (r) { return r.map(function (v) { return v instanceof Date ? v : String(v); }); });
+  return contentParse_(vals, ss.getName() + ' ' + sh.getName(), fallbackMonth);
+}
+/* returns '' when fine, or an error text for the admin screen */
+function contentSync_(month, force) {
+  var sid = contentLinks_()[month];
+  if (!sid) return '';
+  var cache = CacheService.getScriptCache(), ck = 'csync_' + month;
+  if (!force && cache.get(ck)) return '';
+  cache.put(ck, '1', 60);
+  var got;
+  try { got = contentReadSheet_(sid, month); } catch (e) { return 'Could not read the linked sheet: ' + e.message; }
+  var want = got.items.filter(function (i) { return i.date.indexOf(month) === 0; });
+  var have = rows_('Content').filter(function (r) { return r.date.indexOf(month) === 0; }).slice()
+    .sort(function (a, b) { return a._row - b._row; });
+  var byDate = {}; have.forEach(function (r) { (byDate[r.date] = byDate[r.date] || []).push(r); });
+  var n = now_(), stamp = n.date + ' ' + n.time, base = new Date().getTime().toString(36), used = {}, adds = [], k = 0;
+  var seen = {};
+  want.forEach(function (w) {
+    var at = seen[w.date] = (seen[w.date] || 0), old = (byDate[w.date] || [])[at];
+    seen[w.date]++;
+    if (old) {
+      used[old.id] = 1;
+      if (old.title !== w.title || (w.type != null && w.type !== '' && old.type !== w.type) || (w.who && old.who !== w.who) || (w.notes && old.notes !== w.notes)) {
+        var o = {}; SHEETS.Content.forEach(function (c) { o[c] = old[c]; });
+        o.title = w.title; if (w.type) o.type = w.type; if (w.who) o.who = w.who; if (w.notes) o.notes = w.notes; o.updatedAt = stamp;
+        upsert_('Content', o);
+      }
+    } else adds.push({ id: 'g' + base + '-' + (k++), date: w.date, title: w.title, type: w.type || '', who: w.who || '', notes: w.notes || '', script: '', shoot: '', edit: '', posted: '', updatedAt: stamp });
+  });
+  var gone = have.filter(function (r) { return !used[r.id]; });
+  if (gone.length) { var ids = {}; gone.forEach(function (r) { ids[r.id] = 1; }); deleteWhere_('Content', function (r) { return ids[r.id]; }); }
+  if (adds.length) {
+    var sh = contentSheet_();
+    sh.getRange(sh.getLastRow() + 1, 1, adds.length, SHEETS.Content.length).setNumberFormat('@')
+      .setValues(adds.map(function (o) { return SHEETS.Content.map(function (c) { return o[c]; }); }));
+  }
+  forget_('Content');
+  return '';
 }
