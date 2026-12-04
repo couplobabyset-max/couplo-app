@@ -819,7 +819,7 @@ function viewSalary(){
     el('tbody',{},...calc.map(({s,c})=>el('tr',{},el('th',{},staffLink(s)),el('td',{class:'mono',text:rs(c.salary)}),
       ...[c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut].map(v=>el('td',{class:'mono',text:String(v)})),c.otCut?el('td',{class:'mono',style:'color:#999',title:fmtMin(c.otRaw)+' not added — only '+c.worked+' working days',text:'0 (under '+OT_MIN_DAYS+' days)'}):el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:600':'',text:c.ot?fmtMin(c.ot):'—'}),
       el('td',{class:'mono',text:c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',style:c.otPay?'color:#0a7a3d;font-weight:600':'',text:c.otPay?'+ '+rs(c.otPay):'—'}),el('td',{class:'mono',text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
-      el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}),el('button',{class:'btn',type:'button',text:'📄 Slip',title:'Download '+s.name+'\'s salary slip',onclick:()=>exportSlip(m,s,c)})))))),
+      el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}),el('button',{class:'btn',type:'button',text:'📄 Slip',title:'Download '+s.name+'\'s salary slip',onclick:()=>exportSlip(m,s,c)}),el('button',{class:'btn',type:'button',text:'📤 Send',title:'Send '+s.name+' the salary slip + attendance (WhatsApp)',onclick:()=>sendStaffPdf(m,s,c)})))))),
     el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...Array(9).fill(0).map(()=>el('td')),el('td',{class:'mono',text:(t=>t?fmtMin(t):'—')(calc.reduce((t,x)=>t+x.c.ot,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.otPay,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(total)}),el('td'))));
   return[el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Salary · '+MON[mo-1]+' '+y}),el('div',{class:'row'},
       el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email slips',onclick:()=>emailSlips(m,calc)}))),
@@ -2744,6 +2744,46 @@ function slipDoc(m,list){
     doc.setDrawColor(120);doc.line(26,H-60,150,H-60);doc.line(W-150,H-60,W-26,H-60);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Employee signature',26,H-47);doc.text('For Couplo Design Studio',W-26,H-47,{align:'right'})});
   return doc;
 }
+/* one person's attendance for the month as PDF pages (IN / OUT / hours, overtime in green, leave in red) */
+function attPages(doc,m,s,c,newPage){
+  const[y,mo]=m.split('-').map(Number);const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();
+  if(newPage)doc.addPage();
+  const head=()=>{doc.setFillColor(81,31,82);doc.rect(0,0,W,62,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(14);doc.text('COUPLO DESIGN STUDIO',26,28);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Attendance · '+MON[mo-1]+' '+y,26,44);doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text(s.name,W-26,28,{align:'right'});
+    doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(roleText(s.role)||'',W-26,44,{align:'right'});doc.setTextColor(30)};
+  head();
+  const X=[26,70,104,152,200,248,W-26];/* date, day, in, out, hours, ot, status (right) */
+  let yy=84;const th=()=>{doc.setFillColor(243,235,243);doc.rect(22,yy-10,W-44,15,'F');doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(81,31,82);
+    ['DATE','DAY','IN','OUT','HOURS','OT'].forEach((t,i)=>doc.text(t,X[i],yy));doc.text('STATUS',X[6],yy,{align:'right'});doc.setTextColor(30);yy+=15};
+  th();
+  monthDates(m).filter(d=>ymd(d)<=todayStr).forEach(d=>{const ds=ymd(d),sun=d.getDay()===0,raw=adminRecs[ds+'__'+s.id],r=fixRec(raw),o=ordersOn(ds,s.id);
+    if(yy>H-60){doc.addPage();head();yy=84;th()}
+    if(sun){doc.setFillColor(248,246,248);doc.rect(22,yy-9,W-44,13,'F')}
+    let IN='',OUT='',HRS='',OT='',ST='',col=[30,30,30];
+    if(r&&r.status==='leave'){if(s.sales&&o>0&&!sun){ST='Leave > paid as WFH ('+o+' orders)';col=[10,122,61]}else{ST='Leave';col=[192,57,43]}}
+    else if(r&&r.status==='wfh'){ST=s.sales?(o>0?'WFH ('+o+' orders)':'WFH · no orders'):'WFH';col=(s.sales&&!o)?[192,57,43]:[10,122,61]}
+    else if(r){IN=r.in?t12(r.in):'';OUT=r.out?t12(r.out):'no OUT';const a=inMin(r.in,r.date),b=toMin(r.out);if(a!=null&&b!=null){HRS=fmtMin(b-a);ST=b-a>=360?'Full day':'Half day'}else ST=r.out?'':'OUT not tapped';const ot=otMin(raw);if(ot)OT=fmtMin(ot);if(r.amPmFixed)ST+=' (AM/PM fixed)'}
+    else{ST=sun?'Sunday':(ds===todayStr?'':'Absent');if(!sun&&ds!==todayStr)col=[192,57,43]}
+    doc.setFont('helvetica',sun?'bold':'normal');doc.setFontSize(8.5);doc.setTextColor(30);
+    doc.text(pad2(d.getDate())+'/'+pad2(mo),X[0],yy);doc.text(DAYS[d.getDay()].slice(0,3),X[1],yy);doc.text(IN,X[2],yy);doc.text(OUT,X[3],yy);doc.text(HRS,X[4],yy);
+    if(OT){doc.setTextColor(10,122,61);doc.setFont('helvetica','bold');doc.text(OT,X[5],yy);doc.setFont('helvetica','normal')}
+    doc.setTextColor(...col);doc.text(ST,X[6],yy,{align:'right'});doc.setTextColor(30);yy+=13});
+  yy+=8;if(yy>H-70){doc.addPage();head();yy=84}
+  doc.setDrawColor(200);doc.line(22,yy-8,W-22,yy-8);doc.setFont('helvetica','bold');doc.setFontSize(9);
+  const tot=['Full '+c.full,'Half '+c.half,'WFH paid '+c.wfhPaid,'Leave '+c.leave,'Absent '+c.absent,'Sundays paid '+c.sunPaid+' / cut '+c.sunCut];
+  doc.text(tot.join('   ·   '),26,yy+4,{maxWidth:W-52});yy+=18;
+  doc.setTextColor(10,122,61);doc.text('Overtime: '+(c.otCut?'0 (under '+OT_MIN_DAYS+' days worked)':(c.ot?fmtMin(c.ot):'—')),26,yy+4);doc.setTextColor(30);
+  return doc;
+}
+function attDoc(m,s,c){const J=window.jspdf&&window.jspdf.jsPDF;if(!J)return null;return attPages(new J({unit:'pt',format:'a5'}),m,s,c||calcPay(m,s),false)}
+function exportAtt(m,s,c){const doc=attDoc(m,s,c);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
+  const[y,mo]=m.split('-').map(Number);saveFile('Attendance_'+MON[mo-1]+'_'+y+'_'+String(s.name).replace(/[^A-Za-z0-9]+/g,'_')+'.pdf',doc.output('arraybuffer'),'application/pdf')}
+/* salary slip + attendance pages in one PDF, opened in the phone's share sheet (WhatsApp etc.) to send to the staff member */
+async function sendStaffPdf(m,s,c){c=c||calcPay(m,s);const doc=slipDoc(m,[{s,c}]);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
+  attPages(doc,m,s,c,true);const[y,mo]=m.split('-').map(Number);const name='Salary_and_Attendance_'+MON[mo-1]+'_'+y+'_'+String(s.name).replace(/[^A-Za-z0-9]+/g,'_')+'.pdf';
+  const f=new File([doc.output('arraybuffer')],name,{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name,text:s.name+' — salary slip and attendance, '+MON[mo-1]+' '+y});return}catch(e){if(e&&e.name==='AbortError')return}}
+  saveFile(name,doc.output('arraybuffer'),'application/pdf');toast('Sharing is not available here — the PDF was downloaded. Send it on WhatsApp from Downloads.')}
 function exportSlip(m,s,c){
   const doc=slipDoc(m,[{s,c:c||calcPay(m,s)}]);if(!doc){toast('PDF tool did not load. Check the internet and reload.');return}
   const[y,mo]=m.split('-').map(Number);
@@ -2789,7 +2829,7 @@ function staffDetail(s){
   openOv(el('div',{class:'toolbar'},el('h2',{style:'margin:0',text:s.name}),el('span',{class:'meta',text:MON[mo-1]+' '+y})),
     el('p',{class:'meta',text:[roleText(s.role)||catOf(s),s.email||null,s.active===false?'Not on check-in':null].filter(Boolean).join(' · ')}),
     ...[sect('Attendance'),att,pay,sales,work,days].filter(Boolean),
-    el('div',{class:'row',style:'margin-top:14px'},showPay?el('button',{class:'btn primary',type:'button',text:'📄 Download salary slip',onclick:()=>exportSlip(m,s,c)}):null,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
+    el('div',{class:'row',style:'margin-top:14px'},showPay?el('button',{class:'btn primary',type:'button',text:'📤 Send slip + attendance',title:'Opens WhatsApp / share with one PDF: salary slip and attendance',onclick:()=>sendStaffPdf(m,s,c)}):null,showPay?el('button',{class:'btn',type:'button',text:'📄 Salary slip',onclick:()=>exportSlip(m,s,c)}):null,el('button',{class:'btn',type:'button',text:'🗓 Attendance PDF',onclick:()=>exportAtt(m,s,c)}),el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='680px';
 }
 function exportSlips(m,calc){
