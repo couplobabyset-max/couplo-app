@@ -281,7 +281,7 @@ function staffList_() {
     return { id: s.id, name: s.name, role: s.role, salary: Number(s.salary) || 0, pin: s.pin,
              sales: bool_(s.sales), active: s.active === '' ? true : bool_(s.active), order: s.order === '' ? null : Number(s.order), email: s.email || '',
              access: String(s.access || '').split(',').map(function (x) { return x.trim(); }).filter(String), hours: Number(hm[s.id]) || 0,
-             payFixed: !!(pc[s.id] && pc[s.id].fixed), allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '', allowHist: allowHist_(pc[s.id]) };
+             payFixed: !!(pc[s.id] && pc[s.id].fixed), fixedFrom: (pc[s.id] && pc[s.id].from) || '', fixedTo: (pc[s.id] && pc[s.id].to) || '', allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '', allowHist: allowHist_(pc[s.id]) };
   });
 }
 /* pay setup per person (Settings → staffPay = {"staffId": {"fixed": true, "allowance": 3000, "allowanceName": "HR allowance"}}).
@@ -809,7 +809,8 @@ function handle_(b) {
       }
       if ((!mgr || can('salary')) && st.payFixed !== undefined) { // fixed monthly salary / fixed allowance
         var pp = staffPay_(), ah = allowHist_({ allow: st.allowHist || [] });
-        if (st.payFixed || ah.length) pp[st.id] = { fixed: !!st.payFixed, allow: ah, allowanceName: String(st.allowanceName || '').trim().slice(0, 40) }; else delete pp[st.id];
+        var ym = function (v) { v = String(v || ''); return /^\d{4}-\d{2}$/.test(v) ? v : ''; };
+        if (st.payFixed || ah.length) pp[st.id] = { fixed: !!st.payFixed, from: st.payFixed ? ym(st.fixedFrom) : '', to: st.payFixed ? ym(st.fixedTo) : '', allow: ah, allowanceName: String(st.allowanceName || '').trim().slice(0, 40) }; else delete pp[st.id];
         upsert_('Settings', { key: 'staffPay', value: JSON.stringify(pp) }); forget_('Staff');
       }
       if (mgr) logEdit_('Staff changed by ' + mgr.name, st.id, n.date, prev ? prev.name : 'new', st.name);

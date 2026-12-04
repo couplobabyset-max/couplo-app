@@ -251,7 +251,9 @@ const reload=()=>loadMonth(adminMonth);
 function monthDates(m){const[y,mo]=m.split('-').map(Number);const n=new Date(y,mo,0).getDate();return Array.from({length:n},(_,i)=>new Date(y,mo-1,i+1))}
 const activeStaff=()=>staff.filter(s=>s.active!==false).sort(byOrder);
 const salesStaff=()=>staff.filter(s=>s.sales).sort(byOrder);
-const payStaff=()=>staff.filter(s=>s.active!==false||s.sales||s.payFixed||(s.allowHist||[]).some(x=>x.amount>0)).sort(byOrder);
+/* fixed-salary staff are paid only between their start month and stop month (Staff → Edit) */
+const fixedOn=(s,m)=>!!s.payFixed&&(!s.fixedFrom||m>=s.fixedFrom)&&(!s.fixedTo||m<=s.fixedTo);
+const payStaff=()=>staff.filter(s=>s.payFixed?fixedOn(s,adminMonth||ymOf(new Date())):(s.active!==false||s.sales||(s.allowHist||[]).some(x=>x.amount>0))).sort(byOrder);
 /* fixed extra (e.g. HR allowance) for a month: the latest amount set from that month or before. 0 before the first one */
 const allowFor=(s,m)=>{let a=0;(s&&s.allowHist||[]).forEach(x=>{if(x.from<=m)a=Number(x.amount)||0});return a};
 function ordersOn(ds,sid){const x=adminSales[ds+'__'+sid];return x?x.premium+x.affordable:0}
@@ -287,7 +289,8 @@ function calcPay(m,s){
     const cut=nb.length>0&&nb.every(x=>val[x]===0);val[ds]=cut?0:1;cut?info.sunCut++:info.sunPaid++}
   info.worked=info.full+info.half+info.wfhPaid;info.otRaw=info.ot;info.otCut=info.worked<OT_MIN_DAYS&&info.ot>0;if(info.worked<OT_MIN_DAYS)info.ot=0;
   const paid=Object.values(val).reduce((t,v)=>t+(v||0),0);
-  const salary=Number(s.salary)||0, perDay=salary/nd, fixed=!!s.payFixed, earned=fixed?salary:Math.round(perDay*paid);
+  const fixed=!!s.payFixed, fixedActive=fixed&&fixedOn(s,m), salary=fixed&&!fixedActive?0:(Number(s.salary)||0), perDay=salary/nd, earned=fixed?salary:Math.round(perDay*paid);
+  if(fixed){info.ot=0;info.otCut=false} /* fixed monthly: no per-day or overtime money */
   const allow=Math.round(allowFor(s,m)), allowName=s.allowanceName||'Allowance';
   const perHour=perDay/hoursOf(s.id), otPay=Math.round(perHour*(info.ot||0)/60);
   const p=adminPay[s.id]||{}; const adv=p.advance||0, extra=p.extra||0;
@@ -828,7 +831,7 @@ function viewSalary(){
       el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email attendance to staff',title:'Each staff gets their attendance, hours, overtime and work — no salary amounts',onclick:()=>emailSlips(m,calc)}))),
     ...warn.map(w=>el('div',{class:'banner',text:w})),
     el('div',{class:'scroll'},tbl),
-    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. "Fixed" staff (Staff → Edit → Salary type) get the full salary every month whatever the attendance. A fixed extra (e.g. HR allowance) is added in full every month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
+    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. "Fixed" staff (Staff → Edit → Salary type) get the full salary every month whatever the attendance (no per-day cut, no overtime), only between their start and stop month. A fixed extra (e.g. HR allowance) is added in full every month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
 }
 function editPay(s,m){
   const p=adminPay[s.id]||{};
@@ -843,7 +846,7 @@ function viewStaff(){
   const all=[...staff].sort(byOrder);
   const staffPanel=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Staff'}),el('button',{class:'btn',type:'button',text:'+ Add staff',onclick:()=>editStaff(null)})),
     all.length?el('div',{},...all.map(s=>el('div',{class:'staffrow'},
-      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month'+(s.payFixed?' (fixed)':''):'No salary set'):null,can('salary')&&allowFor(s,ymOf(new Date()))>0?'+ '+rs(allowFor(s,ymOf(new Date())))+' '+(s.allowanceName||'allowance')+' now':null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
+      el('div',{},el('div',{style:'font-weight:600'},staffLink(s),s.active===false?' (not on check-in)':''),el('div',{class:'meta',text:['ID: '+s.id,catOf(s),Number(s.hours)>0?s.hours+' h a day':null,can('salary')?(s.salary?rs(s.salary)+'/month'+(s.payFixed?' (fixed'+(s.fixedFrom?' from '+MON[+s.fixedFrom.slice(5)-1]+' '+s.fixedFrom.slice(0,4):'')+(s.fixedTo?' till '+MON[+s.fixedTo.slice(5)-1]+' '+s.fixedTo.slice(0,4):'')+')':''):'No salary set'):null,can('salary')&&allowFor(s,ymOf(new Date()))>0?'+ '+rs(allowFor(s,ymOf(new Date())))+' '+(s.allowanceName||'allowance')+' now':null,((s.pin||s.hasPin)?'PIN set':'No PIN'),!mgrAccess&&(s.access||[]).length?'Admin tabs: '+s.access.map(a=>(ADMIN_TABS.find(t=>t[0]===a)||[a,a])[1]).join(', '):null,(s.email||'No email')].filter(Boolean).join(' · ')})),
       el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Details',onclick:()=>staffDetail(s)}),el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editStaff(s)}))))):el('div',{class:'empty',text:'No staff yet.'}));
   const setPanel=el('div',{class:'panel'},el('h3',{text:'Settings'}),
     el('p',{class:'hint',text:'The office phone opens the normal link and shows only check-in. Add #admin to the end of the link on the owner\'s or HR\'s phone to see these tabs. Everything is saved in your Google Sheet.'}),
@@ -904,9 +907,14 @@ function editStaff(s){
   const nm=el('input',{id:'s-nm',type:'text',value:s?.name||'',placeholder:'Name'});
   const sal=el('input',{id:'s-sal',type:'number',min:'0',value:s?.salary||'',placeholder:'e.g. 9000'});
   const em=el('input',{id:'s-em',type:'email',value:s?.email||'',placeholder:'name@gmail.com'});
-  const pt=el('select',{id:'s-pt'},el('option',{value:'att',text:'By attendance (leave days are cut)',selected:!s?.payFixed}),el('option',{value:'fixed',text:'Fixed monthly — full salary every month (e.g. work from home)',selected:!!s?.payFixed}));
+  const ymOpts=(()=>{const o=[],now=new Date();for(let i=-12;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);o.push(ymOf(d))}return o.sort().reverse()})();
+  const ymSel=(id,val,emptyTxt)=>el('select',{id},el('option',{value:'',text:emptyTxt,selected:!val}),...ymOpts.map(v=>el('option',{value:v,selected:v===val,text:MON[+v.slice(5)-1]+' '+v.slice(0,4)})));
+  const fFrom=ymSel('s-ff',s?.fixedFrom||'','From the start'),fTo=ymSel('s-ft',s?.fixedTo||'','Still working (no stop)');
+  const fixBox=el('div',{class:'row'},el('label',{class:'f',style:'flex:1;min-width:140px',for:'s-ff'},'Salary starts (month)',fFrom),el('label',{class:'f',style:'flex:1;min-width:140px',for:'s-ft'},'Salary stops after (month)',fTo));
+  const pt=el('select',{id:'s-pt',onchange:()=>{fixBox.style.display=pt.value==='fixed'?'':'none'}},el('option',{value:'att',text:'By attendance (leave days are cut)',selected:!s?.payFixed}),el('option',{value:'fixed',text:'Fixed monthly — full salary every month (e.g. work from home)',selected:!!s?.payFixed}));
   /* fixed extra changes over time: set the amount and the month it starts from; earlier months keep their old amount */
   const hist=(s?.allowHist||[]).map(x=>({...x}));const curM=adminMonth||ymOf(new Date());
+  fixBox.style.display=s?.payFixed?'':'none';
   const alw=el('input',{id:'s-al',type:'number',min:'0',inputmode:'numeric',value:allowFor(s,curM)||'',placeholder:'0'});
   const mOpts=[];{const now=new Date();for(let i=-3;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);mOpts.push(ymOf(d))}}if(!mOpts.includes('2026-11'))mOpts.push('2026-11');
   const alFrom=el('select',{id:'s-alf'},...[...new Set(mOpts)].sort().reverse().map(v=>el('option',{value:v,selected:v===curM,text:MON[+v.slice(5)-1]+' '+v.slice(0,4)})));
@@ -936,8 +944,8 @@ function editStaff(s){
     const pin=pn.value.trim();if(pin&&!/^\d{4}$/.test(pin)){toast('PIN must be exactly 4 digits.');return}
     const id=s?.id||name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now().toString(36).slice(-4);
     const access=mgrAccess?(s?.access||[]):aBoxes.map(l=>l.firstChild).filter(b=>b.checked).map(b=>b.value);
-    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,...(can('salary')?{payFixed:pt.value==='fixed',allowHist:hist.filter(x=>x.amount>0||hist.some(y=>y.from<x.from)),allowanceName:alN.value.trim()}:{}),pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
-  openOv(el('h2',{text:s?'Edit staff':'Add staff'}),el('label',{class:'f',for:'s-nm'},'Name',nm),can('salary')?el('label',{class:'f',for:'s-sal'},'Monthly salary (₹)',sal):null,can('salary')?el('label',{class:'f',for:'s-pt'},'Salary type',pt):null,
+    try{await call('saveStaff',{adminPin,staff:{id,name,role:cats.join(','),salary:Number(sal.value)||0,...(can('salary')?{payFixed:pt.value==='fixed',fixedFrom:pt.value==='fixed'?fFrom.value:'',fixedTo:pt.value==='fixed'?fTo.value:'',allowHist:hist.filter(x=>x.amount>0||hist.some(y=>y.from<x.from)),allowanceName:alN.value.trim()}:{}),pin,order:od.value===''?null:Number(od.value),sales:cats.includes('Sales'),active:ac.value==='1',email:em.value.trim(),access,...(mgrAccess?{}:{hours:hrs.value===''?0:Number(hrs.value)})}});closeOv();toast('Saved '+name);reload()}catch(e){toast('Could not save: '+e.message)}};
+  openOv(el('h2',{text:s?'Edit staff':'Add staff'}),el('label',{class:'f',for:'s-nm'},'Name',nm),can('salary')?el('label',{class:'f',for:'s-sal'},'Monthly salary (₹)',sal):null,can('salary')?el('label',{class:'f',for:'s-pt'},'Salary type',pt):null,can('salary')?fixBox:null,
     can('salary')?el('div',{class:'f'},el('span',{},'Fixed extra every month (e.g. HR allowance)'),el('p',{class:'hint',text:'Type the amount and pick the month it starts. It stays the same every month until you set a new amount from a later month. Earlier months keep their old amount. 0 = stop from that month.'}),
       el('div',{class:'row'},el('label',{class:'f',style:'flex:1;min-width:110px',for:'s-al'},'Amount (₹)',alw),el('label',{class:'f',style:'flex:1;min-width:120px',for:'s-alf'},'From month',alFrom),el('label',{class:'f',style:'flex:1;min-width:130px',for:'s-aln'},'Name on slip',alN)),histBox):null,el('label',{class:'f',for:'s-em'},'Email (for salary slips)',em),
     mgrAccess?el('p',{class:'hint',text:s?((s.hasPin||s.pin)?'PIN is set. Only the owner can reset a PIN.':'No PIN yet: the staff makes their own PIN at first login.'):'The new staff makes their own PIN at first login.'}):el('label',{class:'f',for:'s-pn'},'PIN (4 digits). Leave empty so the staff can create their own PIN',pn),
