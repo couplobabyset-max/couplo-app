@@ -7,6 +7,12 @@ const ymd=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const ymOf=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1);
 const hm=d=>pad2(d.getHours())+':'+pad2(d.getMinutes());
 const toMin=t=>{if(!t)return null;const[a,b]=String(t).split(':').map(Number);return a*60+b};
+/* AM/PM slip: IN is always morning, OUT always later. If IN is later than OUT (e.g. IN 21:35, OUT 17:38) the IN was typed as PM → use 09:35.
+   If OUT is earlier than IN and before noon (e.g. IN 09:30, OUT 05:40) the OUT was typed as AM → use 17:40. */
+const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+function fixAmPm(inT,outT){const a=toMin(inT),b=toMin(outT);if(a==null||b==null||a<=b)return{in:inT,out:outT,fixed:false};
+  if(a>=720&&a-720<b)return{in:hhmm(a-720),out:outT,fixed:true};if(b<720&&b+720>a)return{in:inT,out:hhmm(b+720),fixed:true};return{in:inT,out:outT,fixed:false}}
+const fixRec=r=>{if(!r||!r.in||!r.out)return r;const f=fixAmPm(r.in,r.out);return f.fixed?{...r,in:f.in,out:f.out,amPmFixed:true}:r};
 /* from 14 Nov 2026: working hours start at 9:30 AM — coming in earlier still counts from 9:30 (hours, half day, overtime).
    Days before that keep their real IN time, so old records stay exactly as they were. */
 const WORK_START='09:30',RULE_FROM='2026-11-14',OT_FROM='2026-11-01',OT_MIN_DAYS=20; /* overtime counted from 1 Nov 2026; OT is added only when the person worked at least 20 days that month (full + half + paid WFH) */const inMin=(t,ds)=>{const m=toMin(t);return m==null?null:(ds||'')>=RULE_FROM?Math.max(m,toMin(WORK_START)):m};
@@ -249,11 +255,11 @@ const payStaff=()=>staff.filter(s=>s.active!==false||s.sales).sort(byOrder);
 function ordersOn(ds,sid){const x=adminSales[ds+'__'+sid];return x?x.premium+x.affordable:0}
 /* overtime (admin only): time worked beyond the office minimum hours (Settings → minHours, default 8). Under 15 min is ignored. */
 let adminMinH=8;
-function otMin(r){if(!r||r.status==='leave'||r.status==='wfh'||(r.date||'')<OT_FROM)return 0;const a=inMin(r.in,r.date),b=toMin(r.out);if(a==null||b==null)return 0;const x=b-a-hoursOf(r.staffId)*60;return x>=15?x:0}
+function otMin(r){r=fixRec(r);if(!r||r.status==='leave'||r.status==='wfh'||(r.date||'')<OT_FROM)return 0;const a=inMin(r.in,r.date),b=toMin(r.out);if(a==null||b==null)return 0;const x=b-a-hoursOf(r.staffId)*60;return x>=15?x:0}
 /* hours a day for one person (Admin → Staff → Edit), else the office rule */
 function hoursOf(id){const p=(typeof staff!=='undefined'&&staff||[]).find(x=>x.id===id);return (p&&Number(p.hours)>0)?Number(p.hours):adminMinH}
 function cellInfo(r){
-  if(!r)return null;
+  if(!r)return null;r=fixRec(r);
   if(r.status==='leave')return{txt:'LEAVE',cls:'leave'};
   if(r.status==='wfh')return{txt:'WFH',cls:'wfh'};
   const a=inMin(r.in,r.date),b=toMin(r.out);
@@ -266,7 +272,7 @@ function calcPay(m,s){
   const dates=monthDates(m), td=todayStr, nd=dates.length;
   const val={}, info={full:0,half:0,leave:0,absent:0,wfhPaid:0,wfhUnpaid:0,leaveWfh:0,sunPaid:0,sunCut:0,noOut:0,mins:0,ot:0};
   for(const d of dates){const ds=ymd(d);if(ds>td){val[ds]=null;continue}if(d.getDay()===0)continue;
-    const r=adminRecs[ds+'__'+s.id];
+    const r=fixRec(adminRecs[ds+'__'+s.id]);
     if(!r){val[ds]=ds===td?null:0;if(ds!==td)info.absent++;continue}
     if(r.status==='leave'){if(s.sales&&ordersOn(ds,s.id)>0){val[ds]=1;info.wfhPaid++;info.leaveWfh++}else{val[ds]=0;info.leave++}continue}
     if(r.status==='wfh'){if(s.sales){const ok=ordersOn(ds,s.id)>0;val[ds]=ok?1:0;ok?info.wfhPaid++:info.wfhUnpaid++}else{val[ds]=1;info.wfhPaid++}continue}
@@ -882,6 +888,7 @@ function editCell(s,ds,r){
   const lr=el('input',{id:'e-lr',type:'text',placeholder:'—',value:r?.lateReason||''});const er=el('input',{id:'e-er',type:'text',placeholder:'—',value:r?.earlyReason||''});
   const save=async()=>{const status=st.value;const rec={staffId:s.id,date:ds,status,in:status==='present'?(tin.value||''):'',out:status==='present'?(tout.value||''):'',note:note.value||'',lateReason:lr.value.trim(),earlyReason:er.value.trim()};
     if(status==='present'&&!rec.in){toast('Enter the IN time, or choose Leave / WFH.');return}
+    if(rec.in&&rec.out){const f=fixAmPm(rec.in,rec.out);if(f.fixed){rec.in=f.in;rec.out=f.out;tin.value=f.in;tout.value=f.out;toast('AM/PM corrected: IN '+t12(f.in)+', OUT '+t12(f.out))}}
     if(rec.in&&rec.out&&toMin(rec.out)<=toMin(rec.in)){toast('OUT time must be after IN time.');return}
     try{await call('saveAtt',{adminPin,rec});closeOv();toast('Saved');reload()}catch(e){toast('Could not save: '+e.message)}};
   const clear=async()=>{try{await call('deleteAtt',{adminPin,date:ds,staffId:s.id});closeOv();toast('Cleared');reload()}catch(e){toast('Could not clear.')}};
