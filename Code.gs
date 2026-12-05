@@ -1185,7 +1185,7 @@ function capiPost_(orders) {
       var why = r.error;
       o._ctwa = false;
       r = capiSend_(c, [o], null);
-      if (!r.error) r.note = 'ctwa refused, sent as chat: ' + why;
+      if (!r.error) r.note = ('ctwa refused, sent as chat: ' + why).slice(0, 500);
     }
     keep([o], r);
   });
@@ -1214,14 +1214,21 @@ function capiSend_(c, orders, ctwa) {
     { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
   var code = res.getResponseCode(), body = res.getContentText();
   if (code === 200) return { sent: orders.length, failed: 0, test: !!c.test };
-  var msg = body; try { msg = JSON.parse(body).error.message; } catch (e) {}
+  /* keep Meta's full reason (user title/message + subcode), not just "Invalid parameter",
+     so the Capi sheet note says exactly why a WhatsApp (ctwa_clid) event was refused */
+  var msg = body;
+  try {
+    var er = JSON.parse(body).error || {};
+    msg = [er.message, er.error_user_title, er.error_user_msg].filter(function (x) { return x; }).join(' — ') +
+          (er.error_subcode ? ' (subcode ' + er.error_subcode + ')' : '');
+  } catch (e) {}
   return { sent: 0, failed: orders.length, error: 'HTTP ' + code + ': ' + msg };
 }
 function capiLog_(o, r) {
   if (r.per && r.per[o.id]) r = r.per[o.id];
   var n = now_();
   upsert_('Capi', { id: o.id, status: r.error ? 'error' : (r.test ? 'test' : 'sent'), sentAt: n.date + ' ' + n.time,
-    orderNo: o.orderNo, value: o.amount, note: r.error ? String(r.error).slice(0, 300) : (o._ctwa ? 'whatsapp ad (ctwa_clid)' : String(r.note || '').slice(0, 300)) });
+    orderNo: o.orderNo, value: o.amount, note: r.error ? String(r.error).slice(0, 500) : (o._ctwa ? 'whatsapp ad (ctwa_clid)' : String(r.note || '').slice(0, 500)) });
 }
 /* hourly: send orders entered 2+ hours ago (and within 7 days) that are not yet "sent" in the Capi sheet */
 function capiSweep() {
