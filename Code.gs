@@ -26,7 +26,8 @@ var SHEETS = {
   Bonus:      ['id','date','staffId','points','note','createdAt'],  // admin +/- points (top reel, mistakes…)
   CallLog:    ['id','date','time','staffId','phone','outcome'],   // sales staff tap Called / No answer / Not interested on their 📞 Call first list
   AdSpend:    ['date','amount','note'],   // Meta ad spend per day (owner only) — split over sales staff by their leads in the Leads tab
-  Content:    ['id','date','title','type','who','notes','script','shoot','edit','posted','updatedAt']   // content calendar: one row per planned post; each stage = "NAME · yyyy-MM-dd HH:mm" when done
+  Content:    ['id','date','title','type','who','notes','script','shoot','edit','posted','updatedAt'],   // content calendar: one row per planned post; each stage = "NAME · yyyy-MM-dd HH:mm" when done
+  CashSplit:  ['id','date','amt','cod','cx','mode','B','C','D','E','F','by','createdAt']   // daily money split: amount received in A · Sales → B Stock, C Salary, D Ads, E Common, F Gold loan
 };
 /* daily work items. category = a staff category (Media, Production, Office) OR one staff id (e.g. jaseera).
    kind: count = a number, yesno = done / not done, colours = colour + how many, items = fixed list + how many, text = short note */
@@ -690,6 +691,7 @@ function handle_(b) {
   var can = function (tab) { return !mgr || mgr.access.indexOf(tab) >= 0; };
   var aa = arenaAdminAction_(b, n); if (aa) return aa;
   var ca = contentAdminAction_(b, n); if (ca) return ca;
+  var cx = cashAction_(b, n, mgr); if (cx) return cx;
   switch (b.action) {
     case 'month': {
       var m = String(b.month); // yyyy-MM
@@ -1570,7 +1572,7 @@ function arenaAdminAction_(b, n) {
    The owner keeps the admin PIN and sees everything. A staff member can be given some admin tabs
    (Admin → Staff → Edit → "Admin tabs this person can open"). They log in with their own name + PIN
    and only those tabs open; the server also refuses every other action, so hidden data never leaves the sheet. */
-var TABS = ['dash', 'arena', 'reports', 'register', 'orders', 'products', 'work', 'sales', 'salary', 'staff', 'ai'];
+var TABS = ['dash', 'arena', 'reports', 'register', 'orders', 'products', 'work', 'sales', 'salary', 'staff', 'ai', 'cash'];
 var ACTION_TAB = {
   month: '*', reportSettings: '*',
   allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders',
@@ -1582,7 +1584,8 @@ var ACTION_TAB = {
   aiAsk: 'ai',
   crmCenter: 'crm',
   arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
-  contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content'
+  contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content',
+  cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
 /* token sent by a staff manager in place of the admin PIN: "m:<staffId>:<pin>" */
@@ -2381,4 +2384,55 @@ function contentSync_(month, force) {
   }
   forget_('Content');
   return '';
+}
+
+
+/* ---------- Cash split (Dec 2026) ----------
+   Every rupee that lands in A · Sales goes out to B–F the same day.
+   COD ₹100 per order + courier extra go straight to B; the rest is split by the mode's percentages. */
+var CASH_MODES = { normal: { B: 44, C: 31, D: 10, E: 10, F: 5 }, 'catch': { B: 35, C: 50, D: 10, E: 5, F: 0 } };
+function cashSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('CashSplit'), c = SHEETS.CashSplit;
+  if (!sh) {
+    sh = ss.insertSheet('CashSplit');
+    sh.getRange(1, 1, sh.getMaxRows(), c.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, c.length).setValues([c]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function cashSplit_(amt, cod, cx, mode) {
+  var p = CASH_MODES[mode] || CASH_MODES.normal, direct = cod * 100 + cx, base = amt - direct;
+  if (base < 0) return null;
+  var parts = {}, used = 0;
+  ['B', 'C', 'D', 'E', 'F'].forEach(function (k) { parts[k] = Math.floor(base * p[k] / 100); used += parts[k]; });
+  parts.B += base - used + direct;
+  return parts;
+}
+function cashAction_(b, n, mgr) {
+  var acts = { cashMonth: 1, cashSave: 1, cashDelete: 1, cashMode: 1 };
+  if (!acts[b.action]) return null;
+  cashSheet_();
+  var month = /^\d{4}-\d{2}$/.test(String(b.month || '')) ? String(b.month) : n.date.slice(0, 7);
+  if (b.action === 'cashMode') {
+    if (!CASH_MODES[b.mode]) return { ok: false, error: 'Unknown mode' };
+    upsert_('Settings', { key: 'cashMode', value: String(b.mode) });
+  }
+  if (b.action === 'cashSave') {
+    var d = String(b.date || n.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: 'Pick a date' };
+    var amt = Math.floor(Number(b.amt) || 0), cod = Math.max(0, Math.floor(Number(b.cod) || 0)), cx = Math.max(0, Math.floor(Number(b.cx) || 0));
+    var mode = CASH_MODES[b.mode] ? String(b.mode) : 'normal';
+    if (amt <= 0) return { ok: false, error: 'Type the amount received' };
+    var parts = cashSplit_(amt, cod, cx, mode);
+    if (!parts) return { ok: false, error: 'COD ₹100s and courier extra are more than the amount received' };
+    upsert_('CashSplit', { id: 'k' + new Date().getTime().toString(36), date: d, amt: amt, cod: cod, cx: cx, mode: mode,
+      B: parts.B, C: parts.C, D: parts.D, E: parts.E, F: parts.F, by: mgr ? mgr.name : 'admin', createdAt: n.date + ' ' + n.time });
+    month = d.slice(0, 7);
+  }
+  if (b.action === 'cashDelete') remove_('CashSplit', String(b.id));
+  var rows = rows_('CashSplit').filter(function (r) { return String(r.date).indexOf(month) === 0; })
+    .map(function (r) { return { id: r.id, date: r.date, amt: +r.amt || 0, cod: +r.cod || 0, cx: +r.cx || 0, mode: r.mode, B: +r.B || 0, C: +r.C || 0, D: +r.D || 0, E: +r.E || 0, F: +r.F || 0, by: r.by, createdAt: r.createdAt }; })
+    .sort(function (x, y) { return String(y.date + y.createdAt).localeCompare(String(x.date + x.createdAt)); });
+  return { ok: true, month: month, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows };
 }
