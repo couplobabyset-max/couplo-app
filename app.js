@@ -3299,7 +3299,7 @@ function viewCash(){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'empty',text:'Loading cash split…'}));
   const load=async(action,body)=>{try{cashData=await call(action||'cashMonth',Object.assign({adminPin,month:cashMonth,from:cashFrom,to:cashTo},body||{}));draw();return true}
     catch(e){toast(e.message);if(!cashData)box.replaceChildren(el('div',{class:'empty',text:e.message||'Cannot load'}));return false}};
-  let mode='normal',done={};
+  let mode='normal',done={},editId=null,editMode=null;
   const num=i=>{const v=parseFloat(i.value);return isFinite(v)&&v>0?Math.floor(v):0};
   const amtI=el('input',{id:'cs-amt',type:'number',inputmode:'numeric',min:'0',step:'1',placeholder:'10000',style:'font-size:26px;font-weight:700'});
   const codI=el('input',{id:'cs-cod',type:'number',inputmode:'numeric',min:'0',step:'1',placeholder:'0'});
@@ -3310,9 +3310,9 @@ function viewCash(){
   const save=el('button',{class:'btn primary',type:'button',text:'Save to log'});
   const fmt=n=>rs(n);
   function render(){
-    const typed=num(amtI),ex=!typed,amt=typed||10000,cod=ex?0:num(codI),cx=ex?0:num(cxI),r=cashCalc(amt,cod,cx,mode),p=CASH_MODES[mode];
+    const typed=num(amtI),ex=!typed,amt=typed||10000,cod=ex?0:num(codI),cx=ex?0:num(cxI),md=editId?editMode:mode,r=cashCalc(amt,cod,cx,md),p=CASH_MODES[md];
     modeBox.replaceChildren(...[['normal','Normal','44 · 31 · 10 · 10 · 5'],['catch','Salary catch-up','35 · 50 · 10 · 5 · 0']].map(([m,t,sub])=>
-      el('button',{class:'btn'+(mode===m?' primary':''),type:'button','aria-pressed':String(mode===m),onclick:()=>setMode(m)},t,el('small',{style:'display:block;font-weight:500;opacity:.85',text:sub}))));
+      el('button',{class:'btn'+(md===m?' primary':''),type:'button','aria-pressed':String(md===m),onclick:()=>setMode(m)},t,el('small',{style:'display:block;font-weight:500;opacity:.85',text:sub}))));
     if(!r){out.replaceChildren(el('p',{class:'hint',style:'color:#b42318',text:'COD ₹100s and courier extra are more than the amount received.'}));save.disabled=true;return}
     const bar=el('div',{style:'display:flex;height:52px;border-radius:12px;overflow:hidden;background:var(--line)','aria-hidden':'true'},
       ...CASH_ACC.filter(a=>r.parts[a.k]>0).map(a=>el('div',{style:'display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;overflow:hidden;white-space:nowrap;background:'+a.c+';flex-grow:'+r.parts[a.k],text:p[a.k]>=8?a.k+' '+p[a.k]+'%':''})));
@@ -3322,24 +3322,29 @@ function viewCash(){
         el('div',{style:'min-width:0'},el('div',{style:'font-weight:600'+(on?';text-decoration:line-through':''),text:a.n}),el('div',{class:'hint',style:'margin:0;font-size:12.5px',text:a.u})),
         el('div',{style:'text-align:right'},el('b',{class:'mono',style:'font-size:19px;white-space:nowrap',text:fmt(v)}),el('div',{class:'hint',style:'margin:0;font-size:12px',text:p[a.k]+'%'+(a.k==='B'&&r.direct?' + direct':'')})),
         el('button',{type:'button','aria-pressed':String(on),'aria-label':'Moved to '+a.k,style:'width:44px;height:44px;border-radius:10px;border:2px solid '+(on?'var(--ok)':'var(--line)')+';background:'+(on?'var(--ok)':'var(--surface)')+';color:#fff;font-size:20px;cursor:pointer',text:on?'✓':'',onclick:()=>{done[a.k]=!done[a.k];render()}}))});
-    out.replaceChildren(
+    out.replaceChildren(...[
       el('div',{style:'display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap'},el('span',{class:'hint',style:'margin:0',text:ex?'Example · type today\'s amount':'To split'}),el('b',{class:'mono',style:'font-size:34px',text:fmt(r.base)})),
       bar,r.direct?el('p',{class:'hint',style:'margin:0',text:'Plus '+fmt(r.direct)+' straight to B (COD ₹100 × '+cod+(cx?' + courier extra '+fmt(cx):'')+'). Split this first.'}):null,
-      el('div',{},...rows));
-    save.disabled=ex;
+      el('div',{},...rows)].filter(Boolean));
+    save.disabled=ex;save.textContent=editId?'Save changes':'Save to log';cancelB.hidden=!editId;editNote.hidden=!editId;
   }
-  async function setMode(m){if(m===mode)return;mode=m;render();await load('cashMode',{mode:m})}
+  async function setMode(m){if(editId){editMode=m;render();return}if(m===mode)return;mode=m;render();await load('cashMode',{mode:m})}
+  const editNote=el('p',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',hidden:true,text:'Editing a saved entry'});
+  const clearForm=()=>{amtI.value='';codI.value='';cxI.value='';dateI.value=ymd(new Date());done={};editId=null;editMode=null};
+  const cancelB=el('button',{class:'btn',type:'button',text:'Cancel edit',hidden:true,onclick:()=>{clearForm();msg.textContent='';render();drawLog()}});
+  const startEdit=x=>{editId=x.id;editMode=CASH_MODES[x.mode]?x.mode:'normal';amtI.value=x.amt;codI.value=x.cod||'';cxI.value=x.cx||'';dateI.value=x.date;done={};
+    msg.textContent='Change the numbers, then tap Save changes.';render();drawLog();form.scrollIntoView({behavior:'smooth',block:'start'});amtI.focus({preventScroll:true})};
   [amtI,codI,cxI].forEach(i=>i.addEventListener('input',()=>{done={};render()}));
   save.onclick=async()=>{const amt=num(amtI);if(!amt)return;save.disabled=true;msg.textContent='Saving…';
-    const ok=await load('cashSave',{date:dateI.value,amt,cod:num(codI),cx:num(cxI),mode});
-    if(ok){amtI.value='';codI.value='';cxI.value='';done={};msg.textContent='Saved. Make the transfers if you have not already.';render()}else{msg.textContent='Could not save. Try again.';save.disabled=false}};
+    const wasEdit=!!editId,ok=await load('cashSave',{id:editId||'',date:dateI.value,amt,cod:num(codI),cx:num(cxI),mode:editId?editMode:mode});
+    if(ok){clearForm();msg.textContent=wasEdit?'Changes saved. Fix the transfers if the amounts changed.':'Saved. Make the transfers if you have not already.';render()}else{msg.textContent='Could not save. Try again.';save.disabled=false}};
   const form=el('div',{class:'panel'},el('h3',{text:'💸 Cash split'}),el('p',{class:'hint',style:'margin:0',text:'Every rupee that lands in A · Sales goes out to B–F the same day.'}),
-    el('label',{class:'f',for:'cs-amt'},'Amount received in A (₹)',amtI),el('p',{class:'hint',style:'margin:0',text:'Prepaid, advance, balance and COD remittance together.'}),
+    editNote,el('label',{class:'f',for:'cs-amt'},'Amount received in A (₹)',amtI),el('p',{class:'hint',style:'margin:0',text:'Prepaid, advance, balance and COD remittance together.'}),
     el('div',{class:'form2'},el('label',{class:'f',for:'cs-cod'},'COD orders in it',codI),el('label',{class:'f',for:'cs-cx'},'Courier extra (₹)',cxI)),
     el('p',{class:'hint',style:'margin:0',text:'₹100 per COD order and the courier extra (ST / Professional charge paid by the customer) go straight to B.'}),
     el('label',{class:'f',for:'cs-date'},'Date',dateI),
     el('div',{class:'f'},el('span',{},'Split mode'),modeBox,el('p',{class:'hint',style:'margin:0',text:'Use catch-up only until this month\'s salary is fully paid, then switch back. The mode is the same for everyone.'})));
-  const transfers=el('div',{class:'panel'},el('h3',{text:'Transfers'}),out,save,msg);
+  const transfers=el('div',{class:'panel'},el('h3',{text:'Transfers'}),out,save,cancelB,msg);
   const logBox=el('div',{class:'panel'});
   function drawLog(){
     const d=cashData,rows=d.rows||[],sum={amt:0,B:0,C:0,D:0,E:0,F:0};rows.forEach(x=>{sum.amt+=x.amt;CASH_ACC.forEach(a=>sum[a.k]+=x[a.k])});
@@ -3354,7 +3359,7 @@ function viewCash(){
     const label=cashFrom===cashTo?dm(cashFrom):dm(cashFrom)+' – '+dm(cashTo);
     const del=x=>el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'Delete',onclick:async e=>{const b=e.target;
       if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sure?';b.style.background='#b42318';b.style.color='#fff';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='Delete';b.style.background='';b.style.color=''}},3000);return}
-      b.disabled=true;if(await load('cashDelete',{id:x.id}))toast('Deleted')}});
+      b.disabled=true;if(x.id===editId){clearForm();render()}if(await load('cashDelete',{id:x.id}))toast('Deleted')}});
     logBox.replaceChildren(el('h3',{text:'Log · '+label}),
       el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...qBtns),
       el('div',{class:'form2'},el('label',{class:'f'},'From',fI),el('label',{class:'f'},'To',tI)),
@@ -3364,7 +3369,7 @@ function viewCash(){
         ...CASH_ACC.map(a=>el('div',{class:'kpi',style:'border-top:4px solid '+a.c},el('span',{text:a.k+' · '+a.n}),el('b',{class:'mono',style:'font-size:20px',text:fmt(sum[a.k])})))),
       rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','Received','B','C','D','E','F','Mode','By',''].map(t=>el('th',{text:t})))),
         el('tbody',{},...rows.map(x=>el('tr',{},el('td',{text:dm(x.date)}),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),...CASH_ACC.map(a=>el('td',{class:'mono',text:fmt(x[a.k])})),
-          el('td',{text:x.mode==='catch'?'Catch-up':'Normal'}),el('td',{text:x.by==='admin'?'Owner':(x.by||'')}),el('td',{},del(x)))))))
+          el('td',{text:x.mode==='catch'?'Catch-up':'Normal'}),el('td',{text:String(x.by||'').replace(/^admin/,'Owner')}),el('td',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px;margin-right:6px',text:x.id===editId?'Editing…':'Edit',onclick:()=>startEdit(x)}),del(x)))))))
       :el('p',{class:'empty',text:'No splits saved for these dates.'}));
   }
   function draw(){if(cashData.mode&&cashData.mode!==mode){mode=cashData.mode}render();drawLog();

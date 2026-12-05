@@ -2426,8 +2426,10 @@ function cashAction_(b, n, mgr) {
     if (amt <= 0) return { ok: false, error: 'Type the amount received' };
     var parts = cashSplit_(amt, cod, cx, mode);
     if (!parts) return { ok: false, error: 'COD ₹100s and courier extra are more than the amount received' };
-    upsert_('CashSplit', { id: 'k' + new Date().getTime().toString(36), date: d, amt: amt, cod: cod, cx: cx, mode: mode,
-      B: parts.B, C: parts.C, D: parts.D, E: parts.E, F: parts.F, by: mgr ? mgr.name : 'admin', createdAt: n.date + ' ' + n.time });
+    var was = b.id ? findRow_('CashSplit', String(b.id)) : null;
+    if (b.id && !was) return { ok: false, error: 'That entry was deleted. Reload.' };
+    upsert_('CashSplit', { id: was ? was.id : 'k' + new Date().getTime().toString(36), date: d, amt: amt, cod: cod, cx: cx, mode: mode,
+      B: parts.B, C: parts.C, D: parts.D, E: parts.E, F: parts.F, by: (mgr ? mgr.name : 'admin') + (was ? ' (edited)' : ''), createdAt: was ? was.createdAt : n.date + ' ' + n.time });
     month = d.slice(0, 7);
   }
   if (b.action === 'cashDelete') remove_('CashSplit', String(b.id));
