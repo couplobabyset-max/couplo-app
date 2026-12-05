@@ -2431,8 +2431,10 @@ function cashAction_(b, n, mgr) {
     month = d.slice(0, 7);
   }
   if (b.action === 'cashDelete') remove_('CashSplit', String(b.id));
-  var rows = rows_('CashSplit').filter(function (r) { return String(r.date).indexOf(month) === 0; })
+  var re = /^\d{4}-\d{2}-\d{2}$/, from = String(b.from || ''), to = String(b.to || '');
+  var inRange = re.test(from) && re.test(to) ? function (d) { return d >= from && d <= to; } : function (d) { return d.indexOf(month) === 0; };
+  var rows = rows_('CashSplit').filter(function (r) { return inRange(String(r.date)); })
     .map(function (r) { return { id: r.id, date: r.date, amt: +r.amt || 0, cod: +r.cod || 0, cx: +r.cx || 0, mode: r.mode, B: +r.B || 0, C: +r.C || 0, D: +r.D || 0, E: +r.E || 0, F: +r.F || 0, by: r.by, createdAt: r.createdAt }; })
     .sort(function (x, y) { return String(y.date + y.createdAt).localeCompare(String(x.date + x.createdAt)); });
-  return { ok: true, month: month, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows };
+  return { ok: true, month: month, from: from, to: to, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows };
 }

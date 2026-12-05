@@ -3291,13 +3291,13 @@ function cParse(rows,fname){
 const CASH_ACC=[{k:'B',n:'Stock',u:'Stock, packing, printing, courier',c:'#2a9d8f'},{k:'C',n:'Salary',u:'Salaries only',c:'#e07a5f'},
   {k:'D',n:'Ads',u:'Meta ads, Canva, content',c:'#7b61ff'},{k:'E',n:'Common expense',u:'Rent, current, EMI, software',c:'#e9a23b'},{k:'F',n:'Gold loan',u:'Weekly part payment',c:'#3a7d44'}];
 const CASH_MODES={normal:{B:44,C:31,D:10,E:10,F:5},catch:{B:35,C:50,D:10,E:5,F:0}};
-let cashMonth=null,cashData=null;
+let cashMonth=null,cashData=null,cashFrom=null,cashTo=null;
 function cashCalc(amt,cod,cx,mode){const p=CASH_MODES[mode],direct=cod*100+cx,base=amt-direct;if(base<0)return null;
   const parts={};let used=0;CASH_ACC.forEach(a=>{parts[a.k]=Math.floor(base*p[a.k]/100);used+=parts[a.k]});parts.B+=base-used;return{direct,base,parts,toB:parts.B+direct}}
 function viewCash(){
-  cashMonth=cashMonth||ymOf(new Date());
+  cashMonth=cashMonth||ymOf(new Date());if(!cashFrom){const t=ymd(new Date());cashFrom=t.slice(0,8)+'01';cashTo=t}
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'empty',text:'Loading cash split…'}));
-  const load=async(action,body)=>{try{cashData=await call(action||'cashMonth',Object.assign({adminPin,month:cashMonth},body||{}));cashMonth=cashData.month;draw();return true}
+  const load=async(action,body)=>{try{cashData=await call(action||'cashMonth',Object.assign({adminPin,month:cashMonth,from:cashFrom,to:cashTo},body||{}));draw();return true}
     catch(e){toast(e.message);if(!cashData)box.replaceChildren(el('div',{class:'empty',text:e.message||'Cannot load'}));return false}};
   let mode='normal',done={};
   const num=i=>{const v=parseFloat(i.value);return isFinite(v)&&v>0?Math.floor(v):0};
@@ -3343,18 +3343,29 @@ function viewCash(){
   const logBox=el('div',{class:'panel'});
   function drawLog(){
     const d=cashData,rows=d.rows||[],sum={amt:0,B:0,C:0,D:0,E:0,F:0};rows.forEach(x=>{sum.amt+=x.amt;CASH_ACC.forEach(a=>sum[a.k]+=x[a.k])});
-    const now=new Date(),opts=[];for(let i=0;i<6;i++){const t=new Date(now.getFullYear(),now.getMonth()-i,1);opts.push(el('option',{value:ymOf(t),selected:ymOf(t)===cashMonth,text:MON[t.getMonth()]+' '+t.getFullYear()}))}
-    const mp=el('select',{'aria-label':'Month',onchange:e=>{cashMonth=e.target.value;load()}},...opts);
+    const td=ymd(new Date()),fI=el('input',{type:'date','aria-label':'From',value:cashFrom,max:td}),tI=el('input',{type:'date','aria-label':'To',value:cashTo,max:td});
+    const go=(f,t)=>{cashFrom=f;cashTo=t;load()};
+    fI.onchange=tI.onchange=()=>{if(fI.value&&tI.value){if(fI.value>tI.value){toast('From date is after To date');return}go(fI.value,tI.value)}};
+    const dt=new Date(),mon=new Date(dt);mon.setDate(dt.getDate()-((dt.getDay()+6)%7));
+    const lm1=new Date(dt.getFullYear(),dt.getMonth()-1,1),lm2=new Date(dt.getFullYear(),dt.getMonth(),0);
+    const quick=[['Today',td,td],['Yesterday',addDays(td,-1),addDays(td,-1)],['This week',ymd(mon),td],['This month',td.slice(0,8)+'01',td],['Last month',ymd(lm1),ymd(lm2)]];
+    const qBtns=quick.map(([t,f,to])=>el('button',{class:'btn'+(cashFrom===f&&cashTo===to?' primary':''),type:'button',style:'flex:0 1 auto;padding:7px 12px;font-size:13px',text:t,onclick:()=>go(f,to)}));
+    const out=CASH_ACC.reduce((t,a)=>t+sum[a.k],0);
+    const label=cashFrom===cashTo?dm(cashFrom):dm(cashFrom)+' – '+dm(cashTo);
     const del=x=>el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'Delete',onclick:async e=>{const b=e.target;
       if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sure?';b.style.background='#b42318';b.style.color='#fff';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='Delete';b.style.background='';b.style.color=''}},3000);return}
       b.disabled=true;if(await load('cashDelete',{id:x.id}))toast('Deleted')}});
-    logBox.replaceChildren(el('div',{class:'toolbar'},el('h3',{text:'Log · '+monFull(cashMonth)}),mp),
-      el('div',{class:'kpis'},el('div',{class:'kpi',style:'border-top:4px solid var(--accent)'},el('span',{text:'A · Received'}),el('b',{class:'mono',style:'font-size:20px',text:fmt(sum.amt)})),
+    logBox.replaceChildren(el('h3',{text:'Log · '+label}),
+      el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...qBtns),
+      el('div',{class:'form2'},el('label',{class:'f'},'From',fI),el('label',{class:'f'},'To',tI)),
+      el('div',{class:'kpis'},el('div',{class:'kpi',style:'border-top:4px solid var(--accent)'},el('span',{text:'Total came in (A)'}),el('b',{class:'mono',style:'font-size:22px',text:fmt(sum.amt)}),el('small',{text:rows.length+' day'+(rows.length===1?'':'s')+' saved'})),
+        el('div',{class:'kpi',style:'border-top:4px solid var(--ink)'},el('span',{text:'Total sent out (B–F)'}),el('b',{class:'mono',style:'font-size:22px',text:fmt(out)}),el('small',{style:sum.amt===out?'color:var(--ok)':'color:#b42318',text:sum.amt===out?'✓ matches':'Diff '+fmt(sum.amt-out)}))),
+      el('div',{class:'kpis'},
         ...CASH_ACC.map(a=>el('div',{class:'kpi',style:'border-top:4px solid '+a.c},el('span',{text:a.k+' · '+a.n}),el('b',{class:'mono',style:'font-size:20px',text:fmt(sum[a.k])})))),
       rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','Received','B','C','D','E','F','Mode','By',''].map(t=>el('th',{text:t})))),
         el('tbody',{},...rows.map(x=>el('tr',{},el('td',{text:dm(x.date)}),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),...CASH_ACC.map(a=>el('td',{class:'mono',text:fmt(x[a.k])})),
           el('td',{text:x.mode==='catch'?'Catch-up':'Normal'}),el('td',{text:x.by==='admin'?'Owner':(x.by||'')}),el('td',{},del(x)))))))
-      :el('p',{class:'empty',text:'No splits saved for this month yet.'}));
+      :el('p',{class:'empty',text:'No splits saved for these dates.'}));
   }
   function draw(){if(cashData.mode&&cashData.mode!==mode){mode=cashData.mode}render();drawLog();
     if(!box.contains(form))box.replaceChildren(el('div',{class:'grid2'},form,transfers),logBox)}
