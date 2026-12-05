@@ -391,7 +391,8 @@ function cleanOrder_(o) {
   /* several products in one order: keep the list, and product / qty / amount become the joined name and the totals */
   var it = Array.isArray(o.items) ? o.items : [];
   if (typeof o.items === 'string') { try { it = JSON.parse(o.items || '[]'); } catch (e) { it = []; } }
-  it = it.map(function (x) { return { product: t(x && x.product).toUpperCase(), qty: Math.max(1, Number(x && x.qty) || 1), amount: Number(x && x.amount) || 0 }; })
+  it = it.map(function (x) { var y = { product: t(x && x.product).toUpperCase(), qty: Math.max(1, Number(x && x.qty) || 1), amount: Number(x && x.amount) || 0 };
+    var ty = t(x && x.type); if (ty === 'premium' || ty === 'affordable') y.type = ty; return y; })   // Premium + Affordable in ONE order: each line keeps its type
     .filter(function (x) { return x.product; });
   if (it.length > 1) {
     r.items = JSON.stringify(it);

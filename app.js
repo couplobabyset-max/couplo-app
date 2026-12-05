@@ -984,7 +984,13 @@ const payTxt=o=>o.payment==='cod'?'COD':o.payment==='prepaid'?'Prepaid':'—';
 /* one order can hold several products (e.g. HALF + FULL + PANT). They are kept in o.items as JSON;
    old orders have only product/qty/amount. linesOf gives one entry per product so product reports count each piece. */
 const itemsOf=o=>{let it=o&&o.items;if(typeof it==='string'){try{it=JSON.parse(it||'[]')}catch(e){it=[]}}return Array.isArray(it)?it.filter(x=>x&&x.product):[]};
-const linesOf=o=>{const it=itemsOf(o);return it.length?it.map((x,i)=>({...o,product:x.product,qty:+x.qty||1,amount:+x.amount||0,_line:i})):[o]};
+const linesOf=o=>{const it=itemsOf(o);return it.length?it.map((x,i)=>({...o,product:x.product,qty:+x.qty||1,amount:+x.amount||0,type:x.type==='affordable'||x.type==='premium'?x.type:o.type,_line:i})):[o]};
+/* one customer, one day = ONE order. Premium + Affordable products can sit in the same order: each product line keeps its own type.
+   Such a mixed order counts as one order (under Premium in order counts); product reports count each line by its own type. */
+const typesOf=o=>o&&o._line!=null?[o.type==='affordable'?'affordable':'premium']:[...new Set(linesOf(o).map(l=>l.type==='affordable'?'affordable':'premium'))];
+const isMixO=o=>typesOf(o).length>1;
+const typeTxt=o=>isMixO(o)?'Premium + Affordable':typesOf(o)[0]==='affordable'?'Affordable':'Premium';
+const typeTag=o=>isMixO(o)?' (P+A)':typesOf(o)[0]==='affordable'?' (A)':'';
 const orderLines=os=>os.flatMap(linesOf);
 /* repeat customer = ordered on 2+ different days. Several orders on the same day (VNB02A / VNB02B, or Premium + Affordable split)
    are one purchase, not a repeat. */
@@ -1015,16 +1021,16 @@ function orderForm(o,onSave,extra){
     catch(e){pcInfo.textContent=/not set|Unknown action/i.test(e.message)?'':'Pincode check: '+e.message}};
   pc.addEventListener('input',()=>{clearTimeout(pcCheck._t);pcCheck._t=setTimeout(pcCheck,350)});if(o.pincode)setTimeout(pcCheck,0);
   /* One or more products. Each product line has its own Premium / Affordable, qty and ₹; the total adds up by itself.
-     When one customer buys both Premium and Affordable, it is saved as 2 orders (each gets its own order number). */
+     Premium and Affordable products can go in the same order — it is saved as ONE order (one customer, one day = one order). */
   const type0=o.type==='affordable'?'affordable':'premium';
   const lines=[], linesBox=el('div',{style:'display:grid;gap:10px'});
   const totalEl=el('b',{class:'mono',style:'font-size:18px'});
   const total=()=>lines.reduce((t,r)=>t+(Number(r.am.value)||0),0);
   const showTotal=()=>{totalEl.textContent=rs(total())};
   const priceOf=(name,ty)=>{const p=products.find(p=>p.type===ty&&pkey(p.name)===name);return p?+p.price||0:0};
-  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in one order → saves as 2 orders (Premium and Affordable) with the SAME order number. Enter just one order No.'});
+  const mixNote=el('p',{class:'hint',style:'font-weight:600;color:#b4690e;margin:0',hidden:true,text:'Premium + Affordable in this order → saved as ONE order (Premium + Affordable).'});
   /* Order No. = staff letter + month (2 letters) + number, e.g. VNB0102 (V = staff, NB = November). Nothing after the number:
-     no space, no A / B. Premium + Affordable → 2 orders with the same order number. */
+     no space, no A / B. Premium + Affordable → ONE order. */
   const noBox={ready:false};
   const tName=t=>t==='affordable'?'Affordable':'Premium';
   const isMixed=()=>new Set(lines.map(r=>r.type)).size>1;
@@ -1093,25 +1099,20 @@ function orderForm(o,onSave,extra){
     const items=lines.map(r=>({product:r.pr.value==='__other'?pkey(r.other.value):r.pr.value,qty:Math.max(1,Number(r.qt.value)||1),amount:Number(r.am.value)||0,type:r.type}));
     if(!items.length){toast('Add at least one product.');return}
     if(items.some(i=>!i.product)){toast('Choose the product in every line (or remove the empty one).');return}
-    /* group the lines by type: one group = one order. Mixed → 2 orders; the order being edited keeps its own type's lines */
-    const groups=['premium','affordable'].map(t=>({type:t,its:items.filter(i=>i.type===t).map(({type,...i})=>i)})).filter(g=>g.its.length);
-    if(o.id&&groups.length>1)groups.sort((a,b)=>(b.type===type0)-(a.type===type0));
-    const no1=on.value.toUpperCase(), no2=no1;  /* Premium + Affordable share one order number */
+    /* ONE order, whatever the types: each product line keeps its own Premium / Affordable */
+    const types=[...new Set(items.map(i=>i.type))], mixed=types.length>1;
+    const no1=on.value.toUpperCase();
     const e1=noErr(no1,o.orderNo);if(e1){toast(e1);on.focus();return}
-    if(groups.length>1&&!/^[A-Z]{3,4}\d+$/.test(no1)){toast('Order No. must be letters + number only, like FNB12 — no A / B.');on.focus();return}
-    const mk=(g,first)=>{const its=g.its;const d={...o,orderNo:first?no1:no2,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
-      product:its.map(i=>i.product).join(' + '),qty:its.reduce((t,i)=>t+i.qty,0),amount:its.reduce((t,i)=>t+i.amount,0),items:its.length>1?its:[],type:g.type,payment:pay,note:nt.value.trim()};
-      if(!first){delete d.id;['createdAt','designStartAt','designDoneAt','dispatchedAt','awb','courier','codStatus','trackBy','trackAt','ipStatus','ipLast','ipAt'].forEach(k=>delete d[k])}
-      return d};
-    const parts=groups.map((g,i)=>mk(g,i===0)), data=parts[0];
+    const data={...o,orderNo:no1,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
+      product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),
+      items:items.length>1?items:[],type:mixed?'premium':types[0],payment:pay,note:nt.value.trim()};
     if(!pay){toast('Choose Prepaid or COD.');return}
     if(!data.customer&&!data.phone){toast('Enter the customer name or phone.');return}
     if(data.phone===null){const c=CC.find(c=>c[0]===ccs.value);toast('Phone number needs '+c[2]+' digits for '+c[1].split(' ')[1]+'.');return}
     if(data.pincode&&data.pincode.length!==6){toast('Pincode needs 6 digits.');return}
     btn.disabled=true;btn.textContent='Saving…';
-    let done=0;
-    try{for(const d of parts){await onSave(d);done++}if(parts.length>1)setTimeout(()=>toast('Saved as 2 orders — Premium + Affordable (separate order numbers)'),1200)}
-    catch(e){toast(done?'First order saved, but the '+parts[done].type+' part did not: '+e.message+' — add it again as a new order.':'Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
+    try{await onSave(data)}
+    catch(e){toast('Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
   };
   return el('div',{class:'panel'},el('h3',{text:o.id?'Edit order '+(o.orderNo||''):'New order'}),
     el('div',{class:'f'},'Payment',payBox),
@@ -1356,7 +1357,7 @@ function viewReports(){
     R.sales.map(r=>xL([r.s.name,r.leads,r.p,r.a,r.n,rs(r.amt)],1)),xL(['Total',R.sum.leads,R.sum.premium,R.sum.affordable,R.sum.orders,rs(R.sum.amount)],1)):el('div',{class:'empty',text:'No sales staff.'}),
     ...R.sales.filter(r=>r.n).map(r=>el('details',{},el('summary',{text:r.s.name+' · '+r.n+' orders · '+rs(r.amt)}),
       el('p',{class:'hint',text:'Products: '+r.prods.map(x=>(CODE_NAMES[x.c]||x.c).toLowerCase()+' '+x.q).join(', ')}),
-      tbl(['Date','No.','Customer','Phone','District','Product','Type','Amount'],r.os.map(o=>[dm(o.date),o.orderNo||'',o.customer||'—',o.phone||'',o.district||'',o.product||'—',o.type==='affordable'?'Affordable':'Premium',amt0(o)?rs(amt0(o)):'—'])))));
+      tbl(['Date','No.','Customer','Phone','District','Product','Type','Amount'],r.os.map(o=>[dm(o.date),o.orderNo||'',o.customer||'—',o.phone||'',o.district||'',o.product||'—',typeTxt(o),amt0(o)?rs(amt0(o)):'—'])))));
   const prodP=el('div',{class:'panel'},el('h3',{text:'Products sold'}),R.products.length?tbl(['Product','Premium','Affordable','Total','Sales'],
     R.products.map(r=>[CODE_NAMES[r.c]||r.c,r.p,r.a,r.q,r.amt?rs(r.amt):'—'])):el('div',{class:'empty',text:'No orders with a product in this period.'}));
   const attP=el('div',{class:'panel'},el('h3',{text:'Attendance'}),tbl(['Name','Came','WFH','Leave','Late','Left early','No OUT','Overtime'],R.att.map(r=>[r.s.name,r.present,r.wfh,r.leave,r.late,r.early,r.noOut,r.ot?fmtMin(r.ot):'—'])));
@@ -1394,7 +1395,7 @@ function rpPdf(R){
   title('Sales staff');table(xL(['Name','Leads','Premium','Affordable','Orders','Sales'],1),R.sales.map(r=>xL([r.s.name,r.leads,r.p,r.a,r.n,rsPlain(r.amt)],1)),can('sales')?[.26,.12,.14,.16,.12,.2]:[.3,.16,.18,.14,.22],xL(['Total',R.sum.leads,R.sum.premium,R.sum.affordable,R.sum.orders,rsPlain(R.sum.amount)],1));
   R.sales.filter(r=>r.n).forEach(r=>{title(r.s.name+'  |  '+r.n+' orders  |  '+rsPlain(r.amt));
     table(['Product','Pieces','Sales'],r.prods.map(x=>[CODE_NAMES[x.c]||x.c,x.q,x.amt?rsPlain(x.amt):'-']),[.5,.2,.3]);
-    table(['Date','No.','Customer','District','Product','Type','Amount'],r.os.map(o=>[dm(o.date),o.orderNo||'',o.customer||'-',o.district||'',o.product||'-',o.type==='affordable'?'Affordable':'Premium',+o.amount?rsPlain(+o.amount):'-']),[.09,.11,.2,.17,.2,.11,.12])});
+    table(['Date','No.','Customer','District','Product','Type','Amount'],r.os.map(o=>[dm(o.date),o.orderNo||'',o.customer||'-',o.district||'',o.product||'-',typeTxt(o),+o.amount?rsPlain(+o.amount):'-']),[.09,.11,.2,.17,.2,.11,.12])});
   if(R.products.length){title('Products sold');table(['Product','Premium','Affordable','Total','Sales'],R.products.map(r=>[CODE_NAMES[r.c]||r.c,r.p,r.a,r.q,r.amt?rsPlain(r.amt):'-']),[.36,.14,.16,.14,.2])}
   title('Attendance');table(['Name','Came','WFH','Leave','Late','Left early','No OUT','Overtime'],R.att.map(r=>[r.s.name,r.present,r.wfh,r.leave,r.late,r.early,r.noOut,r.ot?fmtMin(r.ot):'-']),[.24,.1,.1,.1,.1,.12,.1,.14]);
   const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(140);doc.text('Page '+i+' of '+pages,W-M,H-18,{align:'right'})}
@@ -1407,7 +1408,7 @@ function rpXlsx(R){
   const wt=[['STAFF','CATEGORY','WORK','TOTAL','DETAILS']];R.work.forEach(w=>w.totals.filter(x=>x.total).forEach(x=>wt.push([w.s.name,catOf(w.s),x.t.name,x.total,workDetail(x)])));add('WORK TOTALS',wt);
   const wd=[['DATE','STAFF','WORK','VALUE']];R.work.forEach(w=>w.mine.slice().sort((a,b)=>a.date.localeCompare(b.date)).forEach(m=>{const t=w.list.find(x=>x.id===m.taskId)||{name:m.taskId,kind:'count'};wd.push([m.date,w.s.name,t.name,pdfTxt(fmtWork(t,m.value))])}));add('WORK DAY BY DAY',wd);
   add('SALES',[xL(['NAME','LEADS','PREMIUM','AFFORDABLE','ORDERS','SALES'],1),...R.sales.map(r=>xL([r.s.name,r.leads,r.p,r.a,r.n,r.amt],1))]);
-  add('ORDERS BY STAFF',[['STAFF','DATE','ORDER NO','CUSTOMER','PHONE','DISTRICT','PINCODE','PRODUCT','TYPE','QTY','AMOUNT','DISPATCHED'],...R.sales.flatMap(r=>r.os.map(o=>[r.s.name,o.date,o.orderNo||'',o.customer||'',o.phone||'',o.district||'',o.pincode||'',o.product||'',o.type==='affordable'?'AFFORDABLE':'PREMIUM',+o.qty||1,+o.amount||0,o.dispatched==='TRUE'?'YES':'NO']))]);
+  add('ORDERS BY STAFF',[['STAFF','DATE','ORDER NO','CUSTOMER','PHONE','DISTRICT','PINCODE','PRODUCT','TYPE','QTY','AMOUNT','DISPATCHED'],...R.sales.flatMap(r=>r.os.map(o=>[r.s.name,o.date,o.orderNo||'',o.customer||'',o.phone||'',o.district||'',o.pincode||'',o.product||'',typeTxt(o).toUpperCase(),+o.qty||1,+o.amount||0,o.dispatched==='TRUE'?'YES':'NO']))]);
   add('PRODUCTS BY STAFF',[['STAFF','PRODUCT','PIECES','SALES'],...R.sales.flatMap(r=>r.prods.map(x=>[r.s.name,CODE_NAMES[x.c]||x.c,x.q,x.amt]))]);
   add('PRODUCTS',[['PRODUCT','PREMIUM','AFFORDABLE','TOTAL','SALES'],...R.products.map(r=>[CODE_NAMES[r.c]||r.c,r.p,r.a,r.q,r.amt])]);
   add('ATTENDANCE',[['NAME','CAME','WFH','LEAVE','LATE','LEFT EARLY','NO OUT','OVERTIME (H:MM)'],...R.att.map(r=>[r.s.name,r.present,r.wfh,r.leave,r.late,r.early,r.noOut,r.ot?Math.floor(r.ot/60)+':'+pad2(r.ot%60):''])]);
@@ -1735,7 +1736,7 @@ function viewDailySold(){
       el('thead',{},el('tr',{},...['No.','Staff','Customer','Product','Qty','Type','Payment','District'].map(t=>el('th',{text:t})))),
       el('tbody',{},...lines.slice().sort((a,b)=>nm(a.staffId).localeCompare(nm(b.staffId))||String(a.orderNo||'').localeCompare(String(b.orderNo||''))).map(o=>el('tr',{},
         el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:nm(o.staffId)}),el('td',{text:o.customer||'—'}),el('td',{text:o.product||'—'}),
-        el('td',{class:'mono',text:String(+o.qty||1)}),el('td',{text:o.type==='affordable'?'Affordable':'Premium'}),el('td',{text:payTxt(o)}),el('td',{text:o.district||''})))))));
+        el('td',{class:'mono',text:String(+o.qty||1)}),el('td',{text:typeTxt(o)}),el('td',{text:payTxt(o)}),el('td',{text:o.district||''})))))));
   return[head,kpis,grid,list];
 }
 function viewDashboard(onlyDisp){
@@ -1810,7 +1811,7 @@ function viewDashboard(onlyDisp){
       el('thead',{},el('tr',{},...['Dispatched','Date','No.','Customer','Phone','Staff','Product','District','Amount','Payment','Courier · Tracking no.'].map(t=>el('th',{text:t})))),
       el('tbody',{},...rows.slice(0,400).map(o=>{const cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Dispatched '+(o.orderNo||'')});cb.checked=D.sent(o);
         const tr=el('tr',{class:D.sent(o)?'sent':''},el('td',{},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'}))),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),
-          el('td',{text:nm(o.staffId)}),el('td',{text:(o.product||'—')+(o.type==='affordable'?' (A)':'')}),el('td',{text:o.district||''}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{style:o.payment==='cod'?'font-weight:700':'',text:payTxt(o)}),el('td',{},trackCell(o,()=>{cb.checked=true;tr.classList.add('sent');cb.nextSibling.textContent='Sent'})));
+          el('td',{text:nm(o.staffId)}),el('td',{text:(o.product||'—')+typeTag(o)}),el('td',{text:o.district||''}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{style:o.payment==='cod'?'font-weight:700':'',text:payTxt(o)}),el('td',{},trackCell(o,()=>{cb.checked=true;tr.classList.add('sent');cb.nextSibling.textContent='Sent'})));
         cb.onchange=async()=>{cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';tr.classList.toggle('sent',cb.checked);cb.nextSibling.textContent=cb.checked?'Sent':'Tick';toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
         return tr})))):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
     dispList.replaceChildren(...[staffChips,showChips,el('div',{class:'row'},qI,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
@@ -1915,7 +1916,7 @@ function dashXlsx(D){
   const add=(name,aoa)=>{const s=XLSX.utils.aoa_to_sheet(aoa);s['!cols']=(aoa[0]||[]).map((_,i)=>({wch:i?14:22}));XLSX.utils.book_append_sheet(wb,s,name)};
   add('SALES STAFF',[['STAFF','LEADS','PREMIUM','AFFORDABLE','ORDERS','DISPATCHED','NOT DISPATCHED','SALES'],...D.per.map(r=>[r.s.name,r.leads,r.p,r.a,r.p+r.a,r.sent,r.p+r.a-r.sent,r.amt]),['TOTAL',D.leads,D.p,D.a,D.total,D.dispatched,D.total-D.dispatched,D.sales]]);
   const nm=id=>(staff.find(s=>s.id===id)||{name:id}).name;
-  add('ALL ORDERS',[['DATE','STAFF','ORDER NO','CUSTOMER','PHONE','DISTRICT','PINCODE','PRODUCT','TYPE','QTY','AMOUNT','DISPATCHED'],...D.os.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>[o.date,nm(o.staffId),o.orderNo||'',o.customer||'',o.phone||'',o.district||'',o.pincode||'',o.product||'',o.type==='affordable'?'AFFORDABLE':'PREMIUM',+o.qty||1,+o.amount||0,D.sent(o)?'YES':'NO'])]);
+  add('ALL ORDERS',[['DATE','STAFF','ORDER NO','CUSTOMER','PHONE','DISTRICT','PINCODE','PRODUCT','TYPE','QTY','AMOUNT','DISPATCHED'],...D.os.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>[o.date,nm(o.staffId),o.orderNo||'',o.customer||'',o.phone||'',o.district||'',o.pincode||'',o.product||'',typeTxt(o).toUpperCase(),+o.qty||1,+o.amount||0,D.sent(o)?'YES':'NO'])]);
   const P=D.print;
   add('PRINTING',[['ITEM','COUNT'],['PIECES PRINTED',P.pieces],['ORDER NOS PRINTED',P.orders],['ORDERS RECEIVED',P.received],['REPRINTS',P.reprints.length],['DAMAGE',P.damage],['WASHING',P.washing],['BALANCE TO PRINT (LATEST)',P.bal?+P.bal.value||0:''],[],['PRODUCT','PIECES PRINTED'],...P.items.map(([c,q])=>[CODE_NAMES[c]||c,q]),[],['DATE','REPRINT ORDER NO'],...P.reprints.map(r=>[r.date,r.no])]);
   add('PRINTED BY DAY',[['DATE','PIECES PRINTED'],...days.filter(ds=>P.pDay[ds]).map(ds=>[ds,P.pDay[ds]])]);
@@ -2017,7 +2018,7 @@ function arenaMedia(d,reload){
 function arenaQueue(d,reload){
   const out=[], nm=id=>{const s=(d.staffNames||[]).find(x=>x.id===id);return s?s.name:id};
   const q=(d.queue||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
-  const rowOf=(o,btn)=>el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+(o.type==='affordable'?' (A)':'')}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)}));
+  const rowOf=(o,btn)=>el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+typeTag(o)}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)}));
   const tbl=(rows,head)=>rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...[head,'Date','No.','Product','Customer','Sales'].map(t=>el('th',{text:t})))),el('tbody',{},...rows))):el('div',{class:'empty',text:'Nothing pending 🎉'});
   if(d.cats.includes('Design')){const todo=q.filter(o=>!o.designDoneAt),notStarted=todo.filter(o=>!o.designStartAt);
     const hm=t=>String(t||'').slice(11,16);
@@ -2268,6 +2269,7 @@ function myOrdersView(edit,d){
   const dateBox=thisMonth?el('div',{class:'panel'},el('label',{class:'f',for:'o-sdt'},'Order date (which day did the customer order?)',odt),el('p',{class:'hint',text:d.unlocked?'Admin has opened older dates for you today only (up to 4 days back).':'Enter every order the same day. Forgot one from yesterday? Pick Yesterday. Older than that — ask admin to unlock.'}),ask):null;
   const form=thisMonth?orderForm(edit,async data=>{
     const want=lockD?edit.date:(odt.value||td);data.date=want;
+    const dup=sameDayOrder(myOrders,data,me.id,want);if(dup)throw new Error(dupMsg(dup));
     let j;
     if(data.id){j=await call('editOrder',{staffId:me.id,pin:me.pin,order:data});toast('Order updated')}
     else{j=await call('addOrder',{staffId:me.id,pin:me.pin,order:data});toast('Saved · '+j.order.orderNo+(want!==td?' · '+want.slice(8)+'/'+want.slice(5,7):''))}
@@ -2277,7 +2279,7 @@ function myOrdersView(edit,d){
   const cods=myOrders.filter(o=>o.payment==='cod'),stName=o=>(COD_ST.find(x=>x[0]===codSt(o))||['',''])[1];
   const trk=o=>o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px;margin:0',text:(courOf(o)?courOf(o)+' · ':'')+o.awb}),trackBtns(o)):el('span',{class:'hint',text:o.dispatched==='TRUE'?'Sent · no tracking yet':'Not sent'});
   const mq={v:''},tb=el('tbody',{});
-  const drawMy=()=>{const q=mq.v.trim().toUpperCase();tb.replaceChildren(...myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))).map(o=>el('tr',{},el('td',{class:'mono',text:o.date.slice(8)+'/'+o.date.slice(5,7)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:(o.customer||'—')+(o.phone?' · '+o.phone:'')}),el('td',{text:o.district}),el('td',{text:o.product+(o.type==='affordable'?' (A)':'')}),el('td',{class:'mono',text:o.amount?rs(o.amount):'—'}),
+  const drawMy=()=>{const q=mq.v.trim().toUpperCase();tb.replaceChildren(...myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))).map(o=>el('tr',{},el('td',{class:'mono',text:o.date.slice(8)+'/'+o.date.slice(5,7)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:(o.customer||'—')+(o.phone?' · '+o.phone:'')}),el('td',{text:o.district}),el('td',{text:o.product+typeTag(o)}),el('td',{class:'mono',text:o.amount?rs(o.amount):'—'}),
       el('td',{},el('div',{text:payTxt(o)}),o.payment==='cod'?el('div',{class:'hint',style:'font-size:12px;margin:0;font-weight:600',text:stName(o)}):null),el('td',{},trk(o)),
       el('td',{},thisMonth?el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>{ordersHome(o);window.scrollTo(0,0)}}):null))))};
   drawMy();
@@ -2608,7 +2610,7 @@ function trackSheet(o){
 function viewOrders(){
   const m=adminMonth, byId=Object.fromEntries(staff.map(s=>[s.id,s.name]));
   const base=orderScope==='all'?(allOrdersCache||[]):adminOrders;
-  const src=base.filter(o=>(!of.staff||o.staffId===of.staff)&&(!of.type||o.type===of.type)&&(!of.district||o.district===of.district)&&(!of.product||linesOf(o).some(l=>pkey(l.product)===of.product))&&(!of.sent||(of.sent==='yes')===(o.dispatched==='TRUE'))&&(!of.pay||(of.pay==='none'?!(o.payment==='cod'||o.payment==='prepaid'):o.payment===of.pay))&&(!of.from||o.date>=of.from)&&(!of.to||o.date<=of.to));
+  const src=base.filter(o=>(!of.staff||o.staffId===of.staff)&&(!of.type||typesOf(o).includes(of.type))&&(!of.district||o.district===of.district)&&(!of.product||linesOf(o).some(l=>pkey(l.product)===of.product))&&(!of.sent||(of.sent==='yes')===(o.dispatched==='TRUE'))&&(!of.pay||(of.pay==='none'?!(o.payment==='cod'||o.payment==='prepaid'):o.payment===of.pay))&&(!of.from||o.date>=of.from)&&(!of.to||o.date<=of.to));
   if(orderScope==='all'&&!allOrdersCache){call('allOrders',{adminPin}).then(j=>{allOrdersCache=j.orders;renderAdmin()}).catch(e=>toast(e.message));return[el('div',{class:'empty',text:'Loading all orders…'})]}
   const amt=o=>+o.amount||0, qty=o=>+o.qty||1;
   const group=(key,from)=>{const g={};(from||src).forEach(o=>{const k=(key(o)||'—');g[k]=g[k]||{k,n:0,q:0,a:0};g[k].n++;g[k].q+=qty(o);g[k].a+=amt(o)});return Object.values(g).sort((a,b)=>b.n-a.n||b.a-a.a)};
@@ -2625,7 +2627,7 @@ function viewOrders(){
   const filters=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Filter sales'}),active?el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{of={staff:'',type:'',district:'',product:'',sent:'',pay:'',from:'',to:''};renderAdmin()}}):null),
     el('div',{class:'form2'},fsel('staff','Staff',salesStaff().concat(staff.filter(s=>!s.sales&&base.some(o=>o.staffId===s.id))).map(s=>[s.id,s.name])),fsel('type','Type',[['premium','Premium'],['affordable','Affordable']]),
       fsel('district','District',uniq('district').map(v=>[v,v])),fsel('product','Product',[...new Set(orderLines(base).map(o=>pkey(o.product)).filter(Boolean))].sort().map(v=>[v,v])),fsel('sent','Dispatched',[['yes','Sent'],['no','Not sent']]),fsel('pay','Payment',[['prepaid','Prepaid'],['cod','COD'],['none','Not marked']]),fdate('from','From date'),fdate('to','To date')));
-  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn',type:'button',text:'🔗 Merge same-day',title:'Same customer, same day: A / B / C orders → one order number',onclick:mergeSheet}),el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
+  const summary=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Order report'+(active?' (filtered)':'')}),el('div',{class:'row'},scopeSel,el('button',{class:'btn',type:'button',text:'🔗 Merge same-day',title:'Same customer, same day: all their orders → ONE order',onclick:mergeSheet}),el('button',{class:'btn primary',type:'button',text:'+ Add order',onclick:()=>adminOrderSheet(null)}))),
     el('div',{class:'stats'},el('div',{},el('b',{class:'mono',text:String(src.length)}),el('span',{text:'Orders'})),el('div',{},el('b',{class:'mono',text:rs(total)}),el('span',{text:'Sales'})),
       el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='premium').length)}),el('span',{text:'Premium'})),el('div',{},el('b',{class:'mono',text:String(src.filter(o=>o.type==='affordable').length)}),el('span',{text:'Affordable'})),
       el('div',{},el('b',{class:'mono',text:String(Object.keys(custs).length)}),el('span',{text:'Customers'})),el('div',{},el('b',{class:'mono',text:String(repeat.length)}),el('span',{text:'Repeat customers'}))),
@@ -2638,14 +2640,14 @@ function viewOrders(){
   const list=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'All orders ('+rows.length+')'}),el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'⚡ Quick tracking',onclick:quickTrack}),el('button',{class:'btn',type:'button',text:'📄 Slip photos',onclick:slipReader}),search)),el('div',{class:'scroll'},el('table',{},
     el('thead',{},el('tr',{},...['Date','No.','Staff','Customer','Phone','District','Pincode','Product','Type','₹','Pay','Sent','Tracking',''].map(t=>el('th',{text:t})))),
     el('tbody',{},...rows.slice(0,300).map(o=>{const cb=el('input',{type:'checkbox','aria-label':'Dispatched'});cb.checked=o.dispatched==='TRUE';cb.onchange=async()=>{try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE'}catch(e){cb.checked=!cb.checked;toast('Could not save.')}};
-      return el('tr',{},el('td',{class:'mono',text:o.date}),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:byId[o.staffId]||o.staffId}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),el('td',{text:o.district||''}),el('td',{class:'mono',text:o.pincode||''}),el('td',{text:o.product||''}),el('td',{text:o.type==='affordable'?'Affordable':'Premium'}),el('td',{class:'mono',text:amt(o)?rs(amt(o)):'—'}),el('td',{text:payTxt(o)}),el('td',{},cb),
+      return el('tr',{},el('td',{class:'mono',text:o.date}),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:byId[o.staffId]||o.staffId}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),el('td',{text:o.district||''}),el('td',{class:'mono',text:o.pincode||''}),el('td',{text:o.product||''}),el('td',{text:typeTxt(o)}),el('td',{class:'mono',text:amt(o)?rs(amt(o)):'—'}),el('td',{text:payTxt(o)}),el('td',{},cb),
         el('td',{},o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px',text:courOf(o)+' · '+o.awb}),trackBtns(o)):null,el('button',{class:'btn',type:'button',text:o.awb?'Change':'Add tracking',onclick:()=>trackSheet(o)})),
         el('td',{},el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>adminOrderSheet(o)})))})))),
     rows.length>300?el('p',{class:'hint',text:'Showing the newest 300. Use search to find older ones.'}):null);
   return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
 }
 /* ---------- merge same-day orders: same phone + same date + same staff → ONE order number (no A / B / C) ----------
-   Inside that, Premium lines become one order and Affordable lines one order — both carry the same order number.
+   Premium and Affordable lines go into that ONE order; each line keeps its own type.
    Also cleans a single order that still has a letter after the number (NNB27A → NNB27). Different tracking numbers inside one type = separate parcels, not merged. */
 const baseNo=n=>{const x=String(n||'').toUpperCase().replace(/[\s\-]+/g,''),m=x.match(/^([A-Z]{3,4}\d+)[A-Z,]*$/);return m?m[1]:x};
 function mergeGroups(all){
@@ -2654,17 +2656,18 @@ function mergeGroups(all){
   Object.values(cl).forEach(c=>{
     c.sort((a,b)=>baseNo(a.orderNo).localeCompare(baseNo(b.orderNo))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
     const no=baseNo((c.find(o=>/^[A-Z]{3,4}\d+/.test(baseNo(o.orderNo)))||c[0]).orderNo);
-    ['premium','affordable'].forEach(t=>{const os=c.filter(o=>(o.type==='affordable'?'affordable':'premium')===t);if(!os.length)return;
+    {const os=c;
       if(os.length===1&&String(os[0].orderNo||'').trim().toUpperCase()===no)return;   /* already clean */
       const awbs=[...new Set(os.map(o=>String(o.awb||'').trim().toUpperCase()).filter(Boolean))];
       const keep=os.find(o=>o.awb)||os.find(o=>o.designDoneAt)||os[0];
-      const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0}))).filter(i=>i.product);
+      const items=os.flatMap(o=>linesOf(o).map(l=>({product:pkey(l.product),qty:+l.qty||1,amount:+l.amount||0,type:l.type==='affordable'?'affordable':'premium'}))).filter(i=>i.product);
+      const mixT=new Set(items.map(i=>i.type)).size>1;
       const first=f=>(os.find(o=>o[f])||{})[f]||'';
       const data=os.length===1?{...keep,orderNo:no}:{...keep,orderNo:no,customer:keep.customer||first('customer'),phone:keep.phone||first('phone'),district:keep.district||first('district'),pincode:keep.pincode||first('pincode'),
-        product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],
+        product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),items:items.length>1?items:[],type:mixT?'premium':(items[0]||{}).type||keep.type,
         payment:os.some(o=>o.payment==='cod')?'cod':(keep.payment||first('payment')),dispatched:os.some(o=>String(o.dispatched).toUpperCase()==='TRUE'),
         note:[...new Set(os.map(o=>String(o.note||'').trim()).filter(Boolean))].join(' · ')};
-      out.push({os,keep,data,drop:os.filter(o=>o!==keep),block:awbs.length>1?'Different tracking numbers — separate parcels, not merged.':'',staffName:''})})});
+      out.push({os,keep,data,drop:os.filter(o=>o!==keep),block:awbs.length>1?'Different tracking numbers — separate parcels, not merged.':'',staffName:''})}});
   return out.sort((a,b)=>b.keep.date.localeCompare(a.keep.date));
 }
 async function mergeOne(G){
@@ -2674,7 +2677,7 @@ async function mergeOne(G){
 function mergeSheet(){
   const body=el('div',{},el('div',{class:'empty',text:'Loading all orders…'}));
   openOv(el('h2',{text:'Merge same-day orders'}),
-    el('p',{class:'hint',text:'Same customer (phone), same day, same staff → one order number, no A / B / C. Premium products become one order and Affordable products one order — both with the same number. Extra rows are deleted. A single order with a letter after the number (NNB27A) is changed to NNB27.'}),
+    el('p',{class:'hint',text:'Same customer (phone), same day, same staff → ONE order with all its products (Premium and Affordable together), one order number, no A / B / C. Extra rows are deleted. A single order with a letter after the number (NNB27A) is changed to NNB27.'}),
     body,el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:()=>{closeOv();allOrdersCache=null;reload()}})));
   $('#sheet').style.maxWidth='760px';
   const nm=id=>(staff.find(s=>s.id===id)||{name:id||'—'}).name;
@@ -2699,10 +2702,14 @@ function mergeSheet(){
       G.length>200?el('p',{class:'hint',text:'Showing 200. Merge these, then open again for the rest.'}):null)};
   (allOrdersCache?Promise.resolve():call('allOrders',{adminPin}).then(j=>{allOrdersCache=j.orders||[]})).then(draw).catch(e=>body.replaceChildren(el('div',{class:'empty',text:'Could not load: '+e.message})));
 }
+/* same customer (phone), same day, same staff already has an order → add the product to that order instead of a new one */
+const sameDayOrder=(list,d,sid,date)=>{if(d.id)return null;const k=custKey(d);if(!k||k[0]!=='p')return null;return (list||[]).find(x=>x.id!==d.id&&x.staffId===sid&&x.date===date&&custKey(x)===k)||null};
+const dupMsg=x=>'This customer already has order '+(x.orderNo||'')+' on this day. One customer, one day = one order — tap Edit on '+(x.orderNo||'that order')+' and add the product there.';
 function adminOrderSheet(o){
   const ss=el('select',{id:'o-st'},...salesStaff().map(s=>el('option',{value:s.id,text:s.name,selected:o?o.staffId===s.id:false})));
   const dt=el('input',{id:'o-dt',type:'date',value:o?o.date:todayStr});
-  const form=orderForm(o,async data=>{data.staffId=ss.value;data.date=dt.value||todayStr;await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()});
+  const form=orderForm(o,async data=>{data.staffId=ss.value;data.date=dt.value||todayStr;
+    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()});
   const del=o?el('button',{class:'btn danger',type:'button',text:'Delete order',onclick:async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';return}try{await call('deleteOrder',{adminPin,id:o.id});closeOv();toast('Deleted');allOrdersCache=null;reload()}catch(e){toast('Could not delete.')}}}):null;
   openOv(el('div',{class:'row'},el('label',{class:'f',for:'o-st',style:'flex:1'},'Sales staff',ss),el('label',{class:'f',for:'o-dt',style:'flex:1'},'Date',dt)),form,el('div',{class:'row'},del,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='560px';
@@ -2928,7 +2935,7 @@ function custData(){
   const list=C.filter(c=>(cu.by==='first'?inR(c.first):c.os.some(o=>inR(o.date)))
     &&(!cu.district||c.district===cu.district)&&(!cu.staff||c.staffId===cu.staff)
     &&(!cu.kind||(cu.kind==='repeat')===(c.v>1))
-    &&(!cu.ptype||(()=>{const p=c.os.some(o=>o.type!=='affordable'),a=c.os.some(o=>o.type==='affordable');return cu.ptype==='premium'?p&&!a:cu.ptype==='affordable'?a&&!p:cu.ptype==='both'?p&&a:cu.ptype==='anyP'?p:a})())
+    &&(!cu.ptype||(()=>{const p=c.os.some(o=>typesOf(o).includes('premium')),a=c.os.some(o=>typesOf(o).includes('affordable'));return cu.ptype==='premium'?p&&!a:cu.ptype==='affordable'?a&&!p:cu.ptype==='both'?p&&a:cu.ptype==='anyP'?p:a})())
     &&(!cu.ad||adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead)===cu.ad)
     &&campOk(adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead))
     &&(!q||c.name.toLowerCase().includes(q)||(qd.length>=3&&String(c.phone).replace(/\D/g,'').includes(qd))))
@@ -2996,7 +3003,7 @@ function custSheet(c){
       el('p',{class:'hint',text:leadCache?'This number is not in the CRM sheet.':'Loading messages…'}),
     el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','No.','Product','Type','Amount','Staff','Sent','Came from'].map(h=>el('th',{text:h})))),
       el('tbody',{},...c.os.slice().reverse().map(o=>el('tr',{},el('th',{text:dm(o.date)+'/'+o.date.slice(2,4)}),el('td',{text:o.orderNo||''}),el('td',{text:linesOf(o).map(l=>(l.product||'—')+((+l.qty||1)>1?' ×'+l.qty:'')).join(', ')}),
-        el('td',{text:o.type==='affordable'?'Affordable':'Premium'}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{text:sName[o.staffId]||''}),el('td',{text:o.dispatched==='TRUE'?'✓':''}),el('td',{text:o._lead?(o._lead.ad?adLabel(o._lead.ad)+' · ':'')+o._lead.days+'d after message':''})))))),
+        el('td',{text:typeTxt(o)}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{text:sName[o.staffId]||''}),el('td',{text:o.dispatched==='TRUE'?'✓':''}),el('td',{text:o._lead?(o._lead.ad?adLabel(o._lead.ad)+' · ':'')+o._lead.days+'d after message':''})))))),
     el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
 }
 function viewCustomers(){
