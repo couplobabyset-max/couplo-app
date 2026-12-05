@@ -1446,7 +1446,7 @@ function arenaStaffAction_(b, n) {
       if (can('Media')) out.media = rows_('Media').filter(function (m) { return m.staffId === me.id && m.date >= recent; }).reverse();
       if (can('Design') || can('Printing')) {
         out.queue = rows_('Orders').filter(function (o) { return o.date >= recent && o.dispatched !== 'TRUE'; })
-          .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, customer: o.customer, product: o.product, type: o.type, designStartAt: o.designStartAt || '', designDoneAt: o.designDoneAt || '' }; });
+          .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, customer: o.customer, product: o.product, type: o.type, items: o.items || '', designStartAt: o.designStartAt || '', designDoneAt: o.designDoneAt || '' }; });
       }
       if (can('Printing') || can('Design')) out.issues = rows_('Issues').filter(function (x) { return x.date >= recent; }).reverse();
       if (can('Accounts')) {
