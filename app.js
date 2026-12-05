@@ -3298,7 +3298,7 @@ function viewCash(){
   cashMonth=cashMonth||ymOf(new Date());if(!cashFrom){const t=ymd(new Date());cashFrom=t.slice(0,8)+'01';cashTo=t}
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'empty',text:'Loading cash split…'}));
   const load=async(action,body)=>{try{cashData=await call(action||'cashMonth',Object.assign({adminPin,month:cashMonth,from:cashFrom,to:cashTo},body||{}));draw();return true}
-    catch(e){toast(e.message);if(!cashData)box.replaceChildren(el('div',{class:'empty',text:e.message||'Cannot load'}));return false}};
+    catch(e){const m=/Unknown action/i.test(e.message||'')?'The sheet server is not updated yet. Paste the new Code.gs in Apps Script, then Deploy → Manage deployments → Edit → Version: New version → Deploy.':e.message;toast(/Unknown action/i.test(e.message||'')?'Server not updated yet':m);if(!cashData)box.replaceChildren(el('div',{class:'empty',text:m||'Cannot load'}));return false}};
   let mode='normal',done={},editId=null,editMode=null;
   const num=i=>{const v=parseFloat(i.value);return isFinite(v)&&v>0?Math.floor(v):0};
   const amtI=el('input',{id:'cs-amt',type:'number',inputmode:'numeric',min:'0',step:'1',placeholder:'10000',style:'font-size:26px;font-weight:700'});
