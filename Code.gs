@@ -678,6 +678,7 @@ function handle_(b) {
   }
   var ar = arenaStaffAction_(b, n); if (ar) return ar;
   var cs = contentStaffAction_(b, n); if (cs) return cs;
+  var ops = outprodStaffAction_(b, n); if (ops) return ops;
   /* everything below needs the admin PIN */
   var pin = setting_('adminPin');
   var mgr = null; // null = owner with the admin PIN (everything). Otherwise a staff member opening only the tabs ticked for them.
@@ -692,6 +693,7 @@ function handle_(b) {
   var aa = arenaAdminAction_(b, n); if (aa) return aa;
   var ca = contentAdminAction_(b, n); if (ca) return ca;
   var cx = cashAction_(b, n, mgr); if (cx) return cx;
+  var opa = outprodAdminAction_(b, n, mgr); if (opa) return opa;
   switch (b.action) {
     case 'month': {
       var m = String(b.month); // yyyy-MM
@@ -1592,7 +1594,8 @@ var ACTION_TAB = {
   crmCenter: 'crm',
   arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
   contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content',
-  cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash'
+  cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash',
+  opList: 'outprod', opAlerts: 'outprod', opSave: 'outprod', opGive: 'outprod', opBack: 'outprod', opCancel: 'outprod', opReopen: 'outprod', opDelete: 'outprod'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
 /* token sent by a staff manager in place of the admin PIN: "m:<staffId>:<pin>" */
@@ -2446,4 +2449,113 @@ function cashAction_(b, n, mgr) {
     .map(function (r) { return { id: r.id, date: r.date, amt: +r.amt || 0, cod: +r.cod || 0, cx: +r.cx || 0, mode: r.mode, B: +r.B || 0, C: +r.C || 0, D: +r.D || 0, E: +r.E || 0, F: +r.F || 0, by: r.by, createdAt: r.createdAt }; })
     .sort(function (x, y) { return String(y.date + y.createdAt).localeCompare(String(x.date + x.createdAt)); });
   return { ok: true, month: month, from: from, to: to, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows };
+}
+
+/* ================= Outside production tickets (Dec 2026) =================
+   Hand work, skirts, jerseys… are made outside. A ticket is raised (by any staff from their page, or by the admin),
+   the admin gets an alert, marks it "Given out" (to whom, by when), then "Received back".
+   status: open (waiting to give) → given (with the outside worker) → back (received) · or cancel */
+SHEETS.OutProd = ['id','ticketNo','date','kind','item','orderNos','qty','worker','due','status','raisedBy','givenAt','givenBy','backAt','backQty','note','createdAt','updatedAt'];
+var OP_KINDS = ['Hand work', 'Skirt', 'Jersey', 'Other'];
+function opSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('OutProd'), c = SHEETS.OutProd;
+  if (!sh) {
+    sh = ss.insertSheet('OutProd');
+    sh.getRange(1, 1, sh.getMaxRows(), c.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, c.length).setValues([c]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function opClean_(r) {
+  return { id: r.id, ticketNo: r.ticketNo, date: r.date, kind: r.kind, item: r.item, orderNos: r.orderNos, qty: Number(r.qty) || 0, worker: r.worker, due: r.due,
+    status: r.status || 'open', raisedBy: r.raisedBy, givenAt: r.givenAt, givenBy: r.givenBy, backAt: r.backAt, backQty: Number(r.backQty) || 0, note: r.note, createdAt: r.createdAt, updatedAt: r.updatedAt };
+}
+function opAlerts_(n) {
+  var open = 0, late = 0, soon = 0, newest = '';
+  rows_('OutProd').forEach(function (r) {
+    if (r.status === 'open') { open++; if (r.createdAt > newest) newest = r.createdAt; }
+    if (r.status === 'given' && r.due) { if (r.due < n.date) late++; else if (r.due === n.date) soon++; }
+  });
+  return { open: open, late: late, dueToday: soon, newest: newest };
+}
+function opNew_(b, n, by) {
+  var t = function (v) { return String(v == null ? '' : v).trim(); };
+  var kind = OP_KINDS.indexOf(t(b.kind)) >= 0 ? t(b.kind) : 'Other';
+  var item = t(b.item).slice(0, 120), qty = Math.max(0, Math.floor(Number(b.qty) || 0));
+  if (!item && kind === 'Other') return { error: 'Type what has to be made' };
+  if (qty <= 0) return { error: 'Type how many pieces' };
+  var ym = n.date.slice(2, 4) + n.date.slice(5, 7), seq = rows_('OutProd').filter(function (r) { return String(r.ticketNo).indexOf('OP' + ym + '-') === 0; }).length + 1;
+  var stamp = n.date + ' ' + n.time;
+  return { row: { id: 'p' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e3).toString(36), ticketNo: 'OP' + ym + '-' + (seq < 10 ? '0' : '') + seq, date: n.date,
+    kind: kind, item: item, orderNos: t(b.orderNos).toUpperCase().slice(0, 200), qty: qty, worker: '', due: /^\d{4}-\d{2}-\d{2}$/.test(t(b.due)) ? t(b.due) : '',
+    status: 'open', raisedBy: by, givenAt: '', givenBy: '', backAt: '', backQty: 0, note: t(b.note).slice(0, 300), createdAt: stamp, updatedAt: stamp } };
+}
+/* staff page: raise a ticket and see your own (production staff see all open ones) */
+function outprodStaffAction_(b, n) {
+  if (b.action !== 'opMine' && b.action !== 'opRaise') return null;
+  var me = staffList_().filter(function (x) { return x.id === b.staffId; })[0];
+  if (!me) return { ok: false, error: 'Staff not found' };
+  if (me.pin && String(me.pin) !== String(b.pin)) return { ok: false, error: 'Wrong PIN' };
+  opSheet_();
+  if (b.action === 'opRaise') {
+    var r = opNew_(b, n, me.name);
+    if (r.error) return { ok: false, error: r.error };
+    upsert_('OutProd', r.row);
+  }
+  var prod = cats_(me.role, me.sales).some(function (c) { return c === 'Production' || c === 'Printing' || c === 'Design'; });
+  var since = ad_(n.date, -45);
+  var list = rows_('OutProd').filter(function (x) { return x.date >= since && (x.raisedBy === me.name || (prod && x.status !== 'cancel')); })
+    .map(opClean_).sort(function (x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); });
+  return { ok: true, today: n.date, kinds: OP_KINDS, tickets: list };
+}
+/* admin (or staff with the "Outside production" tab) */
+function outprodAdminAction_(b, n, mgr) {
+  var A = { opList: 1, opAlerts: 1, opSave: 1, opGive: 1, opBack: 1, opCancel: 1, opReopen: 1, opDelete: 1 };
+  if (!A[b.action]) return null;
+  opSheet_();
+  var stamp = n.date + ' ' + n.time, who = mgr ? mgr.name : 'Admin';
+  if (b.action === 'opAlerts') return { ok: true, alerts: opAlerts_(n) };
+  var get = function () { var r = findRow_('OutProd', String(b.id || '')); return r ? JSON.parse(JSON.stringify(r)) : null; };
+  if (b.action === 'opSave') {
+    if (b.id) {
+      var e = get(); if (!e) return { ok: false, error: 'Ticket not found. Reload.' };
+      var t = function (v) { return String(v == null ? '' : v).trim(); };
+      e.kind = OP_KINDS.indexOf(t(b.kind)) >= 0 ? t(b.kind) : e.kind; e.item = t(b.item).slice(0, 120); e.orderNos = t(b.orderNos).toUpperCase().slice(0, 200);
+      e.qty = Math.max(1, Math.floor(Number(b.qty) || e.qty)); e.note = t(b.note).slice(0, 300); e.worker = t(b.worker).slice(0, 80);
+      e.due = /^\d{4}-\d{2}-\d{2}$/.test(t(b.due)) ? t(b.due) : ''; e.updatedAt = stamp; upsert_('OutProd', e);
+    } else {
+      var r = opNew_(b, n, who); if (r.error) return { ok: false, error: r.error };
+      if (b.giveNow) {
+        var w = String(b.worker || '').trim(); if (!w) return { ok: false, error: 'Type who you gave it to' };
+        r.row.status = 'given'; r.row.worker = w.slice(0, 80); r.row.givenAt = stamp; r.row.givenBy = who;
+      }
+      upsert_('OutProd', r.row);
+    }
+  }
+  if (b.action === 'opGive') {
+    var g = get(); if (!g) return { ok: false, error: 'Ticket not found. Reload.' };
+    var wk = String(b.worker || '').trim(); if (!wk) return { ok: false, error: 'Type who you gave it to' };
+    g.status = 'given'; g.worker = wk.slice(0, 80); g.givenAt = stamp; g.givenBy = who; g.updatedAt = stamp;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.due || ''))) g.due = String(b.due);
+    upsert_('OutProd', g);
+  }
+  if (b.action === 'opBack') {
+    var k = get(); if (!k) return { ok: false, error: 'Ticket not found. Reload.' };
+    var q = Math.max(0, Math.floor(Number(b.backQty) || 0)); if (q <= 0) return { ok: false, error: 'Type how many pieces came back' };
+    k.backQty = q; k.updatedAt = stamp;
+    if (q >= (Number(k.qty) || 0)) { k.status = 'back'; k.backAt = stamp; }
+    if (b.note) k.note = (k.note ? k.note + ' · ' : '') + String(b.note).trim().slice(0, 200);
+    upsert_('OutProd', k);
+  }
+  if (b.action === 'opCancel' || b.action === 'opReopen') {
+    var c = get(); if (!c) return { ok: false, error: 'Ticket not found. Reload.' };
+    if (b.action === 'opCancel') { c.status = 'cancel'; } else { c.status = c.givenAt ? 'given' : 'open'; c.backAt = ''; }
+    c.updatedAt = stamp; upsert_('OutProd', c);
+  }
+  if (b.action === 'opDelete') { if (mgr) return { ok: false, error: 'Only the owner can delete a ticket' }; remove_('OutProd', String(b.id)); }
+  var since = ad_(n.date, -120);
+  var list = rows_('OutProd').filter(function (x) { return x.date >= since || x.status === 'open' || x.status === 'given'; })
+    .map(opClean_).sort(function (x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); });
+  return { ok: true, today: n.date, kinds: OP_KINDS, tickets: list, alerts: opAlerts_(n) };
 }

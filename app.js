@@ -83,7 +83,7 @@ const hasTab=(acc,t)=>(acc||[]).includes(t)||((t==='dispatch'||t==='daily'||t===
 const can=t=>!mgrAccess||(t!=='ads'&&hasTab(mgrAccess,t)); /* Ads (spend) is owner only */
 /* drops the Leads column (index i) from a header/row list for people without the Leads tab */
 const xL=(a,i)=>can('sales')?a:a.filter((_,j)=>j!==i);
-const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['products','Products'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['cash','💸 Cash split'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
+const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['outprod','🧵 Outside production'],['products','Products'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['cash','💸 Cash split'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
 const TITLES={home:'Couplo Team',kiosk:'Check in / out',orders:'My page',admin:'Admin'};
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
   document.querySelector('.brand h1').textContent=TITLES[v];banner('');
@@ -238,7 +238,7 @@ async function loadMonth(m){
   adminMonth=m;
   if(salesDate&&salesDate.slice(0,7)!==m)salesDate=m+'-01';
   $('#admin').replaceChildren(el('div',{class:'empty',text:'Loading '+m+'…'}));
-  try{const j=await call('month',{adminPin,month:m});todayStr=j.today;staff=j.staff;if(j.products)products=j.products;if(j.tasks)tasks=j.tasks;adminWork=j.work||[];if(j.holidays)holidays=j.holidays;unlockReqs=j.unlockReqs||{};pollUnlock();
+  try{const j=await call('month',{adminPin,month:m});todayStr=j.today;staff=j.staff;if(j.products)products=j.products;if(j.tasks)tasks=j.tasks;adminWork=j.work||[];if(j.holidays)holidays=j.holidays;unlockReqs=j.unlockReqs||{};pollUnlock();loadOpAlerts();
     adminRecs={};j.att.forEach(r=>adminRecs[r.date+'__'+r.staffId]=r);
     adminSales={};const sx=k=>adminSales[k]=adminSales[k]||{leads:0,premium:0,affordable:0,amount:0};
     j.sales.forEach(r=>{const x=sx(r.date+'__'+r.staffId);x.leads=+r.leads||0;x.calls=+r.calls||0;x.answered=+r.answered||0;x.missed=+r.missed||0;x.called=+r.called||0});
@@ -312,8 +312,9 @@ function renderAdmin(){
   if(!adminOpen)return;
   if(!can(adminView))adminView=(ADMIN_TABS.find(([v])=>can(v))||['orders'])[0];
   const back=null;
-  const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'||adminView==='cash'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
+  const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'||adminView==='cash'||adminView==='outprod'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
   const ub=unlockBanner();if(ub)parts.push(ub);
+  const ob=opBanner();if(ob)parts.push(ob);
   if(adminView==='dash')parts.push(...viewDashboard());
   else if(adminView==='crm')parts.push(...viewCrm());
   else if(adminView==='arena')parts.push(...viewArena());
@@ -332,6 +333,7 @@ function renderAdmin(){
   else if(adminView==='ai')parts.push(...viewAi());
   else if(adminView==='content')parts.push(...viewContent());
   else if(adminView==='cash')parts.push(...viewCash());
+  else if(adminView==='outprod')parts.push(...viewOutprod());
   else parts.push(...viewStaff());
   /* tabs: a menu on the left on wide screens, a wrapping bar on top on phones (CSS .adm) */
   $('#admin').replaceChildren(el('div',{class:'adm'},adminNav(),el('div',{class:'admmain'},...parts)));
@@ -2220,13 +2222,13 @@ async function ordersHome(edit){
   myTasks=d.tasks||[];myWork=d.work||[];
   if(d.category==='Regular'&&!me.sales){myTasks=[];myWork=[]} /* Regular staff see only attendance */
   const isProd=/Design|Printing/.test(d.category||'');
-  const tabList=(isProd?[['design',/Design/.test(d.category)?'🎨 Design work':'🖨️ Printing work']]:[]).concat(me.sales?[['day','⭐ My day']]:[]).concat(me.sales&&d.callList?[['call','📞 Call first']]:[]).concat([['arena','🏆 Arena'],['att','My attendance']]).concat(me.sales?[['orders','My orders'],['cust','👥 My customers']]:[]).concat(myTasks.length?[['work','My work']]:[]).concat(d.hr?[['leads','Daily leads']]:[]).concat(d.content?[['content','🎬 Content']]:[]);
+  const tabList=(isProd?[['design',/Design/.test(d.category)?'🎨 Design work':'🖨️ Printing work']]:[]).concat(me.sales?[['day','⭐ My day']]:[]).concat(me.sales&&d.callList?[['call','📞 Call first']]:[]).concat([['arena','🏆 Arena'],['att','My attendance']]).concat(me.sales?[['orders','My orders'],['cust','👥 My customers']]:[]).concat(myTasks.length?[['work','My work']]:[]).concat(d.hr?[['leads','Daily leads']]:[]).concat(d.content?[['content','🎬 Content']]:[]).concat(me.sales||isProd?[['op','🧵 Outside work']]:[]);
   if(portalTab==='auto')portalTab=d.content?'content':isProd?'design':me.sales?'day':myTasks.length?'work':'att';
   if(!tabList.some(t=>t[0]===portalTab))portalTab='att';
   me.portalTabs=tabList;const given=ADMIN_TABS.filter(([v])=>hasTab(d.access,v));
   const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome()}})),
     ...given.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':'false',text:t,onclick:()=>openMgr(d.access,v)})));
-  const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():myOrdersView(edit,d);
+  const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():portalTab==='op'?myOpView():myOrdersView(edit,d);
   const warn=me.pin==='1234'?el('div',{class:'banner'},'You are using the default PIN 1234. ',el('button',{class:'btn',type:'button',text:'Change PIN now',onclick:changeMyPin})):null;
   box.replaceChildren(...[head,warn,tabs,...body].filter(Boolean));
 }
@@ -3426,5 +3428,100 @@ function myContentView(){
     try{draw((await call('contentMine',{staffId:me.id,pin:me.pin,month:cMonth})).items)}catch(e){box.replaceChildren(el('div',{class:'empty',text:e.message}))}};
   load();return[box];
 }
+/* ================= 🧵 Outside production tickets (Dec 2026) =================
+   Hand work, skirts, jerseys go to outside workers. Staff raise a ticket → the admin gets an alert →
+   admin taps "Given out" (who + by when) → "Received back". Late ones stay red until received. */
+const OP_KINDS=['Hand work','Skirt','Jersey','Other'];
+const OP_ST={open:['Waiting to give','leave'],given:['With outside worker','wfh'],back:['Received back','in'],cancel:['Cancelled','none']};
+let opAlerts=null,opTimer=null,opData=null,opFilter='active';
+async function loadOpAlerts(){if(!can('outprod'))return;try{const r=await call('opAlerts',{adminPin});setOpAlerts(r.alerts)}catch(e){}
+  if(!opTimer)opTimer=setInterval(async()=>{if(!adminOpen||document.hidden||!can('outprod'))return;try{const r=await call('opAlerts',{adminPin});setOpAlerts(r.alerts)}catch(e){}},180000)}
+function setOpAlerts(a){const was=opAlerts;opAlerts=a||null;if(!opAlerts)return;
+  const seen=LS.get('opSeen')||'';
+  if(opAlerts.newest&&opAlerts.newest>seen&&opAlerts.open){notifyAdmin('🧵 New outside production ticket',opAlerts.open+' waiting to be given out');toast('🧵 New outside production ticket');LS.set('opSeen',opAlerts.newest)}
+  if(!was||was.open!==opAlerts.open||was.late!==opAlerts.late||was.dueToday!==opAlerts.dueToday)renderAdmin()}
+function opBanner(){const a=opAlerts;if(!a||!can('outprod')||adminView==='outprod')return null;if(!a.open&&!a.late&&!a.dueToday)return null;
+  const bits=[a.open?a.open+' waiting to give':'',a.late?a.late+' late (not back)':'',a.dueToday?a.dueToday+' due today':''].filter(Boolean).join(' · ');
+  return el('div',{class:'panel',style:'border:2px solid '+(a.late?'#b42318':'#c77700')},el('div',{class:'staffrow',style:'border:0;padding:0'},
+    el('div',{},el('div',{style:'font-weight:700',text:'🧵 Outside production'}),el('div',{class:'meta',text:bits})),
+    el('button',{class:'btn primary',type:'button',text:'Open',onclick:()=>{adminView='outprod';renderAdmin()}})))}
+const opLate=(t,td)=>t.status==='given'&&t.due&&t.due<td;
+function opCard(t,td,actions){const st=OP_ST[t.status]||OP_ST.open,late=opLate(t,td);
+  const what=t.kind==='Other'?(t.item||'Other'):t.kind+(t.item?' · '+t.item:'');
+  const lines=[t.ticketNo+' · raised '+dm(t.date)+' by '+(t.raisedBy||'—'),t.orderNos?'Orders: '+t.orderNos:'',
+    t.worker?'Given to '+t.worker+(t.givenAt?' on '+dm(t.givenAt.slice(0,10)):''):'',t.due?(late?'⚠️ Was due '+dm(t.due):'Due '+dm(t.due)):'',
+    t.backQty?('Back: '+t.backQty+' of '+t.qty+(t.backAt?' on '+dm(t.backAt.slice(0,10)):'')):'',t.note?'Note: '+t.note:''].filter(Boolean);
+  return el('div',{class:'panel',style:'gap:8px'+(late?';border:2px solid #b42318':t.status==='open'?';border:2px solid #c77700':'')},
+    el('div',{class:'toolbar',style:'gap:8px'},el('div',{style:'font-weight:700;font-size:16px',text:what+' × '+t.qty}),el('span',{class:'chip '+(late?'leave':st[1]),text:late?'Late':st[0]})),
+    ...lines.map(x=>el('div',{style:'font-size:13px;color:var(--muted)',text:x})),actions||null)}
+function opKindPicker(get,set){const box=el('div',{class:'row',role:'radiogroup','aria-label':'Type',style:'flex-wrap:wrap'});
+  const draw=()=>box.replaceChildren(...OP_KINDS.map(k=>el('button',{type:'button',role:'radio','aria-checked':String(get()===k),class:'segbtn'+(get()===k?' on':''),style:'flex:1 1 40%',text:k,onclick:()=>{set(k);draw()}})));draw();return box}
+function viewOutprod(){
+  const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'empty',text:'Loading tickets…'}));
+  const load=async(action,body)=>{try{opData=await call(action||'opList',Object.assign({adminPin},body||{}));if(opData.alerts)opAlerts=opData.alerts;draw();return true}
+    catch(e){const m=/Unknown action/i.test(e.message||'')?'The sheet server is not updated yet. Paste the new Code.gs in Apps Script, then Deploy → Manage deployments → Edit → Version: New version → Deploy.':e.message;toast(m);if(!opData)box.replaceChildren(el('div',{class:'empty',text:m||'Cannot load'}));return false}};
+  let kind='Hand work',giveNow=true;
+  const kindBox=opKindPicker(()=>kind,k=>kind=k);
+  const item=el('input',{id:'op-i',type:'text',placeholder:'e.g. Bow hand work, frock skirt'}),qty=el('input',{id:'op-q',type:'number',inputmode:'numeric',min:'1'}),
+    ords=el('input',{id:'op-o',type:'text',placeholder:'e.g. RDC0012, SDC0040'}),worker=el('input',{id:'op-w',type:'text',placeholder:'Outside worker / unit'}),
+    due=el('input',{id:'op-d',type:'date'}),note=el('input',{id:'op-n',type:'text'});
+  const gn=el('input',{type:'checkbox',id:'op-g',style:'width:20px;height:20px;margin:0'});gn.checked=giveNow;
+  const wl=el('label',{class:'f',for:'op-w'},'Given to',worker);
+  gn.onchange=()=>{giveNow=gn.checked;wl.hidden=!giveNow};
+  const save=el('button',{class:'btn primary',type:'button',text:'Create ticket',onclick:async()=>{save.disabled=true;
+    const ok=await load('opSave',{kind,item:item.value,qty:qty.value,orderNos:ords.value,due:due.value,note:note.value,giveNow,worker:worker.value});
+    save.disabled=false;if(ok){toast('Ticket created');[item,qty,ords,worker,due,note].forEach(x=>x.value='')}}});
+  const form=el('div',{class:'panel'},el('h3',{text:'➕ New ticket'}),kindBox,
+    el('div',{class:'form2'},el('label',{class:'f',for:'op-i'},'What to make',item),el('label',{class:'f',for:'op-q'},'Pieces',qty)),
+    el('label',{class:'f',for:'op-o'},'Order nos (optional)',ords),
+    el('label',{style:'display:flex;align-items:center;gap:10px;font-weight:500;cursor:pointer'},gn,'I am giving it out now'),
+    el('div',{class:'form2'},wl,el('label',{class:'f',for:'op-d'},'Must come back by',due)),el('label',{class:'f',for:'op-n'},'Note',note),save);
+  const listBox=el('div',{style:'display:flex;flex-direction:column;gap:10px'});
+  function actionsFor(t){
+    if(t.status==='open'){const w=el('input',{type:'text',placeholder:'Given to (name)','aria-label':'Given to',style:'flex:1 1 140px;min-width:0'}),d=el('input',{type:'date','aria-label':'Must come back by',value:t.due||'',style:'flex:1 1 140px'});
+      return el('div',{style:'display:flex;flex-direction:column;gap:8px'},el('div',{class:'row'},w,d),el('div',{class:'row'},
+        el('button',{class:'btn primary',type:'button',text:'✅ Given out',onclick:async e=>{e.target.disabled=true;if(await load('opGive',{id:t.id,worker:w.value,due:d.value}))toast('Marked given');else e.target.disabled=false}}),
+        el('button',{class:'btn',type:'button',text:'Cancel ticket',onclick:async e=>{if(!confirm('Cancel '+t.ticketNo+'?'))return;e.target.disabled=true;await load('opCancel',{id:t.id})}})))}
+    if(t.status==='given'){const left=Math.max(1,t.qty),q=el('input',{type:'number',inputmode:'numeric',min:'1',value:String(left),'aria-label':'Pieces received',style:'flex:0 1 110px'}),nt=el('input',{type:'text',placeholder:'Note (damage, short…)','aria-label':'Note',style:'flex:1 1 140px;min-width:0'});
+      return el('div',{class:'row'},q,nt,el('button',{class:'btn primary',type:'button',text:'📦 Received back',onclick:async e=>{e.target.disabled=true;if(await load('opBack',{id:t.id,backQty:q.value,note:nt.value}))toast(Number(q.value)>=t.qty?'Received — ticket closed':'Part received, still open');else e.target.disabled=false}}))}
+    return el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Reopen',onclick:async e=>{e.target.disabled=true;await load('opReopen',{id:t.id})}}),
+      mgrAccess?null:el('button',{class:'btn',type:'button',text:'Delete',onclick:async e=>{if(!confirm('Delete '+t.ticketNo+' for good?'))return;e.target.disabled=true;await load('opDelete',{id:t.id})}}))}
+  function draw(){const d=opData,td=d.today,all=d.tickets||[];
+    const open=all.filter(t=>t.status==='open'),given=all.filter(t=>t.status==='given'),late=given.filter(t=>opLate(t,td)),
+      backM=all.filter(t=>t.status==='back'&&String(t.backAt).slice(0,7)===td.slice(0,7));
+    const kpi=(v,l,sub,cls)=>el('div',{class:'kpi'+(cls?' '+cls:'')},el('span',{text:l}),el('b',{class:'mono',text:String(v)}),sub?el('small',{text:sub}):null);
+    const pcs=a=>a.reduce((s,t)=>s+(t.qty||0),0)+' pcs';
+    const kpis=el('div',{class:'kpis'},kpi(open.length,'⏳ To give out',pcs(open),open.length?'warnk':''),kpi(given.length,'🧵 With workers',pcs(given)),
+      kpi(late.length,'⚠️ Late',late.length?'past due date':'none late',late.length?'warnk':''),kpi(backM.length,'📦 Back this month',pcs(backM)));
+    const F=[['active','Open + given'],['open','To give'],['given','With workers'],['late','Late'],['back','Received'],['cancel','Cancelled'],['all','All']];
+    const fBar=el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...F.map(([v,t])=>el('button',{class:'btn'+(opFilter===v?' primary':''),type:'button',style:'flex:0 1 auto;padding:7px 12px;font-size:13px',text:t,onclick:()=>{opFilter=v;draw()}})));
+    const pick=opFilter==='active'?all.filter(t=>t.status==='open'||t.status==='given'):opFilter==='late'?late:opFilter==='all'?all.slice():all.filter(t=>t.status===opFilter);
+    const rank=t=>t.status==='open'?0:opLate(t,td)?1:t.status==='given'?2:3;
+    pick.sort((a,b)=>rank(a)-rank(b)||String(a.due||'9').localeCompare(String(b.due||'9')));
+    listBox.replaceChildren(...(pick.length?pick.map(t=>opCard(t,td,actionsFor(t))):[el('div',{class:'empty',text:'No tickets here.'})]));
+    if(!box.contains(form))box.replaceChildren(kpis,el('div',{class:'grid2'},form,el('div',{class:'panel'},el('h3',{text:'Tickets'}),
+      el('p',{class:'hint',text:'Staff raise a ticket from their page (🧵 Outside work) and you get an alert. Tap ✅ Given out when you hand it to the outside worker, then 📦 Received back when it comes back. Late = past the due date and not back yet.'}),fBar,listBox)));
+    else{box.firstChild.replaceWith(kpis);const p=listBox.parentNode;p.replaceChild(fBar,p.children[2])}}
+  load();return[box]}
+/* staff page: raise a ticket + see its status */
+function myOpView(){
+  const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'});
+  let kind='Hand work';
+  const kindBox=opKindPicker(()=>kind,k=>kind=k);
+  const item=el('input',{id:'mo-i',type:'text',placeholder:'e.g. Bow hand work, frock skirt'}),qty=el('input',{id:'mo-q',type:'number',inputmode:'numeric',min:'1'}),
+    ords=el('input',{id:'mo-o',type:'text',placeholder:'e.g. RDC0012'}),due=el('input',{id:'mo-d',type:'date'}),note=el('input',{id:'mo-n',type:'text',placeholder:'Size, colour, design…'});
+  const list=el('div',{style:'display:flex;flex-direction:column;gap:10px'},el('div',{class:'empty',text:'Loading…'}));
+  const got=r=>{const td=r.today;list.replaceChildren(...(r.tickets.length?r.tickets.map(t=>opCard(t,td)):[el('div',{class:'empty',text:'No tickets yet.'})]))};
+  const send=el('button',{class:'btn primary',type:'button',text:'Send ticket to admin',onclick:async()=>{send.disabled=true;
+    try{got(await call('opRaise',{staffId:me.id,pin:me.pin,kind,item:item.value,qty:qty.value,orderNos:ords.value,due:due.value,note:note.value}));toast('Ticket sent to admin');[item,qty,ords,due,note].forEach(x=>x.value='')}
+    catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet — tell admin':e.message)}send.disabled=false}});
+  box.replaceChildren(el('div',{class:'panel'},el('h3',{text:'🧵 Outside production ticket'}),
+    el('p',{class:'hint',text:'For hand work, skirts, jerseys and other items made outside. Admin gets an alert and marks when it is given out and received back.'}),kindBox,
+    el('div',{class:'form2'},el('label',{class:'f',for:'mo-i'},'What to make',item),el('label',{class:'f',for:'mo-q'},'Pieces',qty)),
+    el('div',{class:'form2'},el('label',{class:'f',for:'mo-o'},'Order nos',ords),el('label',{class:'f',for:'mo-d'},'Needed by',due)),
+    el('label',{class:'f',for:'mo-n'},'Note',note),send),el('div',{class:'panel'},el('h3',{text:'My tickets'}),list));
+  call('opMine',{staffId:me.id,pin:me.pin}).then(got).catch(e=>list.replaceChildren(el('div',{class:'empty',text:/Unknown action/i.test(e.message)?'Server not updated yet — tell admin.':e.message})));
+  return[box]}
+
 boot();
 })();
