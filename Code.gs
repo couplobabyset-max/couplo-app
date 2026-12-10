@@ -10,7 +10,7 @@ var SHEETS = {
   Attendance: ['key','date','staffId','status','in','out','note','lateReason','earlyReason'],
   Sales:      ['key','date','staffId','leads','premium','affordable','amount','calls','answered','missed','called'],
   Pay:        ['key','month','staffId','advance','extra','note'],
-  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt'],  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
+  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt','delayNote'],  /* delayNote = why it is not dispatched yet (typed in Dispatch) */  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
   Products:   ['id','name','type','price','active','order'],
   Tasks:      ['id','category','name','kind','order','active','options'],
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
@@ -416,6 +416,16 @@ function ordersHeader_() {
   var head = sh.getRange(1, 1, 1, cols.length).getValues()[0];
   cols.forEach(function (c, i) { if (!head[i]) sh.getRange(1, i + 1).setValue(c).setFontWeight('bold'); });
 }
+/* the Orders sheet must have a column for every field (delayNote was added Dec 2026) — runs once per new field */
+function ordersColsFix_() {
+  var need = String(SHEETS.Orders.length);
+  if (setting_('ordersCols') === need) return;
+  var sh = sh_('Orders'); if (!sh) return;
+  var miss = SHEETS.Orders.length - sh.getMaxColumns();
+  if (miss > 0) sh.insertColumnsAfter(sh.getMaxColumns(), miss);
+  ordersHeader_();
+  upsert_('Settings', { key: 'ordersCols', value: need });
+}
 /* delete every row of a sheet that matches — bottom first so row numbers stay right */
 function deleteWhere_(name, fn) {
   if (!sh_(name)) return 0;
@@ -482,6 +492,7 @@ function handle_(b) {
   aiSetup_();
   reasonSetup_();
   hoursSetup_();
+  ordersColsFix_();
   var n = now_();
   switch (b.action) {
     case 'kiosk': {
@@ -751,6 +762,22 @@ function handle_(b) {
       var od = rows_('Orders').filter(function (x) { return x.id === b.id; })[0];
       if (!od) return { ok: false, error: 'Order not found' };
       od.dispatched = b.value ? 'TRUE' : 'FALSE'; od.dispatchedAt = b.value ? (od.dispatchedAt || n.date + ' ' + n.time) : ''; upsert_('Orders', od); return { ok: true };
+    }
+    case 'setDelay': { // Dispatch tab: why this order is not dispatched yet (the team's answer). Empty text clears it
+      var dl = rows_('Orders').filter(function (x) { return x.id === b.id; })[0];
+      if (!dl) return { ok: false, error: 'Order not found' };
+      var why = String(b.note || '').trim().slice(0, 300);
+      ordersHeader_(); dl.delayNote = why ? why + ' · ' + (mgr ? mgr.name : 'Admin') + ' ' + n.date.slice(8) + '/' + n.date.slice(5, 7) + ' ' + n.time : '';
+      upsert_('Orders', dl); return { ok: true, delayNote: dl.delayNote };
+    }
+    case 'dispatchDays': { // target working days from order to dispatch: { premium, affordable }. Only the owner changes it
+      if (b.set) {
+        if (mgr) return { ok: false, error: 'Only the owner can change the dispatch days' };
+        var pd = Math.max(1, Math.min(30, Math.floor(Number(b.premium) || 0))), ad = Math.max(1, Math.min(30, Math.floor(Number(b.affordable) || 0)));
+        upsert_('Settings', { key: 'dispatchDays', value: JSON.stringify({ premium: pd, affordable: ad }) });
+      }
+      var dd = { premium: 5, affordable: 3 }; try { var sv = JSON.parse(setting_('dispatchDays') || '{}'); if (sv.premium) dd.premium = +sv.premium; if (sv.affordable) dd.affordable = +sv.affordable; } catch (e) {}
+      return { ok: true, days: dd };
     }
     case 'unlockDates': { // admin lets a sales staff enter older orders (up to 4 days back) — only for today
       if (b.staffId && !b.reject) upsert_('Settings', { key: 'unlock_' + b.staffId, value: b.off ? '' : n.date });
@@ -1305,7 +1332,7 @@ function keepStages_(o, old, n) {
   var was = old ? old.dispatchedAt || '' : '';
   o.dispatchedAt = o.dispatched === 'TRUE' ? (was || n.date + ' ' + n.time) : '';
   /* COD tracking (COD tab) is never wiped by an order edit */
-  ['codStatus', 'courier', 'awb', 'trackBy', 'trackAt', 'ipStatus', 'ipLast', 'ipAt', 'codAt'].forEach(function (k) { o[k] = old ? (old[k] || '') : ''; });
+  ['codStatus', 'courier', 'awb', 'trackBy', 'trackAt', 'ipStatus', 'ipLast', 'ipAt', 'codAt', 'delayNote'].forEach(function (k) { o[k] = old ? (old[k] || '') : ''; });
 }
 
 /* ---- dates ---- */
@@ -1587,7 +1614,7 @@ function arenaAdminAction_(b, n) {
 var TABS = ['dash', 'arena', 'reports', 'register', 'orders', 'products', 'work', 'sales', 'salary', 'staff', 'ai', 'cash'];
 var ACTION_TAB = {
   month: '*', reportSettings: '*',
-  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders',
+  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders', setDelay: 'orders', dispatchDays: 'orders',
   saveAtt: 'register', deleteAtt: 'register', saveHoliday: 'register',
   saveSales: 'sales', savePay: 'salary', emailSlips: 'salary',
   saveStaff: 'staff',

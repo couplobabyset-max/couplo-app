@@ -1480,6 +1480,14 @@ function dashData(R){
 }
 /* ---------- this week: which week we are in, holidays, what was missed ---------- */
 let holidays={}, wkSel=null, hasHolidayApi=null, dspF={staff:'',show:'pending',q:''};
+/* dispatch target: working days from the order date (Sundays and office holidays don't count) */
+let dspDays=null,dspDaysAsked=false;
+function loadDspDays(){if(dspDaysAsked)return;dspDaysAsked=true;call('dispatchDays',{adminPin}).then(r=>{dspDays=r.days;if(adminView==='dispatch')renderAdmin()}).catch(()=>{dspDaysAsked=false})}
+function workDays(from,to){if(!from||!to||to<=from)return 0;let n=0;const d=new Date(from+'T12:00:00'),end=new Date(to+'T12:00:00');
+  for(d.setDate(d.getDate()+1);d<=end;d.setDate(d.getDate()+1)){const k=ymd(d);if(d.getDay()!==0&&!(holidays&&holidays[k]))n++}return n}
+const dspTarget=o=>{const t=dspDays||{premium:5,affordable:3};return typesOf(o).includes('premium')?t.premium:t.affordable};
+const dspAge=(o,sent)=>workDays(o.date,sent?String(o.dispatchedAt||'').slice(0,10)||o.date:todayStr);
+const dspLate=(o,sent)=>!sent&&dspAge(o,false)>dspTarget(o);
 const isHoliday=ds=>new Date(ds+'T12:00:00').getDay()===0||!!holidays[ds];
 const holName=ds=>holidays[ds]||(new Date(ds+'T12:00:00').getDay()===0?'Sunday':'');
 function weekRange(m,i){const n=monthDates(m).length,[a,b]=WEEKS[i];const out=[];for(let d=a;d<=Math.min(b,n);d++)out.push(m+'-'+pad2(d));return out}
@@ -1742,6 +1750,22 @@ function viewDailySold(){
         el('td',{class:'mono',text:String(+o.qty||1)}),el('td',{text:typeTxt(o)}),el('td',{text:payTxt(o)}),el('td',{text:o.district||''})))))));
   return[head,kpis,grid,list];
 }
+function dspDayCell(o,sent){const n=dspAge(o,sent),t=dspTarget(o);
+  if(sent)return el('td',{class:'mono',title:'Working days from order to dispatch',style:n>t?'color:#b42318':'',text:'took '+n+'d'});
+  const late=n>t,due=n===t;
+  return el('td',{class:'mono',title:'Working days since the order · target '+t,style:'white-space:nowrap;font-weight:700;color:'+(late?'#b42318':due?'#c77700':'var(--ok)'),text:n+'/'+t+'d'+(late?' · '+(n-t)+' late':due?' · today':'')})}
+function dspWhyCell(o,sent){const cur=o.delayNote||'';if(sent&&!cur)return el('span',{class:'hint',text:'—'});
+  if(!sent&&!dspLate(o,false)&&!cur)return el('span',{class:'hint',text:'—'});
+  const i=el('input',{type:'text',placeholder:'Reason from the team…','aria-label':'Why late '+(o.orderNo||''),value:cur.replace(/ · [^·]*$/,''),style:'min-width:170px'});
+  const meta=el('div',{class:'hint',style:'font-size:12px',text:cur?'Saved: '+cur.split(' · ').slice(-1)[0]:''});
+  const b=el('button',{class:'btn',type:'button',text:'Save',style:'padding:6px 10px;font-size:13px',onclick:async()=>{b.disabled=true;try{const r=await call('setDelay',{adminPin,id:o.id,note:i.value});o.delayNote=r.delayNote;meta.textContent=r.delayNote?'Saved: '+r.delayNote.split(' · ').slice(-1)[0]:'';toast('Reason saved')}catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet':e.message)}b.disabled=false}});
+  return el('div',{style:'display:flex;flex-direction:column;gap:4px'},el('div',{class:'row',style:'flex-wrap:nowrap;gap:6px'},i,b),meta)}
+function dspTargetBar(redraw){const t=dspDays||{premium:5,affordable:3};
+  if(mgrAccess)return el('p',{class:'hint',text:'Target: premium '+t.premium+' · affordable '+t.affordable+' working days (Sundays and holidays not counted). Late orders need a reason.'});
+  const p=el('input',{type:'number',min:'1',max:'30',inputmode:'numeric',value:String(t.premium),'aria-label':'Premium days',style:'width:70px'}),a=el('input',{type:'number',min:'1',max:'30',inputmode:'numeric',value:String(t.affordable),'aria-label':'Affordable days',style:'width:70px'});
+  const b=el('button',{class:'btn',type:'button',text:'Save',onclick:async()=>{b.disabled=true;try{const r=await call('dispatchDays',{adminPin,set:true,premium:p.value,affordable:a.value});dspDays=r.days;toast('Dispatch days saved');redraw()}catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet':e.message);b.disabled=false}}});
+  return el('div',{class:'row',style:'flex-wrap:wrap;gap:8px;align-items:center'},el('b',{text:'⏱️ Dispatch within'}),el('span',{text:'Premium'}),p,el('span',{text:'Affordable'}),a,el('span',{text:'working days'}),(b.style.flex='0 0 auto',b),
+    el('span',{class:'hint',style:'flex-basis:100%',text:'Days = working days since the order date (Sundays and office holidays not counted). Green = on time, orange = last day, red = late. Type the team\'s reason in "Why late?".'}))}
 function viewDashboard(onlyDisp){
   const R0=rpData(dsh);
   const presets=[['today','Today'],['yesterday','Yesterday'],['week','Last 7 days'],['month','This month'],['lastmonth','Last month'],['year','This year'],['lastyear','Last year'],['custom','Pick dates']];
@@ -1800,24 +1824,25 @@ function viewDashboard(onlyDisp){
     const F=dspF, q=F.q.trim().toUpperCase();
     const base=D.os.filter(o=>(!F.staff||o.staffId===F.staff)&&(!q||[o.orderNo,o.customer,o.phone,o.district,o.product].some(v=>String(v||'').toUpperCase().includes(q))));
     const pendN=base.filter(o=>!D.sent(o)).length, doneN=base.length-pendN;
-    const rows=base.filter(o=>F.show==='all'||(F.show==='pending')===!D.sent(o)).sort((a,b)=>F.show==='done'?b.date.localeCompare(a.date):a.date.localeCompare(b.date));
+    if(onlyDisp)loadDspDays();const lateN=base.filter(o=>dspLate(o,D.sent(o))).length;
+    const rows=base.filter(o=>F.show==='all'||(F.show==='late'?dspLate(o,D.sent(o)):(F.show==='pending')===!D.sent(o))).sort((a,b)=>F.show==='done'?b.date.localeCompare(a.date):a.date.localeCompare(b.date));
     const chip=(on,txt,fn)=>el('button',{type:'button',class:'fchip'+(on?' on':''),text:txt,onclick:fn});
     const staffChips=el('div',{class:'fchips'},chip(!F.staff,'All staff ('+D.os.filter(o=>!D.sent(o)).length+' left)',()=>{F.staff='';drawDisp()}),
       ...D.per.filter(r=>r.p+r.a).map(r=>{const left=r.p+r.a-r.sent;return chip(F.staff===r.s.id,r.s.name+' ('+left+' left)',()=>{F.staff=r.s.id;drawDisp()})}));
-    const showChips=el('div',{class:'fchips'},chip(F.show==='pending','Not dispatched ('+pendN+')',()=>{F.show='pending';drawDisp()}),chip(F.show==='done','Dispatched ('+doneN+')',()=>{F.show='done';drawDisp()}),chip(F.show==='all','All ('+base.length+')',()=>{F.show='all';drawDisp()}));
+    const showChips=el('div',{class:'fchips'},chip(F.show==='pending','Not dispatched ('+pendN+')',()=>{F.show='pending';drawDisp()}),chip(F.show==='done','Dispatched ('+doneN+')',()=>{F.show='done';drawDisp()}),chip(F.show==='all','All ('+base.length+')',()=>{F.show='all';drawDisp()}),chip(F.show==='late','⚠️ Late ('+lateN+')',()=>{F.show='late';drawDisp()}));
     const qI=el('input',{id:'dsp-q',type:'search',placeholder:'Search order no, customer, phone…',value:F.q,oninput:e=>{F.q=e.target.value;clearTimeout(drawDisp._t);drawDisp._t=setTimeout(()=>{drawDisp();const i=$('#dsp-q');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}});
-    const tickAll=rows.length&&F.show==='pending'?el('button',{class:'btn',type:'button',text:'Tick all '+rows.length+' shown as dispatched',onclick:async e=>{
+    const tickAll=rows.length&&(F.show==='pending'||F.show==='late')?el('button',{class:'btn',type:'button',text:'Tick all '+rows.length+' shown as dispatched',onclick:async e=>{
       if(!confirm('Mark these '+rows.length+' orders as dispatched?'))return;e.target.disabled=true;let ok=0;
       for(const o of rows){try{await call('setDispatched',{adminPin,id:o.id,value:true});o.dispatched='TRUE';ok++}catch(x){}}
       toast(ok+' marked dispatched');renderAdmin()}}):null;
     const tbl=rows.length?scrollBox(el('table',{class:'disptbl'},
-      el('thead',{},el('tr',{},...['Dispatched','Date','No.','Customer','Phone','Staff','Product','District','Amount','Payment','Courier · Tracking no.'].map(t=>el('th',{text:t})))),
+      el('thead',{},el('tr',{},...['Dispatched','Date','Days','Why late? (team reply)','No.','Customer','Phone','Staff','Product','District','Amount','Payment','Courier · Tracking no.'].map(t=>el('th',{text:t})))),
       el('tbody',{},...rows.slice(0,400).map(o=>{const cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Dispatched '+(o.orderNo||'')});cb.checked=D.sent(o);
-        const tr=el('tr',{class:D.sent(o)?'sent':''},el('td',{},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'}))),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),
+        const tr=el('tr',{class:D.sent(o)?'sent':''},el('td',{},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'}))),el('td',{class:'mono',text:dm(o.date)}),dspDayCell(o,D.sent(o)),el('td',{},dspWhyCell(o,D.sent(o))),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),
           el('td',{text:nm(o.staffId)}),el('td',{text:(o.product||'—')+typeTag(o)}),el('td',{text:o.district||''}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{style:o.payment==='cod'?'font-weight:700':'',text:payTxt(o)}),el('td',{},trackCell(o,()=>{cb.checked=true;tr.classList.add('sent');cb.nextSibling.textContent='Sent'})));
         cb.onchange=async()=>{cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';tr.classList.toggle('sent',cb.checked);cb.nextSibling.textContent=cb.checked?'Sent':'Tick';toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
         return tr})))):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
-    dispList.replaceChildren(...[staffChips,showChips,el('div',{class:'row'},qI,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
+    dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
   drawDisp();
   const dispP=el('div',{class:'panel',id:'dispatch'},el('div',{class:'toolbar'},el('h3',{text:'Dispatch'}),legend('Dispatched','Not dispatched')),
     D.total?hBars(D.per.filter(r=>r.p+r.a).map(r=>[r.s.name,r.sent,r.p+r.a-r.sent]),true):el('div',{class:'empty',text:'No orders in this period.'}),
