@@ -266,6 +266,17 @@ table.sheetg tfoot th,table.sheetg tfoot td{font-weight:700}
 @media (max-width:520px){#dsp-q{flex-basis:100%}}
 .cbwrap{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;font-size:12.5px}
 .bigcb{width:22px;height:22px;margin:0;accent-color:var(--ok)}
+.dsp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:10px;align-items:start}
+.dsp-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface);min-width:0}
+.dsp-card.sent{opacity:.65}
+.dsp-top{display:flex;gap:12px;align-items:flex-start}
+.dsp-main{flex:1;min-width:0;overflow-wrap:anywhere}
+.dsp-line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dsp-days{font-weight:700;white-space:nowrap}
+.dsp-why{margin-top:8px}.dsp-why input{min-width:0!important;flex:1}.dsp-why .row>*{flex:0 0 auto}.dsp-why .row>input{flex:1}
+.dsp-card .k{display:block;font-size:12px;color:var(--muted)}
+.dsp-more summary{cursor:pointer;padding:10px 0 2px;font-weight:600}
+.dsp-f{margin-top:8px;overflow-wrap:anywhere}.dsp-f input,.dsp-f select{max-width:100%}
 table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:var(--ok)}
 </style>
 </head>
@@ -295,6 +306,6 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=117"></script>
+<script src="app.js?v=118"></script>
 </body>
 </html>

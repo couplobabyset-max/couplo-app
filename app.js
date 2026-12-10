@@ -1480,6 +1480,7 @@ function dashData(R){
 }
 /* ---------- this week: which week we are in, holidays, what was missed ---------- */
 let holidays={}, wkSel=null, hasHolidayApi=null, dspF={staff:'',show:'pending',q:''};
+const openDsp=new Set();
 /* dispatch target: working days from the order date (Sundays and office holidays don't count) */
 let dspDays=null,dspDaysAsked=false;
 function loadDspDays(){if(dspDaysAsked)return;dspDaysAsked=true;call('dispatchDays',{adminPin}).then(r=>{dspDays=r.days;if(r.holidays)holidays=r.holidays;if(adminView==='dispatch')renderAdmin()}).catch(()=>{dspDaysAsked=false})}
@@ -1836,13 +1837,23 @@ function viewDashboard(onlyDisp){
       if(!confirm('Mark these '+rows.length+' orders as dispatched?'))return;e.target.disabled=true;let ok=0;
       for(const o of rows){if(mgrAccess&&dspLate(o,false)&&!o.delayNote)continue;try{await call('setDispatched',{adminPin,id:o.id,value:true});o.dispatched='TRUE';ok++}catch(x){}}
       toast(ok+' marked dispatched');renderAdmin()}}):null;
-    const tbl=rows.length?scrollBox(el('table',{class:'disptbl'},
-      el('thead',{},el('tr',{},...['Dispatched','Date','Days','Why late? (team reply)','No.','Customer','Phone','Staff','Product','District','Amount','Payment','Courier · Tracking no.'].map(t=>el('th',{text:t})))),
-      el('tbody',{},...rows.slice(0,400).map(o=>{const cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Dispatched '+(o.orderNo||'')});cb.checked=D.sent(o);
-        const tr=el('tr',{class:D.sent(o)?'sent':''},el('td',{},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'}))),el('td',{class:'mono',text:dm(o.date)}),dspDayCell(o,D.sent(o)),el('td',{},dspWhyCell(o,D.sent(o))),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),
-          el('td',{text:nm(o.staffId)}),el('td',{text:(o.product||'—')+typeTag(o)}),el('td',{text:o.district||''}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{style:o.payment==='cod'?'font-weight:700':'',text:payTxt(o)}),el('td',{},trackCell(o,()=>{cb.checked=true;tr.classList.add('sent');cb.nextSibling.textContent='Sent'})));
-        cb.onchange=async()=>{if(cb.checked&&mgrAccess&&dspLate(o,false)&&!o.delayNote){cb.checked=false;toast('Type why it is late and tap Save first');return}cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';tr.classList.toggle('sent',cb.checked);cb.nextSibling.textContent=cb.checked?'Sent':'Tick';toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
-        return tr})))):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
+    /* one card per order, so nothing needs a sideways swipe: tick + the main things outside, the rest under Details */
+    const field=(k,v)=>el('div',{class:'dsp-f'},el('span',{class:'k',text:k}),el('div',{},v));
+    const card=o=>{const cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Dispatched '+(o.orderNo||'')});cb.checked=D.sent(o);
+      const mark=on=>{box.classList.toggle('sent',on);cb.nextSibling.textContent=on?'Sent':'Tick'};
+      const n=dspAge(o,D.sent(o)),t=dspTarget(o),days=el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':D.sent(o)?'var(--muted)':n===t?'#c77700':'var(--ok)'),
+        text:D.sent(o)?'took '+n+'d':n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')});
+      const more=el('details',{class:'dsp-more',open:openDsp.has(o.id),ontoggle:e=>{e.target.open?openDsp.add(o.id):openDsp.delete(o.id)}},el('summary',{text:'Details · tracking'}),
+        field('Order date',dm(o.date)),field('Phone',o.phone?el('a',{href:'tel:'+o.phone,text:o.phone}):'—'),field('District',o.district||'—'),
+        field('Amount',+o.amount?rs(+o.amount):'—'),field('Payment',payTxt(o)),field('Courier · Tracking',trackCell(o,()=>{cb.checked=true;mark(true)})));
+      const box=el('div',{class:'dsp-card'+(D.sent(o)?' sent':'')},
+        el('div',{class:'dsp-top'},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'})),
+          el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:o.orderNo||'—'}),days),
+            el('div',{text:o.customer||'—'}),el('div',{class:'hint',style:'margin:0',text:(o.product||'—')+typeTag(o)+' · '+nm(o.staffId)}))),
+        (dspLate(o,D.sent(o))||o.delayNote)?el('div',{class:'dsp-why'},el('span',{class:'k',text:'Why late?'}),dspWhyCell(o,D.sent(o))):null,more);
+      cb.onchange=async()=>{if(cb.checked&&mgrAccess&&dspLate(o,false)&&!o.delayNote){cb.checked=false;toast('Type why it is late and tap Save first');return}cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';mark(cb.checked);toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
+      return box};
+    const tbl=rows.length?el('div',{class:'dsp-cards'},...rows.slice(0,400).map(card)):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
     dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,repB,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
   drawDisp();
   const dispP=el('div',{class:'panel',id:'dispatch'},el('div',{class:'toolbar'},el('h3',{text:'Dispatch'}),legend('Dispatched','Not dispatched')),
