@@ -776,8 +776,7 @@ function handle_(b) {
         var pd = Math.max(1, Math.min(30, Math.floor(Number(b.premium) || 0))), ad = Math.max(1, Math.min(30, Math.floor(Number(b.affordable) || 0)));
         upsert_('Settings', { key: 'dispatchDays', value: JSON.stringify({ premium: pd, affordable: ad }) });
       }
-      var dd = { premium: 5, affordable: 3 }; try { var sv = JSON.parse(setting_('dispatchDays') || '{}'); if (sv.premium) dd.premium = +sv.premium; if (sv.affordable) dd.affordable = +sv.affordable; } catch (e) {}
-      return { ok: true, days: dd };
+      return { ok: true, days: dispatchDays_(), holidays: holidays_() };
     }
     case 'unlockDates': { // admin lets a sales staff enter older orders (up to 4 days back) — only for today
       if (b.staffId && !b.reject) upsert_('Settings', { key: 'unlock_' + b.staffId, value: b.off ? '' : n.date });
@@ -1325,6 +1324,11 @@ function arenaSetup_() {
   if (!setting_('arenaStart')) upsert_('Settings', { key: 'arenaStart', value: now_().date }); // minus points only count from this day
 }
 
+function dispatchDays_() {
+  var dd = { premium: 5, affordable: 3 };
+  try { var sv = JSON.parse(setting_('dispatchDays') || '{}'); if (sv.premium) dd.premium = +sv.premium; if (sv.affordable) dd.affordable = +sv.affordable; } catch (e) {}
+  return dd;
+}
 /* when an order is edited, keep the design / dispatch times it already had */
 function keepStages_(o, old, n) {
   o.designDoneAt = old ? (old.designDoneAt || '') : '';
@@ -1472,7 +1476,7 @@ function arenaBoard_(day, today, period) {
 
 /* actions any logged-in staff can do (staffId + PIN) */
 function arenaStaffAction_(b, n) {
-  var A = { arenaMe: 1, mediaAdd: 1, mediaLink: 1, designStart: 1, designDone: 1, dispatchDone: 1, issueAdd: 1, happySave: 1, accountsSave: 1 };
+  var A = { arenaMe: 1, mediaAdd: 1, mediaLink: 1, designStart: 1, designDone: 1, dispatchDone: 1, delayNote: 1, issueAdd: 1, happySave: 1, accountsSave: 1 };
   if (!A[b.action]) return null;
   var me = staffList_().filter(function (x) { return x.id === b.staffId; })[0];
   if (!me) return { ok: false, error: 'Staff not found' };
@@ -1487,7 +1491,8 @@ function arenaStaffAction_(b, n) {
       if (can('Media')) out.media = rows_('Media').filter(function (m) { return m.staffId === me.id && m.date >= recent; }).reverse();
       if (can('Design') || can('Printing')) {
         out.queue = rows_('Orders').filter(function (o) { return o.date >= recent && o.dispatched !== 'TRUE'; })
-          .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, customer: o.customer, product: o.product, type: o.type, items: o.items || '', designStartAt: o.designStartAt || '', designDoneAt: o.designDoneAt || '' }; });
+          .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, customer: o.customer, product: o.product, type: o.type, items: o.items || '', designStartAt: o.designStartAt || '', designDoneAt: o.designDoneAt || '', delayNote: o.delayNote || '' }; });
+        out.dsp = { days: dispatchDays_(), holidays: holidays_() };
       }
       if (can('Printing') || can('Design')) out.issues = rows_('Issues').filter(function (x) { return x.date >= recent; }).reverse();
       if (can('Accounts')) {
@@ -1531,6 +1536,14 @@ function arenaStaffAction_(b, n) {
       if (!can('Printing')) return { ok: false, error: 'Only printing staff' };
       var p = order(); if (!p) return { ok: false, error: 'Order not found' };
       p.dispatched = 'TRUE'; p.dispatchedAt = p.dispatchedAt || stamp; upsert_('Orders', p); return { ok: true, order: p };
+    }
+    case 'delayNote': { // design / printing staff: why this order is late
+      if (!can('Design') && !can('Printing')) return { ok: false, error: 'Only design or printing staff' };
+      var dn = order(); if (!dn) return { ok: false, error: 'Order not found' };
+      var why = String(b.note || '').trim().slice(0, 300);
+      if (why.length < 5) return { ok: false, error: 'Write the reason (at least 5 letters)' };
+      ordersColsFix_(); dn.delayNote = why + ' · ' + me.name + ' ' + n.date.slice(8) + '/' + n.date.slice(5, 7) + ' ' + n.time;
+      upsert_('Orders', dn); return { ok: true, delayNote: dn.delayNote };
     }
     case 'issueAdd': {
       var kinds = ['reprint', 'damage', 'rework'];

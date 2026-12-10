@@ -1482,7 +1482,7 @@ function dashData(R){
 let holidays={}, wkSel=null, hasHolidayApi=null, dspF={staff:'',show:'pending',q:''};
 /* dispatch target: working days from the order date (Sundays and office holidays don't count) */
 let dspDays=null,dspDaysAsked=false;
-function loadDspDays(){if(dspDaysAsked)return;dspDaysAsked=true;call('dispatchDays',{adminPin}).then(r=>{dspDays=r.days;if(adminView==='dispatch')renderAdmin()}).catch(()=>{dspDaysAsked=false})}
+function loadDspDays(){if(dspDaysAsked)return;dspDaysAsked=true;call('dispatchDays',{adminPin}).then(r=>{dspDays=r.days;if(r.holidays)holidays=r.holidays;if(adminView==='dispatch')renderAdmin()}).catch(()=>{dspDaysAsked=false})}
 function workDays(from,to){if(!from||!to||to<=from)return 0;let n=0;const d=new Date(from+'T12:00:00'),end=new Date(to+'T12:00:00');
   for(d.setDate(d.getDate()+1);d<=end;d.setDate(d.getDate()+1)){const k=ymd(d);if(d.getDay()!==0&&!(holidays&&holidays[k]))n++}return n}
 const dspTarget=o=>{const t=dspDays||{premium:5,affordable:3};return typesOf(o).includes('premium')?t.premium:t.affordable};
@@ -1829,20 +1829,21 @@ function viewDashboard(onlyDisp){
     const chip=(on,txt,fn)=>el('button',{type:'button',class:'fchip'+(on?' on':''),text:txt,onclick:fn});
     const staffChips=el('div',{class:'fchips'},chip(!F.staff,'All staff ('+D.os.filter(o=>!D.sent(o)).length+' left)',()=>{F.staff='';drawDisp()}),
       ...D.per.filter(r=>r.p+r.a).map(r=>{const left=r.p+r.a-r.sent;return chip(F.staff===r.s.id,r.s.name+' ('+left+' left)',()=>{F.staff=r.s.id;drawDisp()})}));
+    const repB=onlyDisp?el('button',{class:'btn primary',type:'button',text:'📄 Delay report',onclick:()=>{const old=$('#dsp-report');if(old)old.remove();dispList.prepend(dspReport(D,rpLabel(R0.f,R0.t)))}}):null;
     const showChips=el('div',{class:'fchips'},chip(F.show==='pending','Not dispatched ('+pendN+')',()=>{F.show='pending';drawDisp()}),chip(F.show==='done','Dispatched ('+doneN+')',()=>{F.show='done';drawDisp()}),chip(F.show==='all','All ('+base.length+')',()=>{F.show='all';drawDisp()}),chip(F.show==='late','⚠️ Late ('+lateN+')',()=>{F.show='late';drawDisp()}));
     const qI=el('input',{id:'dsp-q',type:'search',placeholder:'Search order no, customer, phone…',value:F.q,oninput:e=>{F.q=e.target.value;clearTimeout(drawDisp._t);drawDisp._t=setTimeout(()=>{drawDisp();const i=$('#dsp-q');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}});
     const tickAll=rows.length&&(F.show==='pending'||F.show==='late')?el('button',{class:'btn',type:'button',text:'Tick all '+rows.length+' shown as dispatched',onclick:async e=>{
       if(!confirm('Mark these '+rows.length+' orders as dispatched?'))return;e.target.disabled=true;let ok=0;
-      for(const o of rows){try{await call('setDispatched',{adminPin,id:o.id,value:true});o.dispatched='TRUE';ok++}catch(x){}}
+      for(const o of rows){if(mgrAccess&&dspLate(o,false)&&!o.delayNote)continue;try{await call('setDispatched',{adminPin,id:o.id,value:true});o.dispatched='TRUE';ok++}catch(x){}}
       toast(ok+' marked dispatched');renderAdmin()}}):null;
     const tbl=rows.length?scrollBox(el('table',{class:'disptbl'},
       el('thead',{},el('tr',{},...['Dispatched','Date','Days','Why late? (team reply)','No.','Customer','Phone','Staff','Product','District','Amount','Payment','Courier · Tracking no.'].map(t=>el('th',{text:t})))),
       el('tbody',{},...rows.slice(0,400).map(o=>{const cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Dispatched '+(o.orderNo||'')});cb.checked=D.sent(o);
         const tr=el('tr',{class:D.sent(o)?'sent':''},el('td',{},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'}))),el('td',{class:'mono',text:dm(o.date)}),dspDayCell(o,D.sent(o)),el('td',{},dspWhyCell(o,D.sent(o))),el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:o.customer||'—'}),el('td',{class:'mono',text:o.phone||''}),
           el('td',{text:nm(o.staffId)}),el('td',{text:(o.product||'—')+typeTag(o)}),el('td',{text:o.district||''}),el('td',{class:'mono',text:+o.amount?rs(+o.amount):'—'}),el('td',{style:o.payment==='cod'?'font-weight:700':'',text:payTxt(o)}),el('td',{},trackCell(o,()=>{cb.checked=true;tr.classList.add('sent');cb.nextSibling.textContent='Sent'})));
-        cb.onchange=async()=>{cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';tr.classList.toggle('sent',cb.checked);cb.nextSibling.textContent=cb.checked?'Sent':'Tick';toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
+        cb.onchange=async()=>{if(cb.checked&&mgrAccess&&dspLate(o,false)&&!o.delayNote){cb.checked=false;toast('Type why it is late and tap Save first');return}cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';tr.classList.toggle('sent',cb.checked);cb.nextSibling.textContent=cb.checked?'Sent':'Tick';toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
         return tr})))):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
-    dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
+    dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,repB,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
   drawDisp();
   const dispP=el('div',{class:'panel',id:'dispatch'},el('div',{class:'toolbar'},el('h3',{text:'Dispatch'}),legend('Dispatched','Not dispatched')),
     D.total?hBars(D.per.filter(r=>r.p+r.a).map(r=>[r.s.name,r.sent,r.p+r.a-r.sent]),true):el('div',{class:'empty',text:'No orders in this period.'}),
@@ -2046,12 +2047,20 @@ function arenaMedia(d,reload){
 function arenaQueue(d,reload){
   const out=[], nm=id=>{const s=(d.staffNames||[]).find(x=>x.id===id);return s?s.name:id};
   const q=(d.queue||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
-  const rowOf=(o,btn)=>el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+typeTag(o)}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)}));
-  const tbl=(rows,head)=>rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...[head,'Date','No.','Product','Customer','Sales'].map(t=>el('th',{text:t})))),el('tbody',{},...rows))):el('div',{class:'empty',text:'Nothing pending 🎉'});
+  if(d.dsp){dspDays=d.dsp.days;holidays=d.dsp.holidays||{}}
+  const why={};
+  const rowOf=(o,btn)=>[el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+typeTag(o)}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)})),
+    el('tr',{},el('td',{colspan:'6',style:'padding-top:0'},staffDelayLine(o,d.dsp?why:null)))];
+  const tbl=(rows,head)=>rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...[head,'Date','No.','Product','Customer','Sales'].map(t=>el('th',{text:t})))),el('tbody',{},...rows.flat()))):el('div',{class:'empty',text:'Nothing pending 🎉'});
+  if(d.dsp){const need=q.filter(o=>dspLate(o,false)&&!o.delayNote);
+    if(need.length)out.push(el('div',{class:'panel',style:'border:2px solid #b42318'},el('b',{style:'color:#b42318',text:'⚠️ '+need.length+' late order'+(need.length>1?'s need':' needs')+' a reason'}),
+      el('p',{class:'hint',style:'margin:4px 0 0',text:'Type why in the "Why late?" box and tap Save. A late order cannot be marked done without a reason.'})))}
+  /* a late order without a saved reason cannot be marked done */
+  const blocked=o=>{if(!d.dsp||!dspLate(o,false)||o.delayNote)return false;toast('Type why it is late and tap Save first');if(why[o.id])why[o.id].focus();return true};
   if(d.cats.includes('Design')){const todo=q.filter(o=>!o.designDoneAt),notStarted=todo.filter(o=>!o.designStartAt);
     const hm=t=>String(t||'').slice(11,16);
     const startBtn=ids=>async e=>{e.target.disabled=true;try{await call('designStart',{staffId:me.id,pin:me.pin,orderIds:ids});toast(ids.length>1?ids.length+' orders started':'Design started');reload()}catch(x){toast(/Unknown action/i.test(x.message)?'Update the sheet script (Code.gs) first.':x.message);e.target.disabled=false}};
-    const doneBtn=o=>el('button',{class:'btn primary',type:'button',text:'Design done',onclick:async e=>{e.target.disabled=true;try{await call('designDone',{staffId:me.id,pin:me.pin,orderId:o.id});toast(o.orderNo+' sent to printing');reload()}catch(x){toast(x.message);e.target.disabled=false}}});
+    const doneBtn=o=>el('button',{class:'btn primary',type:'button',text:'Design done',onclick:async e=>{if(blocked(o))return;e.target.disabled=true;try{await call('designDone',{staffId:me.id,pin:me.pin,orderId:o.id});toast(o.orderNo+' sent to printing');reload()}catch(x){toast(x.message);e.target.disabled=false}}});
     const cell=o=>o.designStartAt?el('div',{style:'display:flex;gap:6px;align-items:center;white-space:nowrap'},el('span',{class:'chip in',text:'Started '+hm(o.designStartAt)}),doneBtn(o))
       :el('button',{class:'btn',type:'button',text:'▶ Start',onclick:startBtn([o.id])});
     out.push(el('div',{class:'panel'},el('h3',{text:'🎨 Design pending · '+todo.length}),
@@ -2060,8 +2069,56 @@ function arenaQueue(d,reload){
       tbl(todo.map(o=>rowOf(o,cell(o))),'')))}
   if(d.cats.includes('Printing')){const ready=q.filter(o=>o.designDoneAt),waiting=q.filter(o=>!o.designDoneAt).length;
     out.push(el('div',{class:'panel'},el('h3',{text:'🖨️ Ready to print / dispatch · '+ready.length}),el('p',{class:'hint',text:waiting+' more orders are still with design. Dispatch on the day the design arrives = +2 each.'}),
-      tbl(ready.map(o=>rowOf(o,el('button',{class:'btn primary',type:'button',text:'Dispatched',onclick:async e=>{e.target.disabled=true;try{await call('dispatchDone',{staffId:me.id,pin:me.pin,orderId:o.id});toast(o.orderNo+' dispatched');reload()}catch(x){toast(x.message);e.target.disabled=false}}}))),'')))}
+      tbl(ready.map(o=>rowOf(o,el('button',{class:'btn primary',type:'button',text:'Dispatched',onclick:async e=>{if(blocked(o))return;e.target.disabled=true;try{await call('dispatchDone',{staffId:me.id,pin:me.pin,orderId:o.id});toast(o.orderNo+' dispatched');reload()}catch(x){toast(x.message);e.target.disabled=false}}}))),'')))}
   return out}
+/* second line under each order, kept in view on a phone while the table scrolls sideways */
+function staffDelayLine(o,why){
+  const n=dspAge(o,false),t=dspTarget(o),late=n>t;
+  const days=el('b',{class:'mono',style:'color:'+(late?'#b42318':n===t?'#c77700':'var(--ok)'),text:'⏱️ '+n+' of '+t+' days'+(late?' · '+(n-t)+' late':n===t?' · dispatch today':'')});
+  return el('div',{style:'position:sticky;left:0;display:flex;flex-direction:column;gap:4px;max-width:min(520px,calc(100vw - 72px))'},days,why&&(late||o.delayNote)?staffWhyCell(o,why):null)}
+function staffWhyCell(o,why){
+  const cur=o.delayNote||'';
+  const i=el('input',{type:'text',list:'why-late',placeholder:'Why is it late?','aria-label':'Why late '+(o.orderNo||''),value:cur.replace(/ · [^·]*$/,''),style:'flex:1;min-width:0'});why[o.id]=i;
+  const meta=el('div',{class:'hint',style:'font-size:12px',text:cur?'Saved: '+cur.split(' · ').slice(-1)[0]:''});
+  const b=el('button',{class:'btn',type:'button',text:'Save',style:'padding:6px 10px;font-size:13px',onclick:async()=>{if(i.value.trim().length<5){toast('Write the reason (at least 5 letters)');i.focus();return}
+    b.disabled=true;try{const r=await call('delayNote',{staffId:me.id,pin:me.pin,orderId:o.id,note:i.value});o.delayNote=r.delayNote;meta.textContent='Saved: '+r.delayNote.split(' · ').slice(-1)[0];toast('Reason saved')}catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet':e.message)}b.disabled=false}});
+  return el('div',{style:'display:flex;flex-direction:column;gap:4px'},el('div',{style:'display:flex;gap:6px'},i,b),meta,
+    el('datalist',{id:'why-late'},...WHY_LATE.map(v=>el('option',{value:v}))))}
+const WHY_LATE=['Product is still being made','Design not ready','Printing pending','Material / dress out of stock','Waiting for customer reply','Courier delay'];
+/* ---- owner: delay report (screen + PDF) ---- */
+const dspWhyTxt=o=>o.delayNote||'No reason typed';
+function dspReport(D,period){
+  const late=D.os.filter(o=>dspLate(o,D.sent(o))).sort((a,b)=>a.date.localeCompare(b.date)),nm=id=>(staff.find(s=>s.id===id)||{name:id}).name;
+  const none=late.filter(o=>!o.delayNote).length;
+  const rows=late.map(o=>[o.orderNo||'',dm(o.date),dspAge(o,false)+' days ('+(dspAge(o,false)-dspTarget(o))+' late)',(o.product||'—')+typeTag(o),nm(o.staffId),dspWhyTxt(o)]);
+  const sum=late.length+' late order'+(late.length===1?'':'s')+' not dispatched · '+none+' without a reason';
+  const heads=['No.','Date','Days','Product','Sales','Why late?'];
+  return el('div',{class:'panel',id:'dsp-report'},el('div',{class:'toolbar'},el('h3',{text:'Delay report · '+period}),
+      el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Download PDF',disabled:!late.length,onclick:()=>dspPdf(heads,rows,period,sum)}),
+        el('button',{class:'btn',type:'button',text:'Close',onclick:e=>e.target.closest('#dsp-report').remove()}))),
+    el('p',{class:'hint',text:sum}),
+    late.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...heads.map(t=>el('th',{text:t})))),el('tbody',{},...rows.map(r=>el('tr',{},...r.map(v=>el('td',{text:v})))))))
+      :el('div',{class:'empty',text:'No late orders in this period. ✓'}))}
+/* drawn on a canvas so Malayalam reasons print correctly (the PDF fonts have no Malayalam) */
+function dspPdf(heads,rows,period,sum){
+  const J=window.jspdf&&window.jspdf.jsPDF;if(!J){toast('PDF tool did not load. Check the internet and reload.');return}
+  const W=1190,H=1684,M=50,cols=[.11,.08,.15,.2,.12,.34].map(w=>w*(W-2*M)),pages=[];let c,x,y;
+  const font=b=>{x.font=(b?'700 ':'400 ')+'19px system-ui,"Noto Sans Malayalam",sans-serif'};
+  const wrap=(t,w)=>{const out=[];let line='';for(const word of String(t).split(' ')){let test=line?line+' '+word:word;if(x.measureText(test).width<=w){line=test;continue}
+    if(line)out.push(line);line=word;while(x.measureText(line).width>w&&line.length>1){let k=line.length-1;while(k>1&&x.measureText(line.slice(0,k)).width>w)k--;out.push(line.slice(0,k));line=line.slice(k)}}
+    out.push(line);return out};
+  const row=(cells,bold,fill)=>{font(bold);const ls=cells.map((v,i)=>wrap(v,cols[i]-14)),h=Math.max(...ls.map(l=>l.length))*27+16;
+    if(y+h>H-M){newPage();row(cells,bold,fill);return}
+    if(fill){x.fillStyle=fill;x.fillRect(M,y,W-2*M,h)}let cx=M;ls.forEach((l,i)=>{x.fillStyle=i===5&&cells[i]==='No reason typed'?'#b42318':'#111';l.forEach((s,j)=>x.fillText(s,cx+7,y+28+j*27));cx+=cols[i]});
+    x.fillStyle='#ddd';x.fillRect(M,y+h-1,W-2*M,1);y+=h};
+  const newPage=()=>{c=document.createElement('canvas');c.width=W;c.height=H;x=c.getContext('2d');pages.push(c);x.fillStyle='#fff';x.fillRect(0,0,W,H);
+    x.fillStyle='#511f52';x.fillRect(0,0,W,110);x.fillStyle='#fff';x.font='700 30px system-ui,sans-serif';x.fillText('COUPLO DESIGN STUDIO',M,50);x.font='400 20px system-ui,sans-serif';x.fillText('Delay report  |  '+period+'  |  made on '+dm(todayStr),M,86);
+    x.fillStyle='#111';x.fillText(sum,M,148);y=170;row(heads,true,'#f3ebf3')};
+  newPage();rows.forEach(r=>row(r,false));
+  const doc=new J({unit:'pt',format:'a4'}),pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();
+  pages.forEach((p,i)=>{if(i)doc.addPage();doc.addImage(p.toDataURL('image/jpeg',.9),'JPEG',0,0,pw,ph)});
+  saveFile('COUPLO_DELAY_REPORT_'+todayStr+'.pdf',doc.output('arraybuffer'),'application/pdf');
+}
 function arenaIssueForm(d,reload){
   const no=el('input',{id:'is-no',type:'text',placeholder:'Order no.',autocomplete:'off'});
   const kd=el('select',{id:'is-k'},el('option',{value:'reprint',text:'Reprint'}),el('option',{value:'damage',text:'Damaged product'}),el('option',{value:'rework',text:'Rework'}));
