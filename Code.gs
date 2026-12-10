@@ -655,6 +655,7 @@ function handle_(b) {
         o.date = od; o.staffId = me.id; o.dispatched = b.order.dispatched ? 'TRUE' : 'FALSE'; o.createdAt = n.date + ' ' + n.time;
         o.designDoneAt = ''; o.dispatchedAt = o.dispatched === 'TRUE' ? n.date + ' ' + n.time : '';
         upsert_('Orders', o);
+        opAuto_(o, me.name, n);
         return { ok: true, order: o };
       }
       var old = rows_('Orders').filter(function (x) { return x.id === b.order.id; })[0];
@@ -663,6 +664,7 @@ function handle_(b) {
       o.id = old.id; o.orderNo = String(b.order.orderNo || '').trim().toUpperCase() || old.orderNo; o.date = okD ? pickD : old.date; o.staffId = old.staffId; o.dispatched = b.order.dispatched ? 'TRUE' : 'FALSE'; o.createdAt = old.createdAt;
       keepStages_(o, old, n);
       upsert_('Orders', o);
+      opAuto_(o, me.name, n);
       return { ok: true, order: o };
     }
     case 'adminCheck':
@@ -741,6 +743,7 @@ function handle_(b) {
       if (isNew && !so.createdAt) so.createdAt = n.date + ' ' + n.time;
       keepStages_(so, isNew ? null : rows_('Orders').filter(function (x) { return x.id === so.id; })[0], n);
       upsert_('Orders', so);
+      opAuto_(so, mgr ? mgr.name : 'Admin', n);
       return { ok: true, order: so };
     }
     case 'deleteOrder': remove_('Orders', b.id); return { ok: true };
@@ -1595,7 +1598,7 @@ var ACTION_TAB = {
   arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
   contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content',
   cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash',
-  opList: 'outprod', opAlerts: 'outprod', opSave: 'outprod', opGive: 'outprod', opBack: 'outprod', opCancel: 'outprod', opReopen: 'outprod', opDelete: 'outprod'
+  opList: 'outprod', opProducts: 'outprod', opAlerts: 'outprod', opSave: 'outprod', opGive: 'outprod', opBack: 'outprod', opCancel: 'outprod', opReopen: 'outprod', opDelete: 'outprod'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
 /* token sent by a staff manager in place of the admin PIN: "m:<staffId>:<pin>" */
@@ -2455,7 +2458,7 @@ function cashAction_(b, n, mgr) {
    Hand work, skirts, jerseys… are made outside. A ticket is raised (by any staff from their page, or by the admin),
    the admin gets an alert, marks it "Given out" (to whom, by when), then "Received back".
    status: open (waiting to give) → given (with the outside worker) → back (received) · or cancel */
-SHEETS.OutProd = ['id','ticketNo','date','kind','item','orderNos','qty','worker','due','status','raisedBy','givenAt','givenBy','backAt','backQty','note','createdAt','updatedAt'];
+SHEETS.OutProd = ['id','ticketNo','date','kind','item','orderNos','qty','worker','due','status','raisedBy','givenAt','givenBy','backAt','backQty','note','createdAt','updatedAt','orderId'];  // orderId = the order that made this ticket by itself
 var OP_KINDS = ['Hand work', 'Skirt', 'Jersey', 'Other'];
 function opSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('OutProd'), c = SHEETS.OutProd;
@@ -2469,7 +2472,7 @@ function opSheet_() {
 }
 function opClean_(r) {
   return { id: r.id, ticketNo: r.ticketNo, date: r.date, kind: r.kind, item: r.item, orderNos: r.orderNos, qty: Number(r.qty) || 0, worker: r.worker, due: r.due,
-    status: r.status || 'open', raisedBy: r.raisedBy, givenAt: r.givenAt, givenBy: r.givenBy, backAt: r.backAt, backQty: Number(r.backQty) || 0, note: r.note, createdAt: r.createdAt, updatedAt: r.updatedAt };
+    status: r.status || 'open', raisedBy: r.raisedBy, givenAt: r.givenAt, givenBy: r.givenBy, backAt: r.backAt, backQty: Number(r.backQty) || 0, note: r.note, createdAt: r.createdAt, updatedAt: r.updatedAt, orderId: r.orderId || '' };
 }
 function opAlerts_(n) {
   var open = 0, late = 0, soon = 0, newest = '';
@@ -2511,11 +2514,15 @@ function outprodStaffAction_(b, n) {
 }
 /* admin (or staff with the "Outside production" tab) */
 function outprodAdminAction_(b, n, mgr) {
-  var A = { opList: 1, opAlerts: 1, opSave: 1, opGive: 1, opBack: 1, opCancel: 1, opReopen: 1, opDelete: 1 };
+  var A = { opList: 1, opProducts: 1, opAlerts: 1, opSave: 1, opGive: 1, opBack: 1, opCancel: 1, opReopen: 1, opDelete: 1 };
   if (!A[b.action]) return null;
   opSheet_();
   var stamp = n.date + ' ' + n.time, who = mgr ? mgr.name : 'Admin';
   if (b.action === 'opAlerts') return { ok: true, alerts: opAlerts_(n) };
+  if (b.action === 'opProducts') {
+    var pl = (Array.isArray(b.products) ? b.products : []).map(function (x) { return String(x || '').trim().toUpperCase(); }).filter(String);
+    upsert_('Settings', { key: 'opProducts', value: JSON.stringify(pl) });
+  }
   var get = function () { var r = findRow_('OutProd', String(b.id || '')); return r ? JSON.parse(JSON.stringify(r)) : null; };
   if (b.action === 'opSave') {
     if (b.id) {
@@ -2557,5 +2564,26 @@ function outprodAdminAction_(b, n, mgr) {
   var since = ad_(n.date, -120);
   var list = rows_('OutProd').filter(function (x) { return x.date >= since || x.status === 'open' || x.status === 'given'; })
     .map(opClean_).sort(function (x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); });
-  return { ok: true, today: n.date, kinds: OP_KINDS, tickets: list, alerts: opAlerts_(n) };
+  var names = {}; productList_().forEach(function (p) { if (p.active) names[String(p.name).trim().toUpperCase()] = 1; });
+  return { ok: true, today: n.date, kinds: OP_KINDS, tickets: list, alerts: opAlerts_(n), opProducts: opProducts_(), productNames: Object.keys(names).sort() };
+}
+
+/* products the admin marked "made outside" (Outside production tab). Picking one in an order makes a ticket by itself. */
+function opProducts_() { try { var v = JSON.parse(setting_('opProducts') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function opAuto_(o, by, n) {
+  try {
+    var want = opProducts_(); if (!want.length || !o || !o.id) return;
+    opSheet_();
+    var have = {}; rows_('OutProd').forEach(function (r) { if (r.orderId === o.id) have[String(r.kind).toUpperCase()] = 1; });
+    var stamp = n.date + ' ' + n.time, ym = n.date.slice(2, 4) + n.date.slice(5, 7);
+    orderItems_(o).forEach(function (it) {
+      var pn = String(it.product || '').trim().toUpperCase();
+      if (want.indexOf(pn) < 0 || have[pn]) return;
+      have[pn] = 1;
+      var seq = rows_('OutProd').filter(function (r) { return String(r.ticketNo).indexOf('OP' + ym + '-') === 0; }).length + 1;
+      upsert_('OutProd', { id: 'p' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36), ticketNo: 'OP' + ym + '-' + (seq < 10 ? '0' : '') + seq,
+        date: n.date, kind: pn, item: it.type || o.type || '', orderNos: String(o.orderNo || '').toUpperCase(), qty: Math.max(1, Number(it.qty) || 1), worker: '', due: '',
+        status: 'open', raisedBy: by + ' (order)', givenAt: '', givenBy: '', backAt: '', backQty: 0, note: String(o.customer || ''), createdAt: stamp, updatedAt: stamp, orderId: o.id });
+    });
+  } catch (e) {}  // a ticket problem must never stop the order from saving
 }

@@ -3499,7 +3499,14 @@ function viewOutprod(){
     const rank=t=>t.status==='open'?0:opLate(t,td)?1:t.status==='given'?2:3;
     pick.sort((a,b)=>rank(a)-rank(b)||String(a.due||'9').localeCompare(String(b.due||'9')));
     listBox.replaceChildren(...(pick.length?pick.map(t=>opCard(t,td,actionsFor(t))):[el('div',{class:'empty',text:'No tickets here.'})]));
-    if(!box.contains(form))box.replaceChildren(kpis,el('div',{class:'grid2'},form,el('div',{class:'panel'},el('h3',{text:'Tickets'}),
+    const want=new Set(d.opProducts||[]),names=[...new Set([...(d.productNames||[]),...want])];
+    const chips=names.map(nm=>el('button',{type:'button',role:'checkbox','aria-checked':String(want.has(nm)),class:'btn'+(want.has(nm)?' primary':''),style:'flex:0 1 auto;padding:7px 12px;font-size:13px',text:(want.has(nm)?'✓ ':'')+nm,
+      onclick:async e=>{e.target.disabled=true;want.has(nm)?want.delete(nm):want.add(nm);if(await load('opProducts',{products:[...want]}))toast(want.has(nm)?nm+': tickets will come by themselves':nm+' removed');else e.target.disabled=false}}));
+    const autoP=el('div',{class:'panel'},el('h3',{text:'⚡ Auto ticket products'}),
+      el('p',{class:'hint',text:'Tick the products made outside. When any staff picks one of these in an order, a ticket comes here by itself and you get the alert. Untick to stop.'}),
+      names.length?el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...chips):el('p',{class:'hint',text:'No products yet. Add them in the Products tab.'}));
+    if(box.contains(form)){box.querySelector('[data-op=auto]').replaceWith(autoP)}autoP.dataset.op='auto';
+    if(!box.contains(form))box.replaceChildren(kpis,el('div',{class:'grid2'},el('div',{style:'display:flex;flex-direction:column;gap:12px;min-width:0'},autoP,form),el('div',{class:'panel'},el('h3',{text:'Tickets'}),
       el('p',{class:'hint',text:'Staff raise a ticket from their page (🧵 Outside work) and you get an alert. Tap ✅ Given out when you hand it to the outside worker, then 📦 Received back when it comes back. Late = past the due date and not back yet.'}),fBar,listBox)));
     else{box.firstChild.replaceWith(kpis);const p=listBox.parentNode;p.replaceChild(fBar,p.children[2])}}
   load();return[box]}
