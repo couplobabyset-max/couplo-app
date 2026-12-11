@@ -85,6 +85,7 @@ const can=t=>!mgrAccess||(t!=='ads'&&hasTab(mgrAccess,t)); /* Ads (spend) is own
 const xL=(a,i)=>can('sales')?a:a.filter((_,j)=>j!==i);
 const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['outprod','🧵 Outside production'],['products','Products'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['cash','💸 Cash split'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
 const TITLES={home:'Couplo Team',kiosk:'Check in / out',orders:'My page',admin:'Admin'};
+let aiChat=[],aiBusy=false; /* declared before show() uses it (fixes 'Cannot access aiChat before initialization') */
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
   document.querySelector('.brand h1').textContent=TITLES[v];banner('');
   if(v!=='kiosk')loadKioskStop();if(v!=='admin'){$('#admin').replaceChildren();adminPin=null;mgrAccess=null;aiChat=[]}window.scrollTo(0,0)}
@@ -2065,7 +2066,7 @@ function arenaQueue(d,reload){
   const tbl=(rows,head)=>rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...[head,'Date','No.','Product','Customer','Sales'].map(t=>el('th',{text:t})))),el('tbody',{},...rows.flat()))):el('div',{class:'empty',text:'Nothing pending 🎉'});
   if(d.dsp){const need=q.filter(o=>dspLate(o,false)&&!o.delayNote);
     if(need.length)out.push(el('div',{class:'panel',style:'border:2px solid #b42318'},el('b',{style:'color:#b42318',text:'⚠️ '+need.length+' late order'+(need.length>1?'s need':' needs')+' a reason'}),
-      el('p',{class:'hint',style:'margin:4px 0 0',text:'Type why in the "Why late?" box and tap Save. A late order cannot be marked done without a reason.'})))}
+      el('p',{class:'hint',style:'margin:4px 0 0',text:'Pick a reason in the box under the order and tap Save. A late order cannot be marked done without a reason.'})))}
   /* a late order without a saved reason cannot be marked done */
   const blocked=o=>{if(!d.dsp||!dspLate(o,false)||o.delayNote)return false;toast('Type why it is late and tap Save first');if(why[o.id])why[o.id].focus();return true};
   if(d.cats.includes('Design')){const todo=q.filter(o=>!o.designDoneAt),notStarted=todo.filter(o=>!o.designStartAt);
@@ -2078,7 +2079,17 @@ function arenaQueue(d,reload){
       el('p',{class:'hint',text:'Work only from this list. Tap ▶ Start when you actually begin a design, and Design done when it goes to printing. Design the same day or next day; late design = −5.'}),
       notStarted.length>1?el('button',{class:'btn',type:'button',style:'margin-bottom:8px',text:'▶ Start all '+notStarted.length,onclick:startBtn(notStarted.map(o=>o.id))}):null,
       tbl(todo.map(o=>rowOf(o,cell(o))),'')))}
-  if(d.cats.includes('Printing')){const ready=q.filter(o=>o.designDoneAt),waiting=q.filter(o=>!o.designDoneAt).length;
+  if(d.cats.includes('Printing')){const old3=q.filter(o=>o.date<=addDays(todayStr,-3)),oldIds=new Set(old3.map(o=>o.id));
+    const card=o=>{const n=Math.round((new Date(todayStr+'T12:00:00')-new Date(o.date+'T12:00:00'))/864e5);
+      return el('div',{style:'border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px'},
+        el('div',{style:'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap'},el('b',{class:'mono',text:(o.orderNo||'—')+' · '+dm(o.date)}),el('b',{class:'mono',style:'color:#b42318',text:n+' days waiting'})),
+        el('div',{text:(o.product||'—')+typeTag(o)+(o.customer?' · '+o.customer:'')}),
+        el('div',{class:'hint',style:'margin:0',text:'Sales: '+nm(o.staffId)+' · '+(o.designDoneAt?'Design done':'Design not done yet')}),
+        whyPick(o,{why,dispatch:true,onDone:reload}))};
+    if(old3.length)out.push(el('div',{class:'panel',style:'border:2px solid #b42318'},el('h3',{text:'📦 Not dispatched after 3 days · '+old3.length}),
+      el('p',{class:'hint',text:'For each order pick why it has not gone, or pick "Already dispatched" if it has left. Other reason = type it yourself.'}),
+      el('div',{style:'display:flex;flex-direction:column;gap:10px'},...old3.map(card))));
+    const ready=q.filter(o=>o.designDoneAt&&!oldIds.has(o.id)),waiting=q.filter(o=>!o.designDoneAt&&!oldIds.has(o.id)).length;
     out.push(el('div',{class:'panel'},el('h3',{text:'🖨️ Ready to print / dispatch · '+ready.length}),el('p',{class:'hint',text:waiting+' more orders are still with design. Dispatch on the day the design arrives = +2 each.'}),
       tbl(ready.map(o=>rowOf(o,el('button',{class:'btn primary',type:'button',text:'Dispatched',onclick:async e=>{if(blocked(o))return;e.target.disabled=true;try{await call('dispatchDone',{staffId:me.id,pin:me.pin,orderId:o.id});toast(o.orderNo+' dispatched');reload()}catch(x){toast(x.message);e.target.disabled=false}}}))),'')))}
   return out}
@@ -2087,14 +2098,28 @@ function staffDelayLine(o,why){
   const n=dspAge(o,false),t=dspTarget(o),late=n>t;
   const days=el('b',{class:'mono',style:'color:'+(late?'#b42318':n===t?'#c77700':'var(--ok)'),text:'⏱️ '+n+' of '+t+' days'+(late?' · '+(n-t)+' late':n===t?' · dispatch today':'')});
   return el('div',{style:'position:sticky;left:0;display:flex;flex-direction:column;gap:4px;max-width:min(520px,calc(100vw - 72px))'},days,why&&(late||o.delayNote)?staffWhyCell(o,why):null)}
-function staffWhyCell(o,why){
-  const cur=o.delayNote||'';
-  const i=el('input',{type:'text',list:'why-late',placeholder:'Why is it late?','aria-label':'Why late '+(o.orderNo||''),value:cur.replace(/ · [^·]*$/,''),style:'flex:1;min-width:0'});why[o.id]=i;
-  const meta=el('div',{class:'hint',style:'font-size:12px',text:cur?'Saved: '+cur.split(' · ').slice(-1)[0]:''});
-  const b=el('button',{class:'btn',type:'button',text:'Save',style:'padding:6px 10px;font-size:13px',onclick:async()=>{if(i.value.trim().length<5){toast('Write the reason (at least 5 letters)');i.focus();return}
-    b.disabled=true;try{const r=await call('delayNote',{staffId:me.id,pin:me.pin,orderId:o.id,note:i.value});o.delayNote=r.delayNote;meta.textContent='Saved: '+r.delayNote.split(' · ').slice(-1)[0];toast('Reason saved')}catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet':e.message)}b.disabled=false}});
-  return el('div',{style:'display:flex;flex-direction:column;gap:4px'},el('div',{style:'display:flex;gap:6px'},i,b),meta,
-    el('datalist',{id:'why-late'},...WHY_LATE.map(v=>el('option',{value:v}))))}
+function staffWhyCell(o,why){return whyPick(o,{why})}
+/* reason dropdown: 3 reasons + Other (typed) + Already dispatched (printing staff only). Saves on Save. */
+const WHY_PICK=['Design not ready','Printing pending','Waiting for customer reply'];
+function whyPick(o,{why,dispatch,onDone}={}){
+  const cur=(o.delayNote||'').replace(/ · [^·]*$/,''),isStd=WHY_PICK.includes(cur);
+  const sel=el('select',{'aria-label':'Reason '+(o.orderNo||''),style:'flex:1;min-width:0'},el('option',{value:'',text:'— Pick a reason —'}),
+    dispatch?el('option',{value:'__sent',text:'✅ Already dispatched'}):null,
+    ...WHY_PICK.map(v=>el('option',{value:v,text:v,selected:cur===v})),el('option',{value:'__other',text:'Other reason…',selected:!!cur&&!isStd}));
+  const other=el('input',{type:'text',placeholder:'Type the reason','aria-label':'Other reason '+(o.orderNo||''),value:cur&&!isStd?cur:''});
+  other.hidden=sel.value!=='__other';
+  if(why)why[o.id]=sel;
+  const meta=el('div',{class:'hint',style:'font-size:12px;margin:0',text:o.delayNote?'Saved: '+o.delayNote:''});
+  const b=el('button',{class:'btn primary',type:'button',text:'Save',style:'padding:6px 12px;font-size:13px;flex:0 0 auto'});
+  sel.onchange=()=>{other.hidden=sel.value!=='__other';b.textContent=sel.value==='__sent'?'Mark dispatched':'Save';if(!other.hidden)other.focus()};
+  b.onclick=async()=>{const v=sel.value;
+    if(!v){toast('Pick a reason first');sel.focus();return}
+    if(v==='__other'&&other.value.trim().length<5){toast('Type the reason (at least 5 letters)');other.focus();return}
+    b.disabled=true;
+    try{if(v==='__sent'){await call('dispatchDone',{staffId:me.id,pin:me.pin,orderId:o.id});o.dispatched='TRUE';toast((o.orderNo||'Order')+' marked dispatched');if(onDone)onDone();return}
+      const r=await call('delayNote',{staffId:me.id,pin:me.pin,orderId:o.id,note:v==='__other'?other.value.trim():v});o.delayNote=r.delayNote;meta.textContent='Saved: '+r.delayNote;toast('Reason saved')}
+    catch(e){toast(/Unknown action/i.test(e.message)?'Server not updated yet':e.message)}b.disabled=false};
+  return el('div',{style:'display:flex;flex-direction:column;gap:6px'},el('div',{style:'display:flex;gap:6px'},sel,b),other,meta)}
 const WHY_LATE=['Product is still being made','Design not ready','Printing pending','Material / dress out of stock','Waiting for customer reply','Courier delay'];
 /* ---- owner: delay report (screen + PDF) ---- */
 const dspWhyTxt=o=>o.delayNote||'No reason typed';
@@ -3292,7 +3317,6 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view==='k
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 /* ---- AI Assistant (Nov 2026): ask questions about the app's data. Server: aiAsk in Code.gs (Google Gemini). ----
    The chat stays while you move between tabs; it clears on log out. Read only — it never changes data. */
-let aiChat=[],aiBusy=false;
 function aiFmt(t){/* tiny safe markdown: **bold**, - lists, line breaks */
   const box=el('div',{class:'aitext'});
   String(t||'').split('\n').forEach(line=>{
