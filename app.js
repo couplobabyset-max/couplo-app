@@ -2993,7 +2993,7 @@ function emailSlips(m,calc){
 /* ---------- boot ---------- */
 /* ---------- admin: customers — one row per customer (by phone), filter by the date they came, plus customer reports ---------- */
 let leadCache=null,leadLoading=false,adSpendCache={},adSpendLoading='';
-let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',kind:'',ptype:'',ad:'',camp:'',sort:'new',show:100,quiet:90};
+let cu={preset:'month',from:'',to:'',by:'first',q:'',district:'',staff:'',addby:'',src:'',kind:'',ptype:'',ad:'',camp:'',sort:'new',show:100,quiet:90};
 /* same customer = same phone (last 10 digits); orders with no phone are joined by name */
 const custKey=o=>{let d=String(o.phone||'').replace(/\D/g,'');if(d.length>10)d=d.slice(-10);if(d.length>=7)return'p:'+d;const n=String(o.customer||'').trim().toLowerCase();return n?'n:'+n:''};
 const waLink=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d;return d.length>=11?'https://wa.me/'+d:''};
@@ -3001,6 +3001,9 @@ const waLink=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d
 const leadsOf=ph=>{if(!leadCache||!leadCache.leads)return[];let d=String(ph||'').replace(/\D/g,'');if(d.length<7)return[];return leadCache.leads[d.slice(-10)]||[]};
 const adKeyOf=L=>!L?'~none':L.ad||'~noad';
 const campOk=k=>!cu.camp||(k&&k[0]!=='~'&&(adCamp(k)||'~nocamp')===cu.camp);
+/* where the customer came from: the CRM lead (by phone) behind the order — Meta ad / CRM without ad / number not in the CRM */
+const SRC_NAMES={ad:'Meta ad',crm:'CRM, no ad',direct:'Not in CRM (direct / staff number)'};
+const srcOfKey=k=>k==='~none'?'direct':k==='~noad'?'crm':'ad';
 const adLabel=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a)return a.name;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.name)return x.name}return'Ad '+id};
 const adCamp=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a&&a.campaign)return a.campaign;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.campaign)return x.campaign}return''};
 /* the message that led to an order = the newest lead on or before the order day; its ad, or failing that
@@ -3034,12 +3037,16 @@ function custData(){
     &&(!cu.ptype||(()=>{const p=c.os.some(o=>typesOf(o).includes('premium')),a=c.os.some(o=>typesOf(o).includes('affordable'));return cu.ptype==='premium'?p&&!a:cu.ptype==='affordable'?a&&!p:cu.ptype==='both'?p&&a:cu.ptype==='anyP'?p:a})())
     &&(!cu.ad||adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead)===cu.ad)
     &&campOk(adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead))
+    &&(!cu.src||srcOfKey(adKeyOf(cu.by==='first'?c.lead1:(c.os.filter(o=>inR(o.date)).slice(-1)[0]||{})._lead))===cu.src)
+    &&(!cu.addby||c.os.some(o=>inR(o.date)&&o.staffId===cu.addby))
     &&(!q||c.name.toLowerCase().includes(q)||(qd.length>=3&&String(c.phone).replace(/\D/g,'').includes(qd))))
-    .map(c=>{const po=c.os.filter(o=>inR(o.date));return{...c,pn:po.length,pamt:po.reduce((a,o)=>a+(+o.amount||0),0),staffName:sName[c.staffId]||''}});
+    .map(c=>{const po=c.os.filter(o=>inR(o.date));const sk=srcOfKey(adKeyOf(cu.by==='first'?c.lead1:(po.slice(-1)[0]||{})._lead));
+      return{...c,pn:po.length,pamt:po.reduce((a,o)=>a+(+o.amount||0),0),staffName:sName[c.staffId]||'',src:sk,srcName:SRC_NAMES[sk],addedBy:[...new Set(po.map(o=>sName[o.staffId]||'(removed staff)'))].join(', ')}});
   const sorts={new:(a,b)=>b.first.localeCompare(a.first),last:(a,b)=>b.last.localeCompare(a.last),sales:(a,b)=>b.amt-a.amt,orders:(a,b)=>b.n-a.n||b.amt-a.amt,name:(a,b)=>a.name.localeCompare(b.name)};
   list.sort(sorts[cu.sort]||sorts.new);
   /* reports */
-  const sum={n:list.length,isNew:list.filter(c=>inR(c.first)).length,repeat:list.filter(c=>c.v>1).length,sales:list.reduce((a,c)=>a+c.pamt,0),orders:list.reduce((a,c)=>a+c.pn,0)};
+  const sum={n:list.length,isNew:list.filter(c=>inR(c.first)).length,repeat:list.filter(c=>c.v>1).length,sales:list.reduce((a,c)=>a+c.pamt,0),orders:list.reduce((a,c)=>a+c.pn,0),
+    ad:list.filter(c=>c.src==='ad').length,crm:list.filter(c=>c.src==='crm').length,direct:list.filter(c=>c.src==='direct').length};
   /* new vs returning, month by month (last 12 months up to the end date) */
   const months=[];{let d=new Date(t.slice(0,7)+'-01T12:00:00');for(let i=0;i<12;i++){months.unshift(ymOf(d));d.setMonth(d.getMonth()-1)}}
   const monthly=months.map(m=>{let nw=0,ret=0,sales=0,ords=0;C.forEach(c=>{const mo=c.os.filter(o=>o.date.startsWith(m));if(!mo.length)return;ords+=mo.length;sales+=mo.reduce((a,o)=>a+(+o.amount||0),0);if(c.first.startsWith(m))nw++;else ret++});
@@ -3114,7 +3121,7 @@ function viewCustomers(){
   const dists=[...new Set(R.all.map(c=>c.district).filter(Boolean))].sort();
   const stIds=[...new Set(R.all.map(c=>c.staffId).filter(Boolean))];
   const stOpts=staff.filter(s=>stIds.includes(s.id)).sort(byOrder).map(s=>[s.id,s.name]);
-  const active=cu.q||cu.district||cu.staff||cu.kind||cu.ad||cu.camp||cu.ptype;
+  const active=cu.q||cu.district||cu.staff||cu.addby||cu.src||cu.kind||cu.ad||cu.camp||cu.ptype;
   const head=el('div',{class:'panel'},
     el('div',{class:'toolbar'},el('h3',{text:'Customers · '+rpLabel(R.f,R.t)}),el('div',{class:'row'},
       el('button',{class:'btn',type:'button',text:'Reload',onclick:()=>{allOrdersCache=null;leadCache=null;renderAdmin()}}),
@@ -3126,16 +3133,18 @@ function viewCustomers(){
       cu.preset==='custom'?el('label',{class:'f',for:'cu-t'},'To',el('input',{id:'cu-t',type:'date',value:cu.to,max:todayStr,onchange:e=>set('to',e.target.value)})):null,
       el('label',{class:'f',for:'cu-q'},'Search name / phone',el('input',{id:'cu-q',type:'search',value:cu.q,placeholder:'Name or number',onchange:e=>set('q',e.target.value)})),
       sel('cu-d','District','district',dists.map(v=>[v,v]),'All'),
-      sel('cu-s','Staff (first order)','staff',stOpts,'All'),
+      sel('cu-src','Came from','src',[['ad','📢 Meta ad'],['crm','💬 CRM, no ad (status / direct to bot / old lead)'],['direct','📞 Not in CRM (staff number / old customer)']],'All sources'),
+      sel('cu-s','Customer of (staff who took the first order)','staff',stOpts,'All'),
+      sel('cu-ab','Order added by (in these dates)','addby',stOpts,'All'),
       sel('cu-c','Campaign','camp',R.campOpts,'All campaigns'),
       sel('cu-a','Ad','ad',[...R.adOpts].concat(cu.camp?[]:[['~noad','In CRM, no ad ID'],['~none','Number not in CRM']]),'All ads'),
       sel('cu-k','Customer','kind',[['new','Not repeat'],['repeat','Repeat (came back another day)']],'All'),
       sel('cu-pt','Bought','ptype',[['anyP','Premium (any)'],['anyA','Affordable (any)'],['premium','Premium only'],['affordable','Affordable only'],['both','Both Premium + Affordable']],'All'),
       sel('cu-o','Sort','sort',[['new','Newest customer first'],['last','Last order first'],['sales','Most spent'],['orders','Most orders'],['name','Name A–Z']])),
-    active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',kind:'',ad:'',camp:'',ptype:''});renderAdmin()}})):null);
+    active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',addby:'',src:'',kind:'',ad:'',camp:'',ptype:''});renderAdmin()}})):null);
   const stat=(v,l)=>el('div',{},el('b',{class:'mono',text:String(v)}),el('span',{text:l}));
   const S=R.sum;
-  const summary=el('div',{class:'panel'},el('div',{class:'stats'},stat(S.n,'Customers'),stat(S.isNew,'New'),stat(S.repeat,'Repeat (came back)'),stat(S.orders,'Orders in dates'),stat(rs(S.sales),'Sales in dates'),stat(S.n?rs(S.sales/S.n):'—','Per customer')),
+  const summary=el('div',{class:'panel'},el('div',{class:'stats'},stat(S.n,'Customers'),stat(S.isNew,'New'),stat(S.repeat,'Repeat (came back)'),stat(S.orders,'Orders in dates'),stat(rs(S.sales),'Sales in dates'),stat(S.n?rs(S.sales/S.n):'—','Per customer'),stat(leadCache?S.ad:'…','📢 From Meta ads'),stat(leadCache?S.crm:'…','💬 CRM, no ad'),stat(leadCache?S.direct:'…','📞 Not in CRM')),
     el('p',{class:'hint',text:'One row per customer, matched by phone number. "New" = first ever order falls in these dates. "Repeat" = ordered again on another day — several orders on the same day (A / B, Premium + Affordable) count as one purchase.'}));
   const tbl=(cols,rows)=>el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...cols.map(c=>el('th',{text:c})))),
     el('tbody',{},...rows.map(r=>el('tr',{},...r.map((c,i)=>i?el('td',{class:typeof c==='number'?'mono':'',text:String(c)}):el('th',{text:String(c)})))))));
@@ -3143,12 +3152,12 @@ function viewCustomers(){
   const listP=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Customer list ('+R.list.length+')'}),R.list.length?el('div',{class:'row'},
       el('button',{class:'btn',type:'button',text:'📊 Excel',title:'This list (with your filters) as an Excel sheet',onclick:()=>custListXlsx(R)}),
       el('button',{class:'btn',type:'button',text:'📄 PDF',title:'This list (with your filters) as a PDF',onclick:()=>custListPdf(R)})):null),
-    R.list.length?scrollBox(el('table',{},el('thead',{},el('tr',{},...['Customer','Phone','District','First message','First order','Days','Ad','Campaign','Last order','Orders','Total spent','Staff'].map(h=>el('th',{text:h})))),
+    R.list.length?scrollBox(el('table',{},el('thead',{},el('tr',{},...['Customer','Phone','District','First message','First order','Days','Came from','Ad','Campaign','Last order','Orders','Total spent','Customer of','Added by'].map(h=>el('th',{text:h})))),
       el('tbody',{},...shown.map(c=>el('tr',{class:leadCache&&!c.lead1&&String(c.phone||'').replace(/\D/g,'').length>=7?'miss':'',style:'cursor:pointer',onclick:()=>custSheet(c)},el('th',{text:c.name+(c.v>1?' ⟳':'')}),el('td',{class:'mono',text:c.phone||''}),el('td',{text:c.district||''}),
-        fmCell(c),el('td',{text:dm(c.first)+'/'+c.first.slice(2,4)}),el('td',{class:'mono',text:c.lead1?String(c.lead1.days):''}),el('td',{text:c.lead1&&c.lead1.ad?adLabel(c.lead1.ad):''}),el('td',{text:c.lead1&&c.lead1.ad?adCamp(c.lead1.ad):''}),el('td',{text:dm(c.last)+'/'+c.last.slice(2,4)}),el('td',{class:'mono',text:String(c.n)}),el('td',{class:'mono',text:c.amt?rs(c.amt):'—'}),el('td',{text:c.staffName})))))):
+        fmCell(c),el('td',{text:dm(c.first)+'/'+c.first.slice(2,4)}),el('td',{class:'mono',text:c.lead1?String(c.lead1.days):''}),el('td',{text:leadCache?c.srcName:'…'}),el('td',{text:c.lead1&&c.lead1.ad?adLabel(c.lead1.ad):''}),el('td',{text:c.lead1&&c.lead1.ad?adCamp(c.lead1.ad):''}),el('td',{text:dm(c.last)+'/'+c.last.slice(2,4)}),el('td',{class:'mono',text:String(c.n)}),el('td',{class:'mono',text:c.amt?rs(c.amt):'—'}),el('td',{text:c.staffName}),el('td',{text:c.addedBy})))))):
       el('div',{class:'empty',text:'No customers for these dates and filters.'}),
     R.list.length>cu.show?el('button',{class:'btn',type:'button',text:'Show more ('+(R.list.length-cu.show)+' left)',onclick:()=>{cu.show+=200;renderAdmin()}}):null,
-    R.list.length?el('p',{class:'hint',text:'Tap a customer to see all their orders and messages, call or WhatsApp. ⟳ = repeat customer. First message / Ad / Campaign = the CRM lead (by phone) that led to their first order; Days = days from that message to the order.'}):null);
+    R.list.length?el('p',{class:'hint',text:'Tap a customer to see all their orders and messages, call or WhatsApp. ⟳ = repeat customer. First message / Ad / Campaign = the CRM lead (by phone) that led to their first order; Days = days from that message to the order. Came from: Meta ad = the number came in through a click-to-WhatsApp ad; CRM, no ad = in the CRM but without an ad ID; Not in CRM = the order phone is not in the CRM sheet (staff number, old customer, or a different delivery number). Customer of = staff who took the first order; Added by = staff who entered orders in these dates.'}):null);
   const monthP=el('div',{class:'panel'},el('h3',{text:'New vs repeat customers · by month'}),
     tbl(['Month','New','Came back','Repeat %','Orders','Sales'],R.monthly.slice().reverse().map(r=>[MON[+r.m.slice(5)-1]+' '+r.m.slice(0,4),r.nw,r.ret,r.rate+'%',r.ords,rs(r.sales)])),
     el('p',{class:'hint',text:'"Came back" = ordered that month but their first order was in an earlier month. Not affected by the filters above.'}));
@@ -3217,27 +3226,33 @@ function fmCell(c){
   return el('td',{style:'white-space:nowrap'},el('a',{class:'btn',href:waLink(c.phone),target:'_blank',rel:'noopener',style:'padding:3px 8px;font-size:12px',title:'Open the WhatsApp chat',text:'💬',onclick:e=>e.stopPropagation()}),' ',
     el('button',{class:'btn',type:'button',style:'padding:3px 8px;font-size:12px',text:'+ Date',onclick:open}))}
 /* Customer list only (same filters and order as on screen) — Excel or PDF */
-const custRow=c=>[c.name+(c.v>1?' (repeat)':''),c.phone||'',c.district||'',c.lead1?dm(c.lead1.day)+'/'+c.lead1.day.slice(2,4):'',dm(c.first)+'/'+c.first.slice(2,4),c.lead1?c.lead1.days:'',c.lead1&&c.lead1.ad?adLabel(c.lead1.ad):'',c.lead1&&c.lead1.ad?adCamp(c.lead1.ad):'',dm(c.last)+'/'+c.last.slice(2,4),c.n,c.amt||0,c.staffName||''];
-const CUST_COLS=['Customer','Phone','District','First message','First order','Days','Ad','Campaign','Last order','Orders','Total spent','Staff'];
+const custRow=c=>[c.name+(c.v>1?' (repeat)':''),c.phone||'',c.district||'',c.lead1?dm(c.lead1.day)+'/'+c.lead1.day.slice(2,4):'',dm(c.first)+'/'+c.first.slice(2,4),c.lead1?c.lead1.days:'',c.srcName||'',c.lead1&&c.lead1.ad?adLabel(c.lead1.ad):'',c.lead1&&c.lead1.ad?adCamp(c.lead1.ad):'',dm(c.last)+'/'+c.last.slice(2,4),c.n,c.amt||0,c.staffName||'',c.addedBy||''];
+const CUST_COLS=['Customer','Phone','District','First message','First order','Days','Came from','Ad','Campaign','Last order','Orders','Total spent','Customer of','Added by'];
+/* the filters used, printed on top of the Excel / PDF so the file says what it holds */
+function custFilterTxt(){const sn=id=>(staff.find(s=>s.id===id)||{}).name||id;const p=[];
+  if(cu.src)p.push('Came from: '+SRC_NAMES[cu.src]);if(cu.staff)p.push('Customer of: '+sn(cu.staff));if(cu.addby)p.push('Added by: '+sn(cu.addby));
+  if(cu.camp)p.push('Campaign: '+(cu.camp==='~nocamp'?'no campaign':cu.camp));if(cu.ad)p.push('Ad: '+(cu.ad==='~none'?'not in CRM':cu.ad==='~noad'?'no ad ID':adLabel(cu.ad)));
+  if(cu.district)p.push('District: '+cu.district);if(cu.kind)p.push(cu.kind==='repeat'?'Repeat only':'Not repeat');if(cu.ptype)p.push('Bought: '+cu.ptype);if(cu.q)p.push('Search: '+cu.q);
+  p.push(cu.by==='first'?'Date = first order':'Date = any order');return p.join('  |  ')}
 function custListXlsx(R){
   if(typeof XLSX==='undefined'){toast('Excel tool did not load. Check the internet and reload.');return}
-  const aoa=[CUST_COLS.map(c=>c.toUpperCase())].concat(R.list.map(custRow));
-  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[24,13,16,12,12,6,30,34,12,7,11,14].map(w=>({wch:w}));
+  const aoa=[['COUPLO CUSTOMERS  |  '+rpLabel(R.f,R.t)+'  |  '+R.list.length+' customers'],[custFilterTxt()],[],CUST_COLS.map(c=>c.toUpperCase())].concat(R.list.map(custRow));
+  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[24,13,16,12,12,6,22,30,34,12,7,11,14,18].map(w=>({wch:w}));
   XLSX.utils.book_append_sheet(wb,ws,'CUSTOMERS');
   saveFile('COUPLO_CUSTOMERS_'+R.f+(R.f===R.t?'':'_to_'+R.t)+'.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}),XLSXT)}
 function custListPdf(R){
   const J=window.jspdf&&window.jspdf.jsPDF;if(!J){toast('PDF tool did not load. Check the internet and reload.');return}
   const doc=new J({unit:'pt',format:'a4',orientation:'landscape'});const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=24,TW=W-2*M;let y=0,pg=0;
-  const ws=[.12,.075,.09,.06,.06,.035,.17,.17,.06,.04,.06,.06];const xs=[];let x=M;ws.forEach(w=>{xs.push(x);x+=w*TW});
+  const ws=[.10,.07,.07,.055,.055,.03,.07,.145,.135,.055,.035,.06,.06,.06];const xs=[];let x=M;ws.forEach(w=>{xs.push(x);x+=w*TW});
   const header=()=>{pg++;doc.setFillColor(81,31,82);doc.rect(0,0,W,50,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(14);doc.text('COUPLO DESIGN STUDIO',M,24);
-    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Customer list  |  '+rpLabel(R.f,R.t)+'  |  '+R.list.length+' customers',M,39);doc.text('Page '+pg,W-M,39,{align:'right'});doc.setTextColor(30);y=66};
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Customer list  |  '+rpLabel(R.f,R.t)+'  |  '+R.list.length+' customers',M,39);doc.setFontSize(7);doc.text(pdfTxt(custFilterTxt()).slice(0,170),W-M,24,{align:'right'});doc.setFontSize(9);doc.text('Page '+pg,W-M,39,{align:'right'});doc.setTextColor(30);y=66};
   const row=(cells,bold,fill)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(7.5);
     const lines=cells.map((c,i)=>doc.splitTextToSize(pdfTxt(c),ws[i]*TW-6));const h=Math.max(1,...lines.map(l=>l.length))*9+6;
     if(y+h>H-24){doc.addPage();header();if(!bold)row(CUST_COLS,true,[243,235,243]);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(7.5)}
     if(fill){doc.setFillColor(...fill);doc.rect(M,y,TW,h,'F')}
     lines.forEach((l,i)=>doc.text(l,xs[i]+3,y+10));doc.setDrawColor(222);doc.line(M,y+h,M+TW,y+h);y+=h};
   header();row(CUST_COLS,true,[243,235,243]);
-  R.list.forEach(c=>{const r=custRow(c);r[10]=r[10]?rsPlain(r[10]):'-';row(r,false)});
+  R.list.forEach(c=>{const r=custRow(c);r[11]=r[11]?rsPlain(r[11]):'-';row(r,false)});
   const tot=R.list.reduce((a,c)=>a+(+c.amt||0),0),ords=R.list.reduce((a,c)=>a+(+c.n||0),0);
   row(['Total ('+R.list.length+')','','','','','','','','',ords,rsPlain(tot),''],true,[248,244,248]);
   saveFile('COUPLO_CUSTOMERS_'+R.f+(R.f===R.t?'':'_to_'+R.t)+'.pdf',doc.output('arraybuffer'),'application/pdf')}
