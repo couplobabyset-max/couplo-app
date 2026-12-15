@@ -252,6 +252,8 @@ function sheet(h){$('#sheet').innerHTML=h;$('#ov').hidden=false}
 function closeSheet(){$('#ov').hidden=true}
 $('#ov').onclick=e=>{if(e.target.id==='ov')closeSheet()};
 
+const EMBED=/embed=1/.test(location.search);
+if(EMBED){document.querySelector('.top').hidden=true;$('#lock').hidden=true;$('#login').innerHTML='<p class="lbl" style="text-align:center">Open the Stock tab again from the Couplo app.</p>'}
 if(token)start().catch(()=>lock());else lock();
 </script>
 </body>
