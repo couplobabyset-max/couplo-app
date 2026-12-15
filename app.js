@@ -1580,7 +1580,7 @@ function scrollBox(table){
 const TRACK_COURIERS=['Speed and Safe','ST Courier','DTDC','India Post'];
 function trackCell(o,onSent){
   const cod=o.payment==='cod';
-  const cr=cod?el('span',{class:'hint',style:'margin:0;white-space:nowrap',text:'India Post'}):el('select',{'aria-label':'Courier '+(o.orderNo||'')},el('option',{value:'',text:'Courier…'}),...TRACK_COURIERS.map(c=>el('option',{value:c,text:c,selected:(o.courier||'')===c})));
+  const cr=cod?el('span',{class:'hint',style:'margin:0;white-space:nowrap',text:'India Post'}):el('select',{'aria-label':'Courier '+(o.orderNo||'')},el('option',{value:'',text:'Courier…'}),...TRACK_COURIERS.map(c=>el('option',{value:c,text:c,selected:(o.courier||'India Post')===c})));
   const aw=el('input',{type:'text',value:o.awb||'',placeholder:'Tracking no.','aria-label':'Tracking '+(o.orderNo||''),style:'min-width:120px;text-transform:uppercase'});
   pasteScan(aw);
   const scb=el('span',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',text:'📷',title:'Scan with camera','aria-label':'Scan tracking '+(o.orderNo||''),onclick:()=>scanCode(t=>{aw.value=t;toast('Scanned: '+t)})}),photoBtn(t=>{aw.value=t},'🖼'));
@@ -1844,18 +1844,19 @@ function viewDashboard(onlyDisp){
       const mark=on=>{box.classList.toggle('sent',on);cb.nextSibling.textContent=on?'Sent':'Tick'};
       const n=dspAge(o,D.sent(o)),t=dspTarget(o),days=el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':D.sent(o)?'var(--muted)':n===t?'#c77700':'var(--ok)'),
         text:D.sent(o)?'took '+n+'d':n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')});
-      const more=el('details',{class:'dsp-more',open:openDsp.has(o.id),ontoggle:e=>{e.target.open?openDsp.add(o.id):openDsp.delete(o.id)}},el('summary',{text:'Details · tracking'}),
+      const more=el('details',{class:'dsp-more',open:openDsp.has(o.id),ontoggle:e=>{e.target.open?openDsp.add(o.id):openDsp.delete(o.id)}},el('summary',{text:'Details'}),
         field('Order date',dm(o.date)),field('Phone',o.phone?el('a',{href:'tel:'+o.phone,text:o.phone}):'—'),field('District',o.district||'—'),
-        field('Amount',+o.amount?rs(+o.amount):'—'),field('Payment',payTxt(o)),field('Courier · Tracking',trackCell(o,()=>{cb.checked=true;mark(true)})));
+        field('Amount',+o.amount?rs(+o.amount):'—'),field('Payment',payTxt(o)));
       const box=el('div',{class:'dsp-card'+(D.sent(o)?' sent':'')},
         el('div',{class:'dsp-top'},el('label',{class:'cbwrap'},cb,el('span',{text:D.sent(o)?'Sent':'Tick'})),
           el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:o.orderNo||'—'}),days),
             el('div',{text:o.customer||'—'}),el('div',{class:'hint',style:'margin:0',text:(o.product||'—')+typeTag(o)+' · '+nm(o.staffId)}))),
-        (dspLate(o,D.sent(o))||o.delayNote)?el('div',{class:'dsp-why'},el('span',{class:'k',text:'Why late?'}),dspWhyCell(o,D.sent(o))):null,more);
+        (dspLate(o,D.sent(o))||o.delayNote)?el('div',{class:'dsp-why'},el('span',{class:'k',text:'Why late?'}),dspWhyCell(o,D.sent(o))):null,
+        el('div',{class:'dsp-why'},el('span',{class:'k',text:'Tracking'+(o.payment==='cod'?' · COD':o.payment==='prepaid'?' · Prepaid':'')}),trackCell(o,()=>{cb.checked=true;mark(true)})),more);
       cb.onchange=async()=>{if(cb.checked&&mgrAccess&&dspLate(o,false)&&!o.delayNote){cb.checked=false;toast('Type why it is late and tap Save first');return}cb.disabled=true;try{await call('setDispatched',{adminPin,id:o.id,value:cb.checked});o.dispatched=cb.checked?'TRUE':'FALSE';mark(cb.checked);toast(cb.checked?(o.orderNo||'Order')+' dispatched':(o.orderNo||'Order')+' marked not sent')}catch(e){cb.checked=!cb.checked;toast('Could not save.')}cb.disabled=false};
       return box};
     const tbl=rows.length?el('div',{class:'dsp-cards'},...rows.slice(0,400).map(card)):el('div',{class:'empty',text:F.show==='pending'?'Nothing left to dispatch here. ✓':'No orders match.'});
-    dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,repB,tickAll),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
+    dispList.replaceChildren(...[onlyDisp?dspTargetBar(drawDisp):null,staffChips,showChips,el('div',{class:'row'},qI,repB,tickAll,el('button',{class:'btn',type:'button',text:'⚡ Quick tracking',onclick:quickTrack}),el('button',{class:'btn',type:'button',text:'📄 Slip photos',onclick:slipReader})),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Pick a staff or search to narrow.'}):null].filter(Boolean))};
   drawDisp();
   const dispP=el('div',{class:'panel',id:'dispatch'},el('div',{class:'toolbar'},el('h3',{text:'Dispatch'}),legend('Dispatched','Not dispatched')),
     D.total?hBars(D.per.filter(r=>r.p+r.a).map(r=>[r.s.name,r.sent,r.p+r.a-r.sent]),true):el('div',{class:'empty',text:'No orders in this period.'}),
@@ -2027,13 +2028,43 @@ function arenaBoardList(A,meId,admin){
     const lines=(open[r.id]&&(admin||mine||true))?el('div',{style:'margin:-2px 0 10px 40px'},...(r.lines.length?r.lines.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(l=>el('div',{class:'hint',style:'margin:2px 0;display:flex;gap:8px'},el('span',{class:'mono',text:dm(l.date)}),el('span',{style:'flex:1',text:l.why}),el('b',{class:'mono',style:'color:'+(l.pts<0?'#B3261E':'var(--ok)'),text:ptsTxt(l.pts)}))):[el('div',{class:'hint',text:'No points yet this '+perWord(A)+'. Normal work = 0; points come for work above normal.'})])):null;
     return el('div',{},head,lines)}));
   draw();box.append(list);return box}
+/* 💰 Weekly prize (Dec 2026): best sales person each week (Mon–Sun) + prize money for everyone who reaches the minimum orders.
+   One customer on one day = one order. Only the owner can mark a prize as paid. */
+function arenaPrize(A,reload){
+  const P=A.prize;
+  if(!P)return el('div',{class:'panel'},el('h3',{text:'💰 Weekly prize'}),el('p',{class:'hint',text:'Update the sheet script (Code.gs) and deploy it to switch on the weekly prize.'}));
+  const amt=P.amount?rs(P.amount):'amount not set',owner=!mgrAccess;
+  const cur=P.weeks[0],past=P.weeks.slice(1);
+  const wl=w=>dm(w.from)+' – '+dm(w.to);
+  const paidOf=r=>{try{return JSON.parse(r.paid)}catch(e){return null}};
+  const payBtn=(w,r)=>{const pd=r.paid?paidOf(r):null;
+    if(!owner)return el('span',{class:'hint',style:'margin:0',text:pd?'✅ Paid':'Not paid yet'});
+    return el('button',{class:'btn'+(pd?'':' primary'),type:'button',style:'font-size:12px;padding:6px 10px;min-height:32px',text:pd?'✅ Paid '+(pd.amount?rs(pd.amount):'')+' · undo':'Mark paid',onclick:async e=>{
+      if(!pd&&!P.amount&&!confirm('Prize amount is not set in Arena rules. Mark paid anyway?'))return;
+      e.target.disabled=true;try{await call('prizePaid',{adminPin,week:w.from,staffId:r.id,paid:!pd,amount:P.amount});toast(pd?'Marked not paid':r.name+' · prize marked paid');reload()}catch(x){toast(/Unknown action/i.test(x.message)?'Update the sheet script (Code.gs) first.':x.message);e.target.disabled=false}}})};
+  const row=(r,i,w)=>el('div',{style:'display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap'},
+    el('span',{style:'font-size:20px;width:28px;text-align:center',text:r.orders?medal(i):String(i+1)}),
+    el('div',{style:'flex:1;min-width:150px'},el('div',{style:'font-weight:600',text:r.name+(r.best?' ⭐ Best':'')}),
+      el('div',{class:'hint',style:'margin:0',text:r.orders+' orders · '+rs(r.sales)+(r.orders?' · '+Math.round(r.premium/r.orders*100)+'% premium':'')}),
+      w.current?bar(r.orders,P.min,r.orders>=P.min?'var(--ok)':'var(--accent)'):null),
+    w.current?el('b',{class:'mono',style:'white-space:nowrap',text:r.orders>=P.min?'🏆 '+r.orders+'/'+P.min:(P.min-r.orders)+' more'})
+      :r.wins?el('div',{style:'display:flex;gap:6px;align-items:center;flex-wrap:wrap'},el('b',{style:'color:var(--ok)',text:'🏆 '+amt}),payBtn(w,r)):el('span',{class:'hint',style:'margin:0',text:'below '+P.min}));
+  const curBox=el('div',{},el('h3',{class:'sub',text:'This week · '+wl(cur)}),...cur.rows.map((r,i)=>row(r,i,cur)));
+  const unpaid=past.reduce((t,w)=>t+w.rows.filter(r=>r.wins&&!r.paid).length,0);
+  const pastBox=el('details',{open:unpaid>0},el('summary',{text:'Past weeks'+(unpaid?' · '+unpaid+' prize'+(unpaid>1?'s':'')+' not paid':'')}),
+    ...past.map(w=>{const winners=w.rows.filter(r=>r.wins),best=w.rows.find(r=>r.best);
+      return el('div',{style:'margin:10px 0'},el('div',{style:'font-weight:600',text:wl(w)+(best?' · ⭐ '+best.name+' ('+best.orders+')':' · no orders')}),
+        winners.length?el('div',{},...winners.map(r=>row(r,w.rows.indexOf(r),w))):el('p',{class:'hint',style:'margin:2px 0',text:'Nobody reached '+P.min+' orders.'}))}));
+  return el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'💰 Weekly prize · '+P.min+' orders a week'}),
+    el('p',{class:'hint',text:'Prize: '+amt+' · '+(P.who==='top'?'only the best sales person, if they reach '+P.min:'everyone who reaches '+P.min+' orders')+'. Week = Monday to Sunday; one customer on one day = one order. Change it in Arena rules below.'}),
+    curBox,pastBox)}
 function arenaMine(A,meId){
   const r=A.board.find(x=>x.id===meId);if(!r)return el('div',{class:'panel'},el('p',{class:'hint',text:'You are not in the Arena yet. Ask admin to set your section.'}));
   const rank=A.board.indexOf(r);
   const kids=[el('div',{style:'display:flex;gap:16px;align-items:center;flex-wrap:wrap'},
     el('div',{},el('div',{class:'hint',style:'margin:0',text:'My points this '+perWord(A)}),el('div',{style:'font:700 34px var(--f-display)',text:String(r.pts)}),el('div',{class:'hint',style:'margin:0',text:'Rank '+medal(rank)+' of '+A.board.length})),
     r.section==='Sales'?ring(r.month/r.target,String(r.month),'of '+r.target,r.month>=r.target?'var(--ok)':'var(--accent)'):null,
-    r.section==='Sales'?el('div',{},el('div',{style:'font-weight:600',text:r.left?r.left+' orders left this month':'🔥 Incentive zone: '+r.incentive+' above target'}),el('div',{class:'hint',style:'margin:2px 0',text:r.left?'Need ~'+r.perDay+' orders a day ('+A.team.daysLeft+' working days left)':'Every order now counts for incentive.'}),el('div',{class:'hint',style:'margin:0',text:'This week: '+r.week+' orders'+(r.conv!=null?' · conversion '+r.conv+'%':'')})):null)];
+    r.section==='Sales'?el('div',{},el('div',{style:'font-weight:600',text:r.left?r.left+' orders left this month':'🔥 Incentive zone: '+r.incentive+' above target'}),el('div',{class:'hint',style:'margin:2px 0',text:r.left?'Need ~'+r.perDay+' orders a day ('+A.team.daysLeft+' working days left)':'Every order now counts for incentive.'}),el('div',{class:'hint',style:'margin:0',text:'This week: '+r.week+' orders'+(r.conv!=null?' · conversion '+r.conv+'%':'')}),r.prizeMin?el('div',{style:'font-weight:600;margin-top:4px;color:'+(r.prizeWeek>=r.prizeMin?'var(--ok)':'var(--ink)'),text:r.prizeWeek>=r.prizeMin?'💰 Weekly prize reached: '+r.prizeWeek+' orders this week!':'💰 Weekly prize: '+r.prizeWeek+' / '+r.prizeMin+' orders this week ('+(r.prizeMin-r.prizeWeek)+' more)'}):null):null)];
   return el('div',{class:'panel'},...kids)}
 
 /* ---- staff: media (Rahila) ---- */
@@ -2316,10 +2347,10 @@ function viewArena(){
     const acc=el('div',{class:'panel'},el('h3',{text:'Daily balance reports'}),A.accounts.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','Banks','Cash','Expenses','Mismatch','Sent at'].map(t=>el('th',{text:t})))),el('tbody',{},...A.accounts.map(r=>{let b=[];try{b=JSON.parse(r.banks||'[]')}catch(e){}
       return el('tr',{},el('td',{class:'mono',text:dm(r.date)}),el('td',{text:b.map(x=>x.name+' '+rs(x.amount)).join(' · ')}),el('td',{class:'mono',text:rs(r.cash)}),el('td',{class:'mono',text:rs(r.expenses)}),el('td',{text:r.mismatch==='TRUE'?(r.fixed==='TRUE'?'Fixed':'⚠️ Open'):'—'}),el('td',{class:'mono',text:(r.submittedAt||'').slice(5)}))})))):el('div',{class:'empty',text:'No reports yet.'}));
     /* settings */
-    const S=A.settings,inp={};const lbl={salesDailyMin:'Sales: normal orders a day',salesMonthTarget:'Sales: orders a month (target)',teamWeekTarget:'Team: orders a week',premiumPts:'Points per premium order',mediaDailyMin:'Media: approved videos a day',accountsBy:'Accounts report by (HH:MM)'};
-    const set=el('div',{class:'panel'},el('h3',{text:'Arena rules'}),el('div',{class:'form2'},...Object.keys(lbl).map(k=>{inp[k]=el('input',{id:'ar-'+k,type:'text',value:S[k]});return el('label',{class:'f',for:'ar-'+k},lbl[k],inp[k])})),
+    const S=A.settings,inp={};const lbl={salesDailyMin:'Sales: normal orders a day',salesMonthTarget:'Sales: orders a month (target)',teamWeekTarget:'Team: orders a week',premiumPts:'Points per premium order',mediaDailyMin:'Media: approved videos a day',accountsBy:'Accounts report by (HH:MM)',prizeMin:'Weekly prize: minimum orders a week',prizeAmount:'Weekly prize: amount (₹)',prizeWho:'Weekly prize goes to'};
+    const set=el('div',{class:'panel'},el('h3',{text:'Arena rules'}),el('div',{class:'form2'},...Object.keys(lbl).filter(k=>S[k]!==undefined).map(k=>{inp[k]=k==='prizeWho'?el('select',{id:'ar-'+k},el('option',{value:'all',text:'Everyone who reaches the minimum',selected:S[k]!=='top'}),el('option',{value:'top',text:'Only the best sales person',selected:S[k]==='top'})):el('input',{id:'ar-'+k,type:k==='prizeAmount'||k==='prizeMin'?'number':'text',inputmode:k==='prizeAmount'||k==='prizeMin'?'numeric':null,value:S[k]});return el('label',{class:'f',for:'ar-'+k},lbl[k],inp[k])})),
       el('button',{class:'btn',type:'button',text:'Save rules',onclick:async()=>{const s={};Object.keys(inp).forEach(k=>s[k]=inp[k].value);try{await call('arenaSettings',{adminPin,settings:s});toast('Rules saved');load()}catch(e){toast(e.message)}}}));
-    box.replaceChildren(el('div',{class:'toolbar'},el('h3',{text:'Weekly Arena'}),nav),arenaTeam(A),appr,arenaBoardList(A,null,true),tbl,bonus,media,acc,set)};
+    box.replaceChildren(el('div',{class:'toolbar'},el('h3',{text:'Weekly Arena'}),nav),arenaTeam(A),arenaPrize(A,load),appr,arenaBoardList(A,null,true),tbl,bonus,media,acc,set)};
   load();return[box]}
 
 function portalOut(){goHome()}
@@ -2683,7 +2714,7 @@ function quickTrack(){
   const pool=()=>{const m={};(allOrdersCache||[]).concat(adminOrders||[]).forEach(o=>m[o.id]=o);return Object.values(m)};
   if(!allOrdersCache)call('allOrders',{adminPin}).then(j=>{allOrdersCache=j.orders||[]}).catch(()=>{});
   const norm=v=>String(v||'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
-  const cr=el('select',{id:'qt-c'},...COURIERS.map(c=>el('option',{value:c,text:c,selected:(LS.get('qt_courier')||COURIERS[0])===c})));cr.onchange=()=>LS.set('qt_courier',cr.value);
+  const cr=el('select',{id:'qt-c'},...COURIERS.map(c=>el('option',{value:c,text:c,selected:(LS.get('qt_courier')||'India Post')===c})));cr.onchange=()=>LS.set('qt_courier',cr.value);
   const oi=el('input',{id:'qt-o',type:'text',placeholder:'Order no. or customer phone, then Enter',autocomplete:'off',style:'text-transform:uppercase'});
   const ai=el('input',{id:'qt-a',type:'text',placeholder:'Scan or type tracking no., then Enter',autocomplete:'off',disabled:true,style:'text-transform:uppercase'});pasteScan(ai);
   const info=el('div',{class:'hint',text:'Click the order box, then scan or type. Ctrl+V pastes a receipt photo into the tracking box.'});
