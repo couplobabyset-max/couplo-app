@@ -122,7 +122,8 @@ $('#lGo').onclick=async()=>{
   $('#lGo').disabled=false;
 };
 async function start(){
-  const j=await call('overview'); const w=await call('me');
+  const w=await call('me'); let j;
+  try{j=await call(w.who.role==='viewer'?'overview':'sync')}catch(e){j=await call('overview')}
   me=w.who; items=j.items; suppliers=j.suppliers;
   sessionStorage.setItem('stk_t',token);
   $('#who').textContent=me.name+(me.role==='viewer'?' · view only':'');
@@ -137,7 +138,8 @@ function confirmLeave(){toast('Save or clear your count first');return false}
 /* ---------- helpers ---------- */
 const label=i=>i.name+(i.size?' · '+i.size:'');
 const tot=i=>(i.storage||0)+(i.production||0);
-function lowState(i){const t=tot(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
+const avail=i=>tot(i)-(i.booked||0);
+function lowState(i){const t=avail(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
 function filtered(){const s=q.toLowerCase();return items.filter(i=>i.active&&(!supFilter||i.supplier_id===supFilter)&&(!catFilter||i.category===catFilter)&&(!s||label(i).toLowerCase().includes(s)||(i.supplier||'').toLowerCase().includes(s)))}
 function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on':''}" data-c="">All</button>${CATS.map(c=>`<button class="chip ${catFilter===c?'on':''}" data-c="${c}">${c}</button>`).join('')}</div>`}
 function bindChips(){document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{catFilter=b.dataset.c;render()})}
@@ -147,13 +149,14 @@ function render(){({home:vHome,count:vCount,items:vItems})[view]();saveBar()}
 
 function vHome(){
   const act=items.filter(i=>i.active&&i.category!=='Packing');
-  const st=act.reduce((a,i)=>a+(i.storage||0),0), pr=act.reduce((a,i)=>a+(i.production||0),0);
+  const st=act.reduce((a,i)=>a+(i.storage||0),0), pr=act.reduce((a,i)=>a+(i.production||0),0), bk=act.reduce((a,i)=>a+(i.booked||0),0);
   const low=items.filter(i=>i.active&&lowState(i)==='low'), zero=items.filter(i=>i.active&&lowState(i)==='zero');
   const counted=items.some(i=>tot(i)>0);if(me.role==='viewer'&&view==='count')view='home';
   const bySup=suppliers.map(s=>{const its=items.filter(i=>i.active&&i.supplier_id===s.id);return{...s,n:its.length,q:its.reduce((a,i)=>a+tot(i),0)}}).filter(s=>s.n);
   $('#view').innerHTML=`
    ${counted||me.role==='viewer'?'':`<div class="note">No stock counted yet. Go to <b>Count</b> and enter today's opening stock.</div>`}
    <div class="grid2"><div class="card"><div class="lbl">Storage room</div><div class="big">${st}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${pr}</div></div></div>
+   <div class="grid2" style="margin-top:10px"><div class="card"><div class="lbl">Booked (not dispatched)</div><div class="big">${bk}</div></div><div class="card"><div class="lbl">Available to sell</div><div class="big">${st+pr-bk}</div></div></div>
    ${counted&&low.length?`<div class="sec">Running low · ${low.length}</div><div class="card">${low.map(rowHtml).join('')}</div>`:''}
    <div class="sec">Stock by supplier</div>
    ${bySup.map(s=>`<button class="sup" data-s="${s.id}"><b>${esc(s.name)}</b><span class="lbl">${s.n} items</span><span class="n">${s.q}</span></button>`).join('')}
@@ -161,7 +164,7 @@ function vHome(){
   document.querySelectorAll('.sup').forEach(b=>b.onclick=()=>openSupplier(b.dataset.s));
   document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
 }
-function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${tot(i)}</b><span>${i.storage||0} · ${i.production||0}</span></div></div>`}
+function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${avail(i)}</b><span>${i.booked?`${tot(i)} on shelf · ${i.booked} booked`:`${i.storage||0} · ${i.production||0}`}</span></div></div>`}
 
 function openSupplier(id){
   const s=suppliers.find(x=>x.id===id), its=items.filter(i=>i.active&&i.supplier_id===id);
@@ -220,13 +223,14 @@ function vItems(){
 async function openItem(id){
   const i=items.find(x=>x.id===id);
   sheet(`<h2>${esc(label(i))}</h2><p class="lbl" style="margin:4px 0 12px">${esc(i.supplier||'')} · ${esc(i.category)}${i.note?' · '+esc(i.note):''}</p>
+   ${i.booked?`<div class="note" style="background:var(--accent-soft);color:var(--ink)"><b>${i.booked}</b> booked in orders not yet dispatched · <b>${avail(i)}</b> available to sell</div>`:''}
    <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div></div></div>
    ${me.role==='owner'?`<p class="lbl" style="margin:12px 0 0">Purchase rate: <b>${i.purchase_rate!=null?'₹'+(+i.purchase_rate):'not set'}</b> · Low alert at: <b>${(i.min_storage||0)+(i.min_production||0)||'not set'}</b></p>`:''}
    <div class="sec">History</div><div id="hist" class="lbl">Loading…</div>
    <div class="grid2" style="margin-top:14px">${me.role==='owner'?'<button class="btn" id="edIt">Edit</button>':'<span></span>'}<button class="btn" onclick="closeSheet()">Close</button></div>`);
   if($('#edIt'))$('#edIt').onclick=()=>editItem(i);
-  try{const j=await call('history',{item_id:id});const L={storage:'Storage',production:'Production',supplier:'Supplier',customer:'Customer',damage:'Damage',loss:'Count difference'};
-    $('#hist').innerHTML=j.rows.length?j.rows.map(r=>`<div class="hist"><b>${r.to_loc&&r.to_loc!=='loss'?'+':'−'}${r.qty}</b> ${L[r.to_loc&&r.to_loc!=='loss'?r.to_loc:r.from_loc]||''} · ${esc(r.kind)}${r.note?' · '+esc(r.note):''}<br><span>${new Date(r.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${esc(r.by_name)}</span></div>`).join(''):'No changes yet.'}
+  try{const j=await call('history',{item_id:id});const L={storage:'Storage',production:'Production',supplier:'Supplier',customer:'Sold (dispatched)',damage:'Damage',loss:'Count difference'};
+    $('#hist').innerHTML=j.rows.length?j.rows.map(r=>{const inn=r.to_loc==='storage'||r.to_loc==='production';return `<div class="hist"><b>${inn?'+':'−'}${r.qty}</b> ${L[inn?r.to_loc:r.from_loc]||''} · ${esc(r.kind)}${r.ref?' · '+esc(r.ref):''}${r.note?' · '+esc(r.note):''}<br><span>${new Date(r.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${esc(r.by_name)}</span></div>`}).join(''):'No changes yet.'}
   catch(e){$('#hist').textContent=e.message}
 }
 function editItem(i){

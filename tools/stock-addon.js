@@ -2,11 +2,11 @@
 const STOCK_API='https://ikogfuvgtsxqaqhveujo.supabase.co/functions/v1/stock-api';
 let STK=null,STK_AT=0,STK_LINES=new Set(),STK_ITEMS=[],STK_BANNERS=new Set();
 const stkToken=()=>adminPin||(me&&me.id&&me.pin?'m:'+me.id+':'+me.pin:'');
-async function stockLoad(force){
+async function stockLoad(force,doSync){
   if(!force&&STK&&Date.now()-STK_AT<60000)return STK;
   const t=stkToken();if(!t)return null;
-  try{const r=await fetch(STOCK_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'overview',adminPin:t})});
-    const j=await r.json();if(!j.ok)return null;STK={};STK_ITEMS=j.items.filter(i=>i.active!==false);j.items.forEach(i=>STK[i.id]=(i.storage||0)+(i.production||0));STK_AT=Date.now();
+  try{const r=await fetch(STOCK_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:doSync&&adminPin?'sync':'overview',adminPin:t})});
+    const j=await r.json();if(!j.ok)return null;STK={};STK_ITEMS=j.items.filter(i=>i.active!==false);j.items.forEach(i=>STK[i.id]=(i.storage||0)+(i.production||0)-(i.booked||0));STK_AT=Date.now();
     STK_BANNERS.forEach(b=>{if(!b.isConnected)STK_BANNERS.delete(b);else fillStockBanner(b)});
     STK_LINES.forEach(r=>{if(!r.box||!r.box.isConnected)STK_LINES.delete(r);else stockHint(r)});return STK}
   catch(e){return null}
@@ -39,7 +39,7 @@ function stockHint(r){
   const q=id=>STK[id]??0, chip=(l,v)=>`<span style="white-space:nowrap;${v<=0?'color:#c0392b;font-weight:600':''}">${l} ${v}</span>`;
   let head='',bits=[];
   if(p.set){const main=q(p.set[0][1]),low=p.set.slice(1).filter(([,id])=>q(id)<=0).map(([l])=>l);
-    head=main<=0?`<b style="color:#c0392b">✕ Out of stock</b>`:low.length?`<b style="color:#b4690e">⚠ ${main} in stock · no ${low.join(', ')}</b>`:`<b style="color:#1e7e4a">✓ ${main} in stock</b>`;
+    head=main<=0?`<b style="color:#c0392b">✕ Out of stock</b>`:low.length?`<b style="color:#b4690e">⚠ ${main} available · no ${low.join(', ')}</b>`:`<b style="color:#1e7e4a">✓ ${main} available</b>`;
     if(p.set.length>1)bits=p.set.map(([l,id])=>chip(l,q(id)))}
   if(p.sizes){const tot=p.sizes.reduce((a,[,id])=>a+q(id),0);
     head=tot>0?`<b style="color:#1e7e4a">✓ In stock</b>`:`<b style="color:#c0392b">✕ Out of stock</b>`;bits=p.sizes.map(([l,id])=>chip(l,q(id)))}
@@ -55,16 +55,17 @@ function viewStock(){
 function stockBanner(){
   const b=el('div',{hidden:true,style:'border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px;line-height:1.5;cursor:pointer;background:#FBEBD0;color:#6B3F00'});
   b.onclick=()=>{adminView='stock';renderAdmin()};
-  STK_BANNERS.add(b);if(STK)fillStockBanner(b);else stockLoad();return b;
+  STK_BANNERS.add(b);if(STK)fillStockBanner(b);stockLoad(true,true);return b;
 }
 function fillStockBanner(b){
   const nm=i=>i.name+(i.size?' '+i.size:'');
-  const low=STK_ITEMS.filter(i=>(i.min_storage||0)+(i.min_production||0)>0&&(i.storage||0)+(i.production||0)<=(i.min_storage||0)+(i.min_production||0));
+  const av=i=>(i.storage||0)+(i.production||0)-(i.booked||0);
+  const low=STK_ITEMS.filter(i=>(i.min_storage||0)+(i.min_production||0)>0&&av(i)<=(i.min_storage||0)+(i.min_production||0));
   if(!low.length||adminView==='stock'){b.hidden=true;return}
-  const out=low.filter(i=>(i.storage||0)+(i.production||0)<=0),few=low.filter(i=>(i.storage||0)+(i.production||0)>0);
+  const out=low.filter(i=>av(i)<=0),few=low.filter(i=>av(i)>0);
   b.hidden=false;
   b.innerHTML='<b>⚠ Low stock · '+low.length+' item'+(low.length>1?'s':'')+'</b>'+
     (out.length?'<br><span style="color:#B3261E;font-weight:600">Out: </span>'+out.map(nm).join(', '):'')+
-    (few.length?'<br>Low: '+few.map(i=>nm(i)+' '+((i.storage||0)+(i.production||0))).join(', '):'')+
+    (few.length?'<br>Low: '+few.map(i=>nm(i)+' '+av(i)).join(', '):'')+
     '<br><span style="font-size:12px;opacity:.8">Tap to open Stock</span>';
 }
