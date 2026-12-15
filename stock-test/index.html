@@ -125,7 +125,8 @@ async function start(){
   const j=await call('overview'); const w=await call('me');
   me=w.who; items=j.items; suppliers=j.suppliers;
   sessionStorage.setItem('stk_t',token);
-  $('#who').textContent=me.name;$('#login').hidden=true;$('#app').hidden=false;idle();render();
+  $('#who').textContent=me.name+(me.role==='viewer'?' · view only':'');
+  document.querySelector('.nav button[data-v=count]').hidden=me.role==='viewer';$('#login').hidden=true;$('#app').hidden=false;idle();render();
 }
 $('#lock').onclick=lock;
 document.querySelectorAll('.nav button[data-v]').forEach(b=>b.onclick=()=>{
@@ -148,10 +149,10 @@ function vHome(){
   const act=items.filter(i=>i.active&&i.category!=='Packing');
   const st=act.reduce((a,i)=>a+(i.storage||0),0), pr=act.reduce((a,i)=>a+(i.production||0),0);
   const low=items.filter(i=>i.active&&lowState(i)==='low'), zero=items.filter(i=>i.active&&lowState(i)==='zero');
-  const counted=items.some(i=>tot(i)>0);
+  const counted=items.some(i=>tot(i)>0);if(me.role==='viewer'&&view==='count')view='home';
   const bySup=suppliers.map(s=>{const its=items.filter(i=>i.active&&i.supplier_id===s.id);return{...s,n:its.length,q:its.reduce((a,i)=>a+tot(i),0)}}).filter(s=>s.n);
   $('#view').innerHTML=`
-   ${counted?'':`<div class="note">No stock counted yet. Go to <b>Count</b> and enter today's opening stock.</div>`}
+   ${counted||me.role==='viewer'?'':`<div class="note">No stock counted yet. Go to <b>Count</b> and enter today's opening stock.</div>`}
    <div class="grid2"><div class="card"><div class="lbl">Storage room</div><div class="big">${st}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${pr}</div></div></div>
    ${counted&&low.length?`<div class="sec">Running low · ${low.length}</div><div class="card">${low.map(rowHtml).join('')}</div>`:''}
    <div class="sec">Stock by supplier</div>
