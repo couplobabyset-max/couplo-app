@@ -12,6 +12,7 @@ rep("const can=t=>!mgrAccess||(t!=='ads'&&hasTab(mgrAccess,t));",
     "const can=t=>!mgrAccess||(t!=='ads'&&(hasTab(mgrAccess,t)||(t==='stock'&&(hasTab(mgrAccess,'products')||hasTab(mgrAccess,'orders')))));")
 rep("else if(adminView==='products')parts.push(...viewProducts());",
     "else if(adminView==='products')parts.push(...viewProducts());\n  else if(adminView==='stock')parts.push(...viewStock());")
+rep("const ob=opBanner();if(ob)parts.push(ob);","const ob=opBanner();if(ob)parts.push(ob);\n  if(can('products'))parts.push(stockBanner());")
 rep("r.pr.onchange=()=>{r.other.hidden=r.pr.value!=='__other';if(!r.other.hidden)r.other.focus();autoPrice(r)};",
     "r.pr.onchange=()=>{r.other.hidden=r.pr.value!=='__other';if(!r.other.hidden)r.other.focus();autoPrice(r);stockHint(r)};")
 rep("drawLT();fillLine(r);lines.push(r);","drawLT();fillLine(r);lines.push(r);stockHint(r);")
@@ -21,7 +22,7 @@ rep("if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{u
 addon=open(os.path.join(R,'tools','stock-addon.js'),encoding='utf-8').read()
 end=app.rstrip().rfind('})();')
 if end<0: sys.exit('end of app not found')
-app=app[:end]+addon+'\nwindow.__stockTest={orderForm,viewStock,setPin:v=>{adminPin=v}};\n'+app[end:]
+app=app[:end]+addon+'\nwindow.__stockTest={orderForm,viewStock,stockBanner,setPin:v=>{adminPin=v}};\n'+app[end:]
 html=open(os.path.join(R,'index.html'),encoding='utf-8').read()
 for a,b in [('href="manifest.webmanifest"','href="../manifest.webmanifest"'),('href="icons/','href="../icons/'),('src="icons/','src="../icons/'),
             ('<title>Couplo Attendance</title>','<title>Couplo TEST</title><meta name="robots" content="noindex">')]:

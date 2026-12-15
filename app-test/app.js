@@ -316,6 +316,7 @@ function renderAdmin(){
   const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'||adminView==='cash'||adminView==='outprod'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
   const ub=unlockBanner();if(ub)parts.push(ub);
   const ob=opBanner();if(ob)parts.push(ob);
+  if(can('products'))parts.push(stockBanner());
   if(adminView==='dash')parts.push(...viewDashboard());
   else if(adminView==='crm')parts.push(...viewCrm());
   else if(adminView==='arena')parts.push(...viewArena());
@@ -3697,13 +3698,14 @@ function myOpView(){
 boot();
 /* ===== Couplo Stock add-on (test copy) ===== */
 const STOCK_API='https://ikogfuvgtsxqaqhveujo.supabase.co/functions/v1/stock-api';
-let STK=null,STK_AT=0,STK_LINES=new Set();
+let STK=null,STK_AT=0,STK_LINES=new Set(),STK_ITEMS=[],STK_BANNERS=new Set();
 const stkToken=()=>adminPin||(me&&me.id&&me.pin?'m:'+me.id+':'+me.pin:'');
 async function stockLoad(force){
   if(!force&&STK&&Date.now()-STK_AT<60000)return STK;
   const t=stkToken();if(!t)return null;
   try{const r=await fetch(STOCK_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'overview',adminPin:t})});
-    const j=await r.json();if(!j.ok)return null;STK={};j.items.forEach(i=>STK[i.id]=(i.storage||0)+(i.production||0));STK_AT=Date.now();
+    const j=await r.json();if(!j.ok)return null;STK={};STK_ITEMS=j.items.filter(i=>i.active!==false);j.items.forEach(i=>STK[i.id]=(i.storage||0)+(i.production||0));STK_AT=Date.now();
+    STK_BANNERS.forEach(b=>{if(!b.isConnected)STK_BANNERS.delete(b);else fillStockBanner(b)});
     STK_LINES.forEach(r=>{if(!r.box||!r.box.isConnected)STK_LINES.delete(r);else stockHint(r)});return STK}
   catch(e){return null}
 }
@@ -3747,5 +3749,23 @@ function viewStock(){
   return[el('iframe',{src:'../stock-test/?embed=1',title:'Stock',style:'width:100%;height:calc(100vh - 170px);min-height:560px;border:0;border-radius:12px;background:var(--bg)'})];
 }
 
-window.__stockTest={orderForm,viewStock,setPin:v=>{adminPin=v}};
+/* low stock alert at the top of the admin pages: items at or below their "Low alert at" number */
+function stockBanner(){
+  const b=el('div',{hidden:true,style:'border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px;line-height:1.5;cursor:pointer;background:#FBEBD0;color:#6B3F00'});
+  b.onclick=()=>{adminView='stock';renderAdmin()};
+  STK_BANNERS.add(b);if(STK)fillStockBanner(b);else stockLoad();return b;
+}
+function fillStockBanner(b){
+  const nm=i=>i.name+(i.size?' '+i.size:'');
+  const low=STK_ITEMS.filter(i=>(i.min_storage||0)+(i.min_production||0)>0&&(i.storage||0)+(i.production||0)<=(i.min_storage||0)+(i.min_production||0));
+  if(!low.length||adminView==='stock'){b.hidden=true;return}
+  const out=low.filter(i=>(i.storage||0)+(i.production||0)<=0),few=low.filter(i=>(i.storage||0)+(i.production||0)>0);
+  b.hidden=false;
+  b.innerHTML='<b>⚠ Low stock · '+low.length+' item'+(low.length>1?'s':'')+'</b>'+
+    (out.length?'<br><span style="color:#B3261E;font-weight:600">Out: </span>'+out.map(nm).join(', '):'')+
+    (few.length?'<br>Low: '+few.map(i=>nm(i)+' '+((i.storage||0)+(i.production||0))).join(', '):'')+
+    '<br><span style="font-size:12px;opacity:.8">Tap to open Stock</span>';
+}
+
+window.__stockTest={orderForm,viewStock,stockBanner,setPin:v=>{adminPin=v}};
 })();
