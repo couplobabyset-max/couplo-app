@@ -1297,7 +1297,7 @@ function capiSetup() {
    Week = Monday to Sunday. Everything is worked out live from the sheets,
    so changing a rule here changes the whole board at once.
    ===================================================================== */
-var ARENA_DEFAULTS = { salesDailyMin: '5', salesMonthTarget: '100', teamWeekTarget: '100', premiumPts: '5', mediaDailyMin: '2', accountsBy: '17:30' };
+var ARENA_DEFAULTS = { salesDailyMin: '5', salesMonthTarget: '100', teamWeekTarget: '100', premiumPts: '5', mediaDailyMin: '2', accountsBy: '17:30', prizeMin: '30', prizeAmount: '', prizeWho: 'all' };
 function arenaSet_(k) { var v = setting_('arena_' + k); return v === '' ? ARENA_DEFAULTS[k] : v; }
 function arenaNum_(k) { return Number(arenaSet_(k)) || 0; }
 
@@ -1447,6 +1447,37 @@ function arenaMonthScore_(month, today) {
   }
   return { range: { from: from, to: to }, sc: res };
 }
+/* ---- Weekly prize (Dec 2026): best sales person each week; whoever reaches prizeMin orders (Mon–Sun) gets prizeAmount.
+   An order = one customer on one day (split rows of the same customer/day count once). prizeWho: 'all' = everyone who reaches it, 'top' = only the best. */
+function prizeCount_(orders, staffId, wk) {
+  var seen = {}, n = 0, amt = 0, prem = 0;
+  orders.forEach(function (o) {
+    if (o.staffId !== staffId || !inRange_(o.date, wk)) return;
+    var k = String(o.date).slice(0, 10) + '|' + (String(o.phone || '').replace(/\D/g, '').slice(-10) || String(o.orderNo || '').toUpperCase().replace(/\s+/g, ''));
+    amt += Number(o.amount) || 0;
+    if (!seen[k]) { seen[k] = 1; n++; if (o.type !== 'affordable') prem++; }
+  });
+  return { orders: n, sales: amt, premium: prem };
+}
+function prizeWeeks_(today, nWeeks) {
+  var orders = rows_('Orders'), sales = arenaStaff_().filter(function (s) { return s.section === 'Sales'; });
+  var min = arenaNum_('prizeMin') || 30, amount = arenaNum_('prizeAmount'), who = arenaSet_('prizeWho') === 'top' ? 'top' : 'all';
+  var paid = {}; rows_('Settings').forEach(function (r) { if (String(r.key).indexOf('prize_paid_') === 0 && r.value) paid[String(r.key).slice(11)] = r.value; });
+  var weeks = [], wk = weekOf_(today);
+  for (var i = 0; i < nWeeks; i++) {
+    var rows = sales.map(function (s) { var c = prizeCount_(orders, s.id, wk); return { id: s.id, name: s.name, orders: c.orders, sales: c.sales, premium: c.premium }; })
+      .sort(function (a, b) { return b.orders - a.orders || b.sales - a.sales; });
+    var best = rows[0] && rows[0].orders ? rows[0].id : '';
+    rows.forEach(function (r, j) {
+      r.best = r.id === best;
+      r.wins = r.orders >= min && (who === 'all' || j === 0);
+      var pk = wk.from + '_' + r.id; if (paid[pk]) r.paid = paid[pk];
+    });
+    weeks.push({ from: wk.from, to: wk.to, current: today <= wk.to, rows: rows });
+    wk = weekOf_(ad_(wk.from, -7));
+  }
+  return { min: min, amount: amount, who: who, weeks: weeks };
+}
 /* the whole board for one week (or one month) + order targets for the month */
 function arenaBoard_(day, today, period) {
   var month = day.slice(0, 7), wk = weekOf_(day), people = arenaStaff_(), sc, range;
@@ -1465,6 +1496,7 @@ function arenaBoard_(day, today, period) {
       r.week = orders.filter(function (o) { return o.staffId === s.id && inRange_(o.date, wk); }).length;
       r.leads = leads[s.id] || 0; r.conv = r.leads ? Math.round(mo / r.leads * 1000) / 10 : null;
       r.incentive = Math.max(0, mo - mt);
+      r.prizeWeek = prizeCount_(orders, s.id, wk).orders; r.prizeMin = arenaNum_('prizeMin') || 30;
     }
     return r;
   }).sort(function (a, b) { return b.pts - a.pts; });
@@ -1588,6 +1620,7 @@ function arenaAdminAction_(b, n) {
       out.accounts = rows_('Accounts').filter(function (r) { return r.date >= ad_(n.date, -14); }).reverse();
       out.bonus = rows_('Bonus').filter(function (x) { return inRange_(x.date, out.range); });
       out.settings = {}; Object.keys(ARENA_DEFAULTS).forEach(function (k) { out.settings[k] = arenaSet_(k); });
+      out.prize = prizeWeeks_(n.date, 8);
       out.staffNames = staffList_().map(function (s) { return { id: s.id, name: s.name, sales: s.sales, section: arenaSection_(s) }; });
       return out;
     }
@@ -1610,6 +1643,12 @@ function arenaAdminAction_(b, n) {
       upsert_('Bonus', bo); return { ok: true, bonus: bo };
     }
     case 'bonusDelete': remove_('Bonus', b.id); return { ok: true };
+    case 'prizePaid': { // mark / unmark the weekly prize as paid for one sales person
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.week)) || !b.staffId) return { ok: false, error: 'Pick the week and staff' };
+      var val = b.paid ? JSON.stringify({ amount: Number(b.amount) || 0, at: n.date + ' ' + n.time }) : '';
+      upsert_('Settings', { key: 'prize_paid_' + b.week + '_' + String(b.staffId), value: val });
+      return { ok: true, value: val };
+    }
     case 'arenaSettings': {
       var s = b.settings || {};
       Object.keys(ARENA_DEFAULTS).forEach(function (k) { if (s[k] != null && String(s[k]).trim() !== '') upsert_('Settings', { key: 'arena_' + k, value: String(s[k]).trim() }); });
