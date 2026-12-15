@@ -316,7 +316,7 @@ function renderAdmin(){
   const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'||adminView==='cash'||adminView==='outprod'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
   const ub=unlockBanner();if(ub)parts.push(ub);
   const ob=opBanner();if(ob)parts.push(ob);
-  if(can('products'))parts.push(stockBanner());
+  if(!mgrAccess)parts.push(stockBanner());
   if(adminView==='dash')parts.push(...viewDashboard());
   else if(adminView==='crm')parts.push(...viewCrm());
   else if(adminView==='arena')parts.push(...viewArena());
