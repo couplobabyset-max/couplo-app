@@ -10,7 +10,7 @@ var SHEETS = {
   Attendance: ['key','date','staffId','status','in','out','note','lateReason','earlyReason'],
   Sales:      ['key','date','staffId','leads','premium','affordable','amount','calls','answered','missed','called'],
   Pay:        ['key','month','staffId','advance','extra','note'],
-  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt','delayNote'],  /* delayNote = why it is not dispatched yet (typed in Dispatch) */  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
+  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt','delayNote','discount','advance'],  /* delayNote = why it is not dispatched yet (typed in Dispatch) */  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
   Products:   ['id','name','type','price','active','order'],
   Tasks:      ['id','category','name','kind','order','active','options'],
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
@@ -388,7 +388,8 @@ function cleanOrder_(o) {
   var r = { type: t(o.type) === 'affordable' ? 'affordable' : 'premium', customer: t(o.customer).toUpperCase(),
     phone: phoneNorm_(o.phone), district: t(o.district).toUpperCase(), pincode: t(o.pincode).replace(/\D/g, '').slice(0, 6),
     product: t(o.product).toUpperCase(), qty: Number(o.qty) || 1, amount: Number(o.amount) || 0, note: t(o.note), items: '',
-    payment: t(o.payment) === 'cod' || t(o.payment) === 'prepaid' ? t(o.payment) : '' };   // Prepaid / COD from the order form
+    payment: t(o.payment) === 'cod' || t(o.payment) === 'prepaid' ? t(o.payment) : '',   // Prepaid / COD from the order form
+    discount: Math.max(0, Number(o.discount) || 0) || '', advance: Math.max(0, Number(o.advance) || 0) || '' };   // Dec 2026: discount (premium only) + advance received
   /* several products in one order: keep the list, and product / qty / amount become the joined name and the totals */
   var it = Array.isArray(o.items) ? o.items : [];
   if (typeof o.items === 'string') { try { it = JSON.parse(o.items || '[]'); } catch (e) { it = []; } }
@@ -747,6 +748,8 @@ function handle_(b) {
     }
     case 'saveOrder': {
       var so = cleanOrder_(b.order); so.id = b.order.id || ('o' + new Date().getTime().toString(36));
+      /* staff: discount only on premium, up to ₹50 */
+      if (mgr) { var hasPrem = so.type === 'premium' || String(so.items).indexOf('"premium"') >= 0; so.discount = hasPrem ? Math.min(50, Number(so.discount) || 0) || '' : ''; }
       ['orderNo','date','staffId','createdAt'].forEach(function (k) { so[k] = String(b.order[k] || ''); });
       so.dispatched = (b.order.dispatched === true || b.order.dispatched === 'TRUE') ? 'TRUE' : 'FALSE';
       if (!so.date) so.date = n.date;
