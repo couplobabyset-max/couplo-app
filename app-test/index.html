@@ -129,6 +129,16 @@ html{overflow-x:hidden;overscroll-behavior-x:none}body{overflow-x:clip;max-width
 .tbx.can-l .sbtn.l,.tbx.can-r .sbtn.r{display:block}
 .tbx .tbxhint{font-size:12px;color:var(--muted);margin:4px 2px 0}
 @media (max-width:700px){.scroll{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);overflow:auto;overscroll-behavior:contain}.tbx .scroll{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);cursor:auto}.tbx .sbtn{width:32px;height:32px;font-size:20px}} /* phone: the table is its own window that fits the screen */
+/* sideways bar on top of every wide table; sticks to the top of the screen while scrolling down */
+.hwrap{min-width:0;max-width:100%}
+.hbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;align-items:center;gap:8px;padding:6px 0;background:var(--surface)}
+.hbar[hidden]{display:none}
+.hbar button{flex:none;width:44px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--accent);font-size:24px;line-height:1;cursor:pointer;touch-action:manipulation}
+.hbar button:disabled{opacity:.35;cursor:default}
+.htr{flex:1;min-width:0;height:40px;position:relative;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.htr::before{content:"";position:absolute;left:0;right:0;top:13px;height:14px;border-radius:7px;background:var(--sunk);border:1px solid var(--line);box-sizing:border-box}
+.hth{position:absolute;left:0;top:13px;height:14px;border-radius:7px;background:var(--accent)}
+.tbx .hbar~.sbtn{display:none!important}
 /* phone: customer cards instead of a wide table */
 .ccards{display:flex;flex-direction:column;gap:8px}
 .ccard{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer}
@@ -307,6 +317,6 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=t31553"></script>
+<script src="app.js?v=t81415"></script>
 </body>
 </html>

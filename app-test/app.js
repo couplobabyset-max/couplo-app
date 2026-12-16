@@ -1578,6 +1578,29 @@ function scrollBox(table){
   window.addEventListener('pointerup',()=>{if(!d)return;d=null;setTimeout(()=>sc.classList.remove('drag'),0)});
   sc.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false}},true); // a drag is not a tap on a row
   return box}
+/* Sideways bar on TOP of every wide table: ‹ [slider] › — it stays at the top of the screen while the page scrolls down the table,
+   so nobody has to go to the bottom of the table to move sideways. Shows only when the table is wider than the screen. Added to every table by itself. */
+function topBar(sc){
+  if(sc._tb||sc.classList.contains('chartscroll')||!sc.parentNode)return;sc._tb=true;
+  const go=d=>sc.scrollBy({left:d*sc.clientWidth*.7,behavior:'smooth'});
+  const L=el('button',{type:'button','aria-label':'Scroll table left',text:'‹',onclick:()=>go(-1)}),R=el('button',{type:'button','aria-label':'Scroll table right',text:'›',onclick:()=>go(1)});
+  const th=el('div',{class:'hth'}),tr=el('div',{class:'htr'},th),bar=el('div',{class:'hbar'},L,tr,R);bar.hidden=true;
+  let host=sc.parentNode;
+  if(!host.classList.contains('tbx')){const w=el('div',{class:'hwrap'});host.insertBefore(w,sc);w.append(sc);host=w}
+  host.insertBefore(bar,sc);
+  const max=()=>sc.scrollWidth-sc.clientWidth;
+  const upd=()=>{const m=max();bar.hidden=m<=4;if(bar.hidden)return;
+    const W=tr.clientWidth,t=Math.max(44,W*sc.clientWidth/sc.scrollWidth);th.style.width=t+'px';th.style.transform='translateX('+Math.max(0,Math.min(1,sc.scrollLeft/m))*(W-t)+'px)';
+    L.disabled=sc.scrollLeft<=4;R.disabled=sc.scrollLeft>=m-4};
+  sc.addEventListener('scroll',upd,{passive:true});
+  try{const ro=new ResizeObserver(upd);ro.observe(sc);if(sc.firstElementChild)ro.observe(sc.firstElementChild)}catch(e){}
+  let grab=null;
+  const move=e=>{const r=tr.getBoundingClientRect(),t=th.offsetWidth;if(r.width>t)sc.scrollLeft=(e.clientX-r.left-grab)/(r.width-t)*max()};
+  tr.addEventListener('pointerdown',e=>{if(e.button)return;const b=th.getBoundingClientRect();grab=e.clientX>=b.left&&e.clientX<=b.right?e.clientX-b.left:b.width/2;try{tr.setPointerCapture(e.pointerId)}catch(x){}move(e);e.preventDefault()});
+  tr.addEventListener('pointermove',e=>{if(grab!=null)move(e)});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(n=>tr.addEventListener(n,()=>{grab=null}));
+  upd()}
+new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{if(n.nodeType!==1||!n.isConnected)return;if(n.classList.contains('scroll'))topBar(n);n.querySelectorAll('.scroll').forEach(topBar)}))).observe(document.body,{childList:true,subtree:true});
 /* Dispatch tab: courier + tracking no. for every order (prepaid too). Customers see it on track.html by their phone number.
    COD always goes by India Post; prepaid picks the courier. Saving a tracking no. also marks the order dispatched. */
 const TRACK_COURIERS=['Speed and Safe','ST Courier','DTDC','India Post'];
