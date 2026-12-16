@@ -97,7 +97,8 @@ function mnyList(){
           el('div',{style:'font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',text:e.party||e.note||(e.bank_text||'').slice(0,40)||'—'}),
           el('div',{style:'font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;margin-top:2px'},
             c?el('span',{style:'background:var(--accent-soft);color:var(--ink);padding:1px 8px;border-radius:999px',text:c.name}):el('span',{style:'background:#FBEBD0;color:#6B3F00;padding:1px 8px;border-radius:999px;font-weight:600',text:'Tag it'}),
-            el('span',{text:ac?ac.name:'Cash'}),e.source==='manual'?el('span',{text:'by '+e.by_name}):'')),
+            el('span',{text:ac?ac.name:'Cash'}),e.source==='manual'?el('span',{text:'by '+e.by_name}):''),
+          e.note&&e.party?el('div',{style:'font-size:13px;margin-top:2px',text:'📝 '+e.note}):''),
         el('b',{style:`white-space:nowrap;color:${e.dir==='in'?'#1e7e4a':'inherit'}`,text:(e.dir==='in'?'+ ':'')+rs(e.amount)})))});
     out.push(p);
   });
@@ -121,7 +122,9 @@ function mnyEntrySheet(e){
   const amt=inp(e?e.amount:'','number','₹ Amount');amt.inputMode='decimal';
   const dt=inp(e?e.txn_date:ymd(new Date()),'date');
   const party=inp(e?e.party:'','text',st.dir==='in'?'Received from':'Paid to (shop / person)');
-  const note=inp(e?e.note:'','text','Note (optional)');
+  const note=inp(e?e.note:'','text','What was it for? e.g. Boots 50 pcs, Jaseera salary');
+  const recent=[...new Set(MNY.data.entries.map(x=>x.note).filter(Boolean))].slice(0,6);
+  const noteChips=el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'},...recent.map(t=>el('button',{type:'button',text:t,style:'font:13px var(--f-body);padding:6px 10px;border-radius:999px;border:1px dashed var(--line);background:var(--surface);color:var(--ink);cursor:pointer',onclick:()=>{note.value=t}})));
   const sup=el('select',{style:'width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:15px var(--f-body)'},el('option',{value:'',text:'Supplier (optional)'}),
     ...MNY.data.suppliers.map(s=>{const o=el('option',{value:s.id,text:s.name});if(e&&e.supplier_id===s.id)o.selected=true;return o}));
   const same=el('input',{type:'checkbox',style:'width:20px;height:20px;margin:0'});same.checked=true;
@@ -138,9 +141,8 @@ function mnyEntrySheet(e){
       el('span',{text:new Date(e.txn_date+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+' · '+(ac?ac.name:'')}),
       el('span',{style:'color:var(--muted);word-break:break-all',text:e.bank_text||''})))}
   else{drawDir();drawAcc();kids.push(dirBox,lab('Amount',amt),lab('Date',dt),lab('Paid from',accBox))}
-  kids.push(lab('Tag',catBox),lab('Name',party));
+  kids.push(lab('What was it for?',el('div',{style:'display:flex;flex-direction:column;gap:6px'},note,recent.length?noteChips:'')),lab('Tag',catBox),lab('Name',party));
   const supWrap=lab('Supplier',sup);kids.push(supWrap);
-  kids.push(lab('Note',note));
   if(bank&&e.party)kids.push(el('label',{style:'display:flex;gap:10px;align-items:center;font-size:14px'},same,'Same tag for other untagged rows from "'+e.party+'" (and next uploads)'));
   const save=el('button',{class:'btn primary',type:'button',text:'Save',onclick:async()=>{
     if(!bank&&!(Number(amt.value)>0)){toast('Type the amount');amt.focus();return}
