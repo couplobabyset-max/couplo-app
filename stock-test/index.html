@@ -247,13 +247,14 @@ async function openItem(id){
    ${i.booked?`<div class="note" style="background:var(--accent-soft);color:var(--ink)"><b>${i.booked}</b> booked in orders not yet dispatched · <b>${avail(i)}</b> available to sell</div>`:''}
    <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div><div class="lbl" style="margin-top:4px">${pk(i.storage)}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div><div class="lbl" style="margin-top:4px">${pk(i.production)}</div></div></div>
    <p class="lbl" style="margin:12px 0 0">Box: <b>${esc(i.box||'–')}</b> · Production box: <b>${esc(i.prod_box||'–')}</b></p>
-   ${me.role!=='viewer'?`<div class="grid2" style="margin-top:12px"><button class="btn pri" id="acRecv">+ Received</button><button class="btn" id="acMove">Move ⇄</button></div>`:''}
+   ${me.role!=='viewer'?`<div class="grid2" style="margin-top:12px"><button class="btn pri" id="acRecv">+ Received</button><button class="btn" id="acMove">Move ⇄</button></div><button class="btn full" style="margin-top:10px" id="acLab">🏷 Print labels for this item</button>`:''}
    ${me.role==='owner'?`<p class="lbl" style="margin:12px 0 0">Purchase rate: <b>${i.purchase_rate!=null?'₹'+(+i.purchase_rate):'not set'}</b> · Low alert at: <b>${(i.min_storage||0)+(i.min_production||0)||'not set'}</b></p>`:''}
    <div class="sec">History</div><div id="hist" class="lbl">Loading…</div>
    <div class="grid2" style="margin-top:14px">${me.role==='owner'?'<button class="btn" id="edIt">Edit</button>':'<span></span>'}<button class="btn" onclick="closeSheet()">Close</button></div>`);
   if($('#edIt'))$('#edIt').onclick=()=>editItem(i);
   if($('#acRecv'))$('#acRecv').onclick=()=>qtySheet(i,'receive');
   if($('#acMove'))$('#acMove').onclick=()=>qtySheet(i,'transfer');
+  if($('#acLab'))$('#acLab').onclick=()=>itemLabels(i,1);
   try{const j=await call('history',{item_id:id});const L={storage:'Storage',production:'Production',supplier:'Supplier',customer:'Sold (dispatched)',damage:'Damage',loss:'Count difference'};
     $('#hist').innerHTML=j.rows.length?j.rows.map(r=>{const inn=r.to_loc==='storage'||r.to_loc==='production';return `<div class="hist"><b>${inn?'+':'−'}${r.qty}</b> ${L[inn?r.to_loc:r.from_loc]||''} · ${esc(r.kind)}${r.ref?' · '+esc(r.ref):''}${r.note?' · '+esc(r.note):''}<br><span>${new Date(r.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${esc(r.by_name)}</span></div>`}).join(''):'No changes yet.'}
   catch(e){$('#hist').textContent=e.message}
@@ -299,7 +300,8 @@ function qtySheet(i,act){
   $('#qm').onclick=()=>{v.value=Math.max(1,(+v.value||0)-1);eq()};$('#qp').onclick=()=>{v.value=(+v.value||0)+1;eq()};v.oninput=eq;
   document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>{v.value=b.dataset.n;eq()});eq();
   $('#qGo').onclick=async()=>{$('#qGo').disabled=true;
-    try{const j=await call(act,{item_id:i.id,qty:pcs(),note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render()}
+    try{const n=pcs(),pkts=u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render();
+      if(isR)itemLabels(items.find(x=>x.id===i.id)||i,pkts,true)}
     catch(e){toast(e.message);$('#qGo').disabled=false}};
 }
 /* ---------- scan ---------- */
@@ -308,11 +310,15 @@ let camStream=null,scanOn=false;
 $('#scanBtn').onclick=async()=>{
   $('#scan').hidden=false;$('#scanMsg').textContent='Starting camera…';
   try{
-    if(!window.jsQR)await loadJs('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');
+    let det=null;
+    if('BarcodeDetector' in window){try{det=new BarcodeDetector({formats:['code_128','qr_code']})}catch(e){det=null}}
+    if(!det&&!window.jsQR)await loadJs('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');
     camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-    const v=$('#cam');v.srcObject=camStream;await v.play();scanOn=true;$('#scanMsg').textContent='Point at the box or packet label';
+    const v=$('#cam');v.srcObject=camStream;await v.play();scanOn=true;$('#scanMsg').textContent='Point at the barcode on the box or packet';
     const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
-    const tick=()=>{if(!scanOn)return;
+    const tick=async()=>{if(!scanOn)return;
+      if(det&&v.videoWidth){try{const r=await det.detect(v);if(r.length&&gotCode(r[0].rawValue))return}catch(e){}
+        setTimeout(()=>requestAnimationFrame(tick),120);return}
       if(v.videoWidth){const s=Math.min(v.videoWidth,v.videoHeight,720),r=s/Math.min(v.videoWidth,v.videoHeight);c.width=v.videoWidth*r;c.height=v.videoHeight*r;
         x.drawImage(v,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),code=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});
         if(code&&code.data&&gotCode(code.data))return}
@@ -320,11 +326,26 @@ $('#scanBtn').onclick=async()=>{
     tick();
   }catch(e){$('#scanMsg').textContent='Camera not available: '+e.message}
 };
+/* handheld barcode scanner: it types the code very fast and presses Enter */
+const itemCode=i=>String(i.id).toUpperCase();
+let wedge='',wedgeT=0;
+document.addEventListener('keydown',e=>{
+  if(!me||e.ctrlKey||e.metaKey||e.altKey)return;
+  const now=Date.now(),fast=now-wedgeT<45;wedgeT=now;
+  if(e.key==='Enter'){const c=wedge;wedge='';
+    if(c.length>=3&&fast){e.preventDefault();const a=document.activeElement;
+      if(a&&a.tagName==='INPUT'&&a.value.endsWith(c))a.value=a.value.slice(0,-c.length);
+      if(!$('#scan').hidden)stopScan();gotCode(c)}
+    return}
+  if(e.key.length===1){wedge=fast?wedge+e.key:e.key}else wedge='';
+},true);
 function stopScan(){scanOn=false;if(camStream)camStream.getTracks().forEach(t=>t.stop());camStream=null;$('#scan').hidden=true}
 $('#scanClose').onclick=stopScan;
 function gotCode(t){
-  const m=String(t).match(/^CPL:(B|I):(.+)$/);
-  if(!m){$('#scanMsg').textContent='Not a Couplo label – try again';return false}
+  t=String(t).trim().replace(/^CPL:[BI]:/i,'');
+  const isBox=/^[SP]-\d+$/i.test(t),it0=items.find(x=>x.id.toLowerCase()===t.toLowerCase());
+  const m=isBox?[0,'B',t.toUpperCase()]:it0?[0,'I',it0.id]:null;
+  if(!m){if(!$('#scan').hidden)$('#scanMsg').textContent='Not a Couplo label – try again';else toast('Unknown code: '+t);return false}
   stopScan();if(navigator.vibrate)navigator.vibrate(60);
   if(m[1]==='B'){q=m[2];catFilter='';view=me.role==='viewer'?'items':'count';
     document.querySelectorAll('.nav button[data-v]').forEach(x=>x.classList.toggle('on',x.dataset.v===view));render();toast('Box '+m[2]);return true}
@@ -332,9 +353,17 @@ function gotCode(t){
   openItem(it.id);return true;
 }
 /* ---------- labels ---------- */
+function itemLabels(i,n,after){
+  sheet(`<h2>${after?'Print labels for the new packets?':'Print labels'}</h2><p class="lbl" style="margin:6px 0 14px">${esc(label(i))} · one label per packet of ${PK}</p>
+   <div class="grid2"><label class="field"><span>How many labels</span><input id="ilN" inputmode="numeric" value="${n}"></label>
+   <label class="field"><span>Start at label no.</span><input id="ilS" inputmode="numeric" value="1"></label></div>
+   <p class="lbl" style="margin:-4px 0 12px">A4 sheet with 65 labels. Half-used sheet? Put the first empty label number (1–65).</p>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">${after?'Not now':'Cancel'}</button><button class="btn pri" id="ilGo">Print</button></div>`);
+  $('#ilGo').onclick=()=>printLabels('item',[i],Math.min(65,Math.max(1,+$('#ilN').value||1)),Math.min(65,Math.max(1,+$('#ilS').value||1)));
+}
 function labelsSheet(){
   const boxes=[...new Set(items.filter(i=>i.active).flatMap(i=>[i.box,i.prod_box]).filter(Boolean))].sort((a,b)=>a[0]===b[0]?parseInt(a.slice(2))-parseInt(b.slice(2)):a[0]==='S'?-1:1);
-  sheet(`<h2>Print labels</h2><p class="lbl" style="margin:6px 0 14px">Scan these with the Scan button.</p>
+  sheet(`<h2>Print labels</h2><p class="lbl" style="margin:6px 0 14px">Barcodes. Scan with the barcode scanner, or the Scan button on a phone.</p>
    <div class="card" style="margin-bottom:10px"><b>Box labels</b><p class="lbl" style="margin:4px 0 10px">One big label per box, with what goes inside. 2 per A4 page.</p>
    <button class="btn pri full" id="pBox">Print ${boxes.length} box labels</button></div>
    <div class="card"><b>Packet labels</b><p class="lbl" style="margin:4px 0 10px">Small label for each 10-piece packet. For the A4 sticker sheet with 65 labels (5 × 13, 38 × 21 mm).</p>
@@ -351,22 +380,25 @@ async function printLabels(kind,list,copies,start){
   const w=window.open('','_blank');
   if(!w){toast('Allow pop-ups to print');return}
   w.document.write('<p style="font:16px sans-serif;padding:20px">Making labels…</p>');
-  try{if(!window.qrcode)await loadJs('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js')}catch(e){w.close();toast(e.message);return}
-  const qr=(t,mm)=>{const g=qrcode(0,'M');g.addData(t);g.make();return g.createSvgTag({cellSize:4,margin:0}).replace('<svg ',`<svg style="width:${mm}mm;height:${mm}mm" `)};
+  try{if(!window.JsBarcode)await loadJs('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js')}catch(e){w.close();toast(e.message);return}
+  const bc=(t,wmm,hmm)=>{const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    JsBarcode(sv,t,{format:'CODE128',width:2,height:60,margin:0,displayValue:false});
+    sv.setAttribute('preserveAspectRatio','none');sv.style.width=wmm+'mm';sv.style.height=hmm+'mm';sv.style.display='block';return sv.outerHTML};
   let h='';
   if(kind==='box')h=list.map(b=>{const its=items.filter(i=>i.active&&(i.box===b||i.prod_box===b));
-    return `<div class="lab bl"><div style="display:flex;gap:8mm;align-items:center;width:100%">${qr('CPL:B:'+b,42)}<div><div style="font-size:14px;color:#555">${b[0]==='P'?'PRODUCTION':'STORAGE ROOM'}</div><h1>${esc(b)}</h1></div></div>
+    return `<div class="lab bl"><div style="width:100%"><div style="font-size:14px;color:#555">${b[0]==='P'?'PRODUCTION':'STORAGE ROOM'}</div><h1>${esc(b)}</h1>${bc(b,60,16)}<div style="font-size:11px;letter-spacing:2px;margin-top:2px">${esc(b)}</div></div>
      <div style="margin-top:6mm;font-size:17px;line-height:1.5;width:100%">${its.map(i=>'• '+esc(label(i))).join('<br>')}</div><div style="margin-top:auto;font-size:12px;color:#777">Couplo Stock</div></div>`}).join('');
   else{ /* A4 65-label sheet: 5 across × 13 down, 38.1 × 21.2 mm, top 10.7 mm, left 4.7 mm, 40.6 mm across */
     const all=[...Array((start||1)-1).fill(null),...list.flatMap(i=>Array(copies).fill(i))];
     const pages=[];for(let k=0;k<all.length;k+=65)pages.push(all.slice(k,k+65));
     h=pages.map(pg=>`<div class="sheet65">${pg.map((i,n)=>{const x=4.7+(n%5)*40.6,y=10.7+Math.floor(n/5)*21.2;
-      return i?`<div class="l65" style="left:${x}mm;top:${y}mm">${qr('CPL:I:'+i.id,17)}<div><b>${esc(i.name)}</b>${i.size?'<br>'+esc(i.size):''}<br><span>${esc(i.box||'')} · ${PK} pcs</span></div></div>`:''}).join('')}</div>`).join('');
+      return i?`<div class="l65" style="left:${x}mm;top:${y}mm"><div class="t"><b>${esc(i.name)}${i.size?' '+esc(i.size):''}</b><span>${esc(i.box||'')} · ${PK}</span></div>${bc(itemCode(i),34,9.5)}<div class="c">${esc(itemCode(i))}</div></div>`:''}).join('')}</div>`).join('');
   }
   const css=`@page{size:A4;margin:${kind==='item'?0:'8mm'}}body{margin:0;font-family:Arial,sans-serif;color:#000}.lab{display:inline-flex;vertical-align:top;border:1px dashed #999;padding:6px;gap:6px;align-items:center;overflow:hidden;box-sizing:border-box;break-inside:avoid}.bl{width:49%;height:128mm;flex-direction:column;justify-content:flex-start;padding:10mm}.bl h1{font:700 64px/1 Arial,sans-serif;margin:0}.bar{padding:10px;text-align:center}@media print{.bar{display:none}}
    .sheet65{position:relative;width:210mm;height:296mm;page-break-after:always;overflow:hidden}.sheet65:last-child{page-break-after:auto}
-   .l65{position:absolute;width:38.1mm;height:21.2mm;box-sizing:border-box;padding:2mm 1.5mm;display:flex;gap:1.5mm;align-items:center;overflow:hidden;font:7.5pt/1.2 Arial,sans-serif}
-   .l65 svg{flex:none}.l65 b{font-size:8pt}.l65 span{color:#444}
+   .l65{position:absolute;width:38.1mm;height:21.2mm;box-sizing:border-box;padding:1.4mm 2mm 1mm;display:flex;flex-direction:column;align-items:center;overflow:hidden;font:7pt/1.15 Arial,sans-serif}
+   .l65 .t{display:flex;justify-content:space-between;width:34mm;margin-bottom:.8mm;white-space:nowrap}.l65 .t b{font-size:7.5pt;overflow:hidden;text-overflow:ellipsis}.l65 .t span{color:#444;margin-left:1mm}
+   .l65 .c{font-size:6pt;letter-spacing:1px;margin-top:.4mm}
    @media screen{.sheet65{border:1px solid #ccc;margin:0 auto 10px;background:#fff}.l65{outline:1px dashed #ccc}}`;
   w.document.open();w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Couplo labels</title><style>${css}</style></head><body><div class="bar"><button onclick="print()" style="font-size:18px;padding:10px 24px">Print</button></div>${h}</body></html>`);
   w.document.close();closeSheet();setTimeout(()=>{try{w.print()}catch(e){}},500);
