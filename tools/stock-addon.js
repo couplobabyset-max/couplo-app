@@ -26,7 +26,6 @@ function stockParts(name,type){
   if(n.includes('FROCK'))return{set:[['Frock','frock']]};
   if(n.includes('TURKEY'))return{set:[['Turkey','turkey']]};
   if(n.includes('LEG'))return{set:[['Leg socks','leg-socks']]};
-  if(n.includes('BOW'))return{set:[['Bows','bow']]};
   return null;
 }
 function stockHint(r){
