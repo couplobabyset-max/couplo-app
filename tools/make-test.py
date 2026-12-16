@@ -20,7 +20,7 @@ rep("drawLT();fillLine(r);lines.push(r);stockHint(r);","drawLT();fillLine(r);lin
 rep("const showTotal=()=>{totalEl.textContent=rs(total())};","const showTotal=()=>{totalEl.textContent=rs(total());if(window.__payBox)__payBox.draw()};")
 rep("  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,\n    el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl));",
 """  /* discount (premium only, staff up to ₹50) + advance received → net total and balance */
-  const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',value:+o.discount||'',placeholder:'0',style:'width:110px'});
+  const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',max:'50',value:+o.discount||'',placeholder:'0',style:'width:80px'});
   const advI=el('input',{id:'o-adv',type:'number',inputmode:'numeric',min:'0',value:+o.advance||'',placeholder:'₹',style:'width:120px'});
   let advMode=+o.advance?'other':(o.payment==='cod'?'none':'');
   const advBtns=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'}),sumBox=el('div',{style:'display:grid;gap:2px;font-size:14px'});
@@ -41,7 +41,7 @@ rep("  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesB
   disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
   advI.oninput=()=>__payBox.draw();
   let discOpen=!!(+o.discount);
-  const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (premium, max ₹50)'}),disc,
+  const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (max ₹50)'}),el('div',{style:'display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end'},...[10,20,50].map(v=>el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'₹'+v,onclick:()=>{disc.value=v;__payBox.draw()}})),disc),
     el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'✕',title:'Remove discount',onclick:()=>{disc.value='';discOpen=false;__payBox.draw()}}));
   const discLink=el('button',{type:'button',style:'all:unset;cursor:pointer;color:var(--muted);font-size:13px;text-decoration:underline;justify-self:start',text:'+ Add discount (only if agreed)',onclick:()=>{discOpen=true;__payBox.draw();disc.focus()}});
   const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
