@@ -1,4 +1,4 @@
-"""Builds app-test/ (a full copy of the Couplo app with the Stock add-on) from the live index.html + app.js.
+"""Builds app-test/ from the live index.html + app.js (which carry the Stock add-on, see make-live.py).
 Run again after every change to the live app so the test copy stays the same as live plus stock."""
 import os,re,sys
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -7,23 +7,11 @@ def rep(old,new,count=1):
     global app
     if app.count(old)!=count: sys.exit('patch failed: '+old[:70])
     app=app.replace(old,new)
-rep("['products','Products'],","['products','Products'],['stock','📦 Stock'],")
-rep("const can=t=>!mgrAccess||(t!=='ads'&&hasTab(mgrAccess,t));",
-    "const can=t=>!mgrAccess||(t!=='ads'&&(hasTab(mgrAccess,t)||(t==='stock'&&(hasTab(mgrAccess,'products')||hasTab(mgrAccess,'orders')))));")
-rep("else if(adminView==='products')parts.push(...viewProducts());",
-    "else if(adminView==='products')parts.push(...viewProducts());\n  else if(adminView==='stock')parts.push(...viewStock());")
-rep("er.data=j;throw er}\n  return j;","er.data=j;throw er}\n  if(/^(saveOrder|addOrder|editOrder|deleteOrder|setDispatched|dispatchDone)$/.test(action))setTimeout(()=>stockLoad(true,true),300);\n  return j;")
-rep("const ob=opBanner();if(ob)parts.push(ob);","const ob=opBanner();if(ob)parts.push(ob);\n  if(!mgrAccess)parts.push(stockBanner());")
-rep("r.pr.onchange=()=>{r.other.hidden=r.pr.value!=='__other';if(!r.other.hidden)r.other.focus();autoPrice(r)};",
-    "r.pr.onchange=()=>{r.other.hidden=r.pr.value!=='__other';if(!r.other.hidden)r.other.focus();autoPrice(r);stockHint(r)};")
-rep("drawLT();fillLine(r);lines.push(r);","drawLT();fillLine(r);lines.push(r);stockHint(r);")
-rep("onclick:()=>{if(r.type===v)return;r.type=v;drawLT();fillLine(r);","onclick:()=>{if(r.type===v)return;r.type=v;drawLT();fillLine(r);stockHint(r);")
-rep("function orderForm(o,onSave,extra){\n  o=o||{};","function orderForm(o,onSave,extra){\n  o=o||{};stockLoad(true);")
+if 'Couplo Stock add-on START' not in app: sys.exit('run tools/make-live.py first')
+rep("const STOCK_PAGE='stock/?embed=1';","const STOCK_PAGE='../stock-test/?embed=1';")
 rep("if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});","/* test copy: no service worker */")
-addon=open(os.path.join(R,'tools','stock-addon.js'),encoding='utf-8').read()
 end=app.rstrip().rfind('})();')
-if end<0: sys.exit('end of app not found')
-app=app[:end]+addon+'\nwindow.__stockTest={orderForm,viewStock,stockBanner,setPin:v=>{adminPin=v}};\n'+app[end:]
+app=app[:end]+'window.__stockTest={orderForm,viewStock,stockBanner,setPin:v=>{adminPin=v}};\n'+app[end:]
 html=open(os.path.join(R,'index.html'),encoding='utf-8').read()
 for a,b in [('href="manifest.webmanifest"','href="../manifest.webmanifest"'),('href="icons/','href="../icons/'),('src="icons/','src="../icons/'),
             ('<title>Couplo Attendance</title>','<title>Couplo TEST</title><meta name="robots" content="noindex">')]:

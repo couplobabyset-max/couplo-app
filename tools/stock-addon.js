@@ -1,4 +1,5 @@
-/* ===== Couplo Stock add-on (test copy) ===== */
+/* ===== Couplo Stock add-on START (built by tools/make-live.py from tools/stock-addon.js - edit there) ===== */
+const STOCK_PAGE='stock/?embed=1';
 const STOCK_API='https://ikogfuvgtsxqaqhveujo.supabase.co/functions/v1/stock-api';
 let STK=null,STK_AT=0,STK_LINES=new Set(),STK_ITEMS=[],STK_BANNERS=new Set();
 const stkToken=()=>adminPin||(me&&me.id&&me.pin?'m:'+me.id+':'+me.pin:'');
@@ -47,7 +48,7 @@ function stockHint(r){
 }
 function viewStock(){
   try{sessionStorage.setItem('stk_t',stkToken())}catch(e){}
-  return[el('iframe',{src:'../stock-test/?embed=1',title:'Stock',allow:'camera',style:'width:100%;height:calc(100vh - 170px);min-height:560px;border:0;border-radius:12px;background:var(--bg)'})];
+  return[el('iframe',{src:STOCK_PAGE,title:'Stock',allow:'camera',style:'width:100%;height:calc(100vh - 170px);min-height:560px;border:0;border-radius:12px;background:var(--bg)'})];
 }
 
 /* low stock alert at the top of the admin pages: items at or below their "Low alert at" number */
@@ -68,3 +69,4 @@ function fillStockBanner(b){
     (few.length?'<br>Low: '+few.map(i=>nm(i)+' '+av(i)).join(', '):'')+
     '<br><span style="font-size:12px;opacity:.8">Tap to open Stock</span>';
 }
+/* ===== Couplo Stock add-on END ===== */

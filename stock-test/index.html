@@ -125,7 +125,7 @@ async function call(action,data){
 function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>e.hidden=true,2600)}
 function idle(){clearTimeout(idleT);idleT=setTimeout(lock,15*60*1000)}
 ['click','keydown','touchstart'].forEach(ev=>addEventListener(ev,idle,{passive:true}));
-function lock(){token='';sessionStorage.removeItem('stk_t');me=null;edits={};$('#app').hidden=true;$('#login').hidden=false;$('#inPin').value=''}
+function lock(){token='';sessionStorage.removeItem('stk_t');me=null;edits={};$('#app').hidden=true;$('#login').hidden=false;const ip=$('#inPin');if(ip)ip.value=''}
 
 /* ---------- login ---------- */
 function setMode(m){mode=m;$('#mOwner').classList.toggle('on',m==='owner');$('#mStaff').classList.toggle('on',m==='staff');$('#fId').hidden=m!=='staff';$('#pinLbl').textContent=m==='staff'?'Your PIN':'Admin PIN'}

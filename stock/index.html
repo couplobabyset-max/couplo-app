@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Couplo Stock</title>
+<meta name="theme-color" content="#511F52">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#F3F5F7;--surface:#fff;--sunk:#E8ECF0;--ink:#1C2630;--muted:#5B6874;--line:#D5DCE2;--accent:#511F52;--accent-ink:#fff;--accent-soft:#F1E6F1;
+--ok:#1F7A55;--ok-soft:#DDF1E7;--warn:#9A5B00;--warn-soft:#FBEBD0;--bad:#B3261E;--bad-soft:#FBE3E1;
+--fd:"Familjen Grotesk","Helvetica Neue",Arial,sans-serif;--fb:"Figtree","Segoe UI",system-ui,sans-serif;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#11161B;--surface:#1A2128;--sunk:#232C34;--ink:#E8EDF1;--muted:#9AA6B1;--line:#2E3943;--accent:#D2A6D3;--accent-ink:#2A0F2B;--accent-soft:#3A2440;
+--ok:#5CCB98;--ok-soft:#173528;--warn:#F0B35C;--warn-soft:#3A2B14;--bad:#F2867E;--bad-soft:#3A1A18;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--fb);padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:var(--fd);margin:0;letter-spacing:-.01em}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
+.top h1{font-size:19px;flex:1}.top small{opacity:.8;font-size:12px}
+.tag{font-size:11px;font-weight:600;background:#ffffff33;border-radius:99px;padding:2px 8px}
+.wrap{max-width:720px;margin:0 auto;padding:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big{font:700 30px/1 var(--fd)}.lbl{color:var(--muted);font-size:13px}
+.sec{margin:18px 2px 8px;font:600 13px var(--fd);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.sup{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:8px}
+.sup b{flex:1;font-family:var(--fd);font-size:16px}.sup .n{font:700 20px var(--fd)}
+.row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .nm{flex:1;min-width:0}.row .nm div{font-weight:600}.row .nm span{color:var(--muted);font-size:13px}
+.pill{font-size:12px;font-weight:600;border-radius:99px;padding:2px 8px;background:var(--sunk);color:var(--muted);white-space:nowrap}
+.pill.low{background:var(--warn-soft);color:var(--warn)}.pill.zero{background:var(--bad-soft);color:var(--bad)}
+.qty{text-align:right;min-width:64px}.qty b{font:700 18px var(--fd)}.qty span{display:block;font-size:12px;color:var(--muted)}
+.num{width:64px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:center;font:600 17px var(--fd)}
+.num.ch{border-color:var(--accent);background:var(--accent-soft)}
+.numcol{text-align:center;font-size:11px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-weight:600}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.btn.full{width:100%}
+.btn:disabled{opacity:.5}
+.field{display:block;margin-bottom:12px}.field span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.field input,.field select,.field textarea{width:100%;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px}
+.field textarea{height:70px;padding:10px 12px}
+.search{width:100%;height:46px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:0 14px;margin-bottom:10px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px;scrollbar-width:none}
+.chip{flex:none;height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav button{flex:1;height:62px;border:0;background:none;font-size:12px;font-weight:600;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.nav button.on{color:var(--accent)}.nav svg{width:22px;height:22px}
+.bar{position:fixed;left:0;right:0;bottom:calc(62px + env(safe-area-inset-bottom));z-index:6;background:var(--surface);border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center}
+.bar .lbl{flex:1}
+.ov{position:fixed;inset:0;z-index:9;background:#0007;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));z-index:10;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;max-width:90vw}
+.login{max-width:380px;margin:12vh auto;padding:0 18px}
+.seg{display:flex;background:var(--sunk);border-radius:12px;padding:4px;margin-bottom:14px}
+.seg button{flex:1;height:38px;border:0;border-radius:9px;background:none;font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--ink)}
+.err{color:var(--bad);font-size:14px;min-height:20px}
+.hist{font-size:14px;padding:8px 0;border-bottom:1px solid var(--line)}.hist span{color:var(--muted);font-size:12px}
+.note{background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+#scan{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
+#scan video{flex:1;width:100%;object-fit:cover}
+#scan .frame{position:absolute;left:50%;top:42%;width:64vw;height:64vw;max-width:320px;max-height:320px;transform:translate(-50%,-50%);border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 999px #0006}
+#scan .sb{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;color:#fff}
+#print{display:none}
+@media print{body{padding:0;background:#fff}body>*:not(#print){display:none!important}#print{display:block}}
+.lab{display:inline-flex;vertical-align:top;border:1px dashed #999;padding:6px;margin:0;gap:6px;align-items:center;color:#000;font-family:var(--fb);overflow:hidden;break-inside:avoid}
+.lab svg{flex:none}
+.bl{width:49%;height:128mm;flex-direction:column;justify-content:flex-start;padding:10mm}
+.bl h1{font:700 64px/1 var(--fd)}
+.il{width:33%;height:37mm}
+.qtyrow{display:flex;align-items:center;gap:10px;justify-content:center;margin:14px 0}
+.qtyrow button{width:54px;height:54px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:24px}
+.qtyrow input{width:110px;height:54px;text-align:center;font:700 26px var(--fd);border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+</style>
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <h1 style="font-size:26px;margin-bottom:4px">Couplo Stock</h1>
+  <p class="lbl" style="margin:0 0 18px">Same PIN as the Couplo app</p>
+  <div class="seg"><button id="mOwner" class="on">Owner</button><button id="mStaff">Staff</button></div>
+  <label class="field" id="fId" hidden><span>Staff ID</span><input id="inId" autocomplete="username" autocapitalize="off"></label>
+  <label class="field"><span id="pinLbl">Admin PIN</span><input id="inPin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+  <div class="err" id="lErr"></div>
+  <button class="btn pri full" id="lGo">Open</button>
+</div>
+
+<div id="app" hidden>
+  <div class="top"><h1>Couplo Stock</h1><small id="who"></small><button id="lock" style="background:none;border:0;color:inherit;font-size:13px;font-weight:600">Lock</button></div>
+  <div class="wrap" id="view"></div>
+  <div class="bar" id="saveBar" hidden><div class="lbl" id="saveLbl"></div><button class="btn" id="undoAll">Clear</button><button class="btn pri" id="saveCount">Save</button></div>
+  <nav class="nav">
+    <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>Home</button>
+    <button data-v="count"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01"/></svg>Count</button>
+    <button id="scanBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg>Scan</button>
+    <button data-v="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Items</button>
+    <button data-v="buy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.4 11.2a2 2 0 002 1.6h7.7a2 2 0 002-1.5L21 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg>Buy</button>
+  </nav>
+</div>
+
+<div id="scan" hidden><video id="cam" playsinline muted></video><div class="frame"></div><div class="sb"><div style="flex:1;font-weight:600" id="scanMsg">Point at the box or packet label</div><button class="btn" id="scanClose">Close</button></div></div>
+<div id="print"></div>
+<div class="ov" id="ov" hidden><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const API='https://ikogfuvgtsxqaqhveujo.supabase.co/functions/v1/stock-api';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CATS=['Premium','Hand work','Affordable','T-shirt','Codset','Skirt','Accessory','Packing'];
+let token=sessionStorage.getItem('stk_t')||'', me=null, items=[], suppliers=[], view='home', supFilter='', catFilter='', q='', edits={}, mode='owner', idleT;
+
+async function call(action,data){
+  const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,adminPin:token,...(data||{})})});
+  const j=await r.json(); if(!j.ok) throw new Error(j.error||'Server error'); return j;
+}
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>e.hidden=true,2600)}
+function idle(){clearTimeout(idleT);idleT=setTimeout(lock,15*60*1000)}
+['click','keydown','touchstart'].forEach(ev=>addEventListener(ev,idle,{passive:true}));
+function lock(){token='';sessionStorage.removeItem('stk_t');me=null;edits={};$('#app').hidden=true;$('#login').hidden=false;const ip=$('#inPin');if(ip)ip.value=''}
+
+/* ---------- login ---------- */
+function setMode(m){mode=m;$('#mOwner').classList.toggle('on',m==='owner');$('#mStaff').classList.toggle('on',m==='staff');$('#fId').hidden=m!=='staff';$('#pinLbl').textContent=m==='staff'?'Your PIN':'Admin PIN'}
+$('#mOwner').onclick=()=>setMode('owner');$('#mStaff').onclick=()=>setMode('staff');
+$('#inPin').onkeydown=e=>{if(e.key==='Enter')$('#lGo').click()};
+$('#lGo').onclick=async()=>{
+  const pin=$('#inPin').value.trim();if(!pin)return;
+  token=mode==='staff'?'m:'+$('#inId').value.trim()+':'+pin:pin;
+  $('#lGo').disabled=true;$('#lErr').textContent='';
+  try{await start()}catch(e){token='';$('#lErr').textContent=e.message}
+  $('#lGo').disabled=false;
+};
+async function start(){
+  const w=await call('me'); const j=await call('overview');
+  if(w.who.role!=='viewer')setTimeout(()=>call('sync').then(k=>{if(!k.skipped&&!Object.keys(edits).length){items=k.items;render()}}).catch(()=>{}),50);
+  me=w.who; items=j.items; suppliers=j.suppliers;
+  sessionStorage.setItem('stk_t',token);
+  $('#who').textContent=me.name+(me.role==='viewer'?' · view only':'');
+  document.querySelector('.nav button[data-v=count]').hidden=me.role==='viewer';
+  document.querySelector('.nav button[data-v=buy]').hidden=me.role==='viewer';$('#login').hidden=true;$('#app').hidden=false;idle();render();
+}
+$('#lock').onclick=lock;
+document.querySelectorAll('.nav button[data-v]').forEach(b=>b.onclick=()=>{
+  if(Object.keys(edits).length&&b.dataset.v!=='count'&&!confirmLeave())return;
+  view=b.dataset.v;document.querySelectorAll('.nav button[data-v]').forEach(x=>x.classList.toggle('on',x===b));render();scrollTo(0,0)});
+function confirmLeave(){toast('Save or clear your count first');return false}
+
+/* ---------- helpers ---------- */
+const label=i=>i.name+(i.size?' · '+i.size:'');
+const tot=i=>(i.storage||0)+(i.production||0);
+const avail=i=>tot(i)-(i.booked||0);
+const PK=10; /* pieces in one packet */
+const pkI=(i,n)=>i&&i.unit==='g'?((n||0)/1000).toFixed(2).replace(/\.?0+$/,'')+' kg':pk(n);
+const pk=n=>{n=n||0;const p=Math.floor(n/PK),r=n%PK;return p?`${p} packet${p>1?'s':''}${r?' + '+r+' loose':''}`:`${n} loose`};
+function lowState(i){const t=avail(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
+function filtered(){const s=q.toLowerCase();return items.filter(i=>i.active&&(!supFilter||i.supplier_id===supFilter)&&(!catFilter||i.category===catFilter)&&(!s||label(i).toLowerCase().includes(s)||(i.supplier||'').toLowerCase().includes(s)||(i.box||'').toLowerCase()===s||(i.prod_box||'').toLowerCase()===s))}
+function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on':''}" data-c="">All</button>${CATS.map(c=>`<button class="chip ${catFilter===c?'on':''}" data-c="${c}">${c}</button>`).join('')}</div>`}
+function bindChips(){document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{catFilter=b.dataset.c;render()})}
+
+/* ---------- views ---------- */
+function render(){({home:vHome,count:vCount,items:vItems,buy:vBuy})[view]();saveBar()}
+
+function vHome(){
+  const act=items.filter(i=>i.active&&i.category!=='Packing');
+  const st=act.reduce((a,i)=>a+(i.storage||0),0), pr=act.reduce((a,i)=>a+(i.production||0),0), bk=act.reduce((a,i)=>a+(i.booked||0),0);
+  const low=items.filter(i=>i.active&&lowState(i)==='low'), zero=items.filter(i=>i.active&&lowState(i)==='zero');
+  const counted=items.some(i=>tot(i)>0);if(me.role==='viewer'&&view==='count')view='home';
+  const bySup=suppliers.map(s=>{const its=items.filter(i=>i.active&&i.supplier_id===s.id);return{...s,n:its.length,q:its.reduce((a,i)=>a+tot(i),0)}}).filter(s=>s.n);
+  $('#view').innerHTML=`
+   ${counted||me.role==='viewer'?'':`<div class="note">No stock counted yet. Go to <b>Count</b> and enter today's opening stock.</div>`}
+   <div class="grid2"><div class="card"><div class="lbl">Storage room</div><div class="big">${st}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${pr}</div></div></div>
+   <div class="grid2" style="margin-top:10px"><div class="card"><div class="lbl">Booked (not dispatched)</div><div class="big">${bk}</div></div><div class="card"><div class="lbl">Available to sell</div><div class="big">${st+pr-bk}</div></div></div>
+   ${counted&&low.length?`<div class="sec">Running low · ${low.length}</div><div class="card">${low.map(rowHtml).join('')}</div>`:''}
+   <div class="sec">Stock by supplier</div>
+   ${bySup.map(s=>`<button class="sup" data-s="${s.id}"><b>${esc(s.name)}</b><span class="lbl">${s.n} items</span><span class="n">${s.q}</span></button>`).join('')}
+   <p class="lbl" style="text-align:center;margin-top:18px">Pieces only · packing material not in the totals</p>`;
+  document.querySelectorAll('.sup').forEach(b=>b.onclick=()=>openSupplier(b.dataset.s));
+  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
+}
+function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${i.unit==='g'?pkI(i,avail(i)):avail(i)}</b><span>${i.booked?`${tot(i)} on shelf · ${i.booked} booked`:`${i.storage||0} · ${i.production||0}`}</span></div></div>`}
+
+function openSupplier(id){
+  const s=suppliers.find(x=>x.id===id), its=items.filter(i=>i.active&&i.supplier_id===id);
+  sheet(`<h2>${esc(s.name)}</h2><p class="lbl" style="margin:4px 0 10px">Storage · Production</p>${its.map(rowHtml).join('')}<button class="btn full" style="margin-top:14px" onclick="closeSheet()">Close</button>`);
+  document.querySelectorAll('#sheet [data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
+}
+
+function vCount(){
+  const list=filtered();
+  const groups=CATS.map(c=>[c,list.filter(i=>i.category===c)]).filter(g=>g[1].length);
+  $('#view').innerHTML=`
+   <input class="search" id="q" placeholder="Search item, supplier or box (S-4)" value="${esc(q)}">
+   ${chips()}
+   <p class="lbl" style="margin:0 0 8px">Type what you counted. Leave a box as it is if it didn't change.</p>
+   ${groups.map(([c,its])=>`<div class="sec">${c}</div><div class="card">${its.map(i=>{const e=edits[i.id]||{};return `<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>
+     <div class="numcol"><input class="num ${e.storage!==undefined?'ch':''}" inputmode="numeric" pattern="[0-9]*" data-id="${i.id}" data-l="storage" value="${e.storage??(i.storage||0)}"><div>Storage</div></div>
+     <div class="numcol"><input class="num ${e.production!==undefined?'ch':''}" inputmode="numeric" pattern="[0-9]*" data-id="${i.id}" data-l="production" value="${e.production??(i.production||0)}"><div>Prod.</div></div></div>`}).join('')}</div>`).join('')}
+   ${list.length?'':'<p class="lbl">Nothing found.</p>'}<div style="height:70px"></div>`;
+  const qi=$('#q');qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;vCount();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
+  bindChips();
+  document.querySelectorAll('.num').forEach(inp=>{
+    inp.onfocus=()=>inp.select();
+    inp.oninput=()=>{const it=items.find(x=>x.id===inp.dataset.id),l=inp.dataset.l,v=inp.value.replace(/\D/g,'');inp.value=v;
+      edits[it.id]=edits[it.id]||{};
+      if(v===''||+v===(it[l]||0))delete edits[it.id][l];else edits[it.id][l]=+v;
+      if(!Object.keys(edits[it.id]).length)delete edits[it.id];
+      inp.classList.toggle('ch',edits[it.id]?.[l]!==undefined);saveBar()};
+  });
+}
+function saveBar(){const n=Object.keys(edits).length;$('#saveBar').hidden=!(view==='count'&&n);$('#saveLbl').innerHTML=`<b>${n}</b> item${n>1?'s':''} changed`}
+$('#undoAll').onclick=()=>{edits={};render()};
+$('#saveCount').onclick=()=>{
+  const n=Object.keys(edits).length, first=!items.some(i=>tot(i)>0);
+  sheet(`<h2>Save count</h2><p class="lbl" style="margin:6px 0 14px">${n} item${n>1?'s':''} will be updated. This is saved in the stock history and can't be deleted.</p>
+   <label class="field"><span>Note ${first?'(optional)':'(why it changed)'}</span><textarea id="cNote">${first?'Opening stock':''}</textarea></label>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Back</button><button class="btn pri" id="cGo">Save</button></div>`);
+  $('#cGo').onclick=async()=>{
+    $('#cGo').disabled=true;
+    try{const j=await call('setCounts',{note:$('#cNote').value,counts:Object.entries(edits).map(([item_id,v])=>({item_id,...v}))});
+      items=j.items;edits={};closeSheet();toast('Saved');render()}
+    catch(e){toast(e.message);$('#cGo').disabled=false}
+  };
+};
+
+function vItems(){
+  const list=filtered();
+  $('#view').innerHTML=`<input class="search" id="q" placeholder="Search item or supplier" value="${esc(q)}">${chips()}
+   <div class="card">${list.map(rowHtml).join('')||'<p class="lbl">Nothing found.</p>'}</div>
+   <button class="btn full" style="margin-top:14px" id="labBtn">🏷 Print labels</button>
+   ${me.role==='owner'?'<button class="btn full" style="margin-top:10px" id="addIt">+ Add item</button><button class="btn full" style="margin-top:10px" id="supBtn">Suppliers · edit names</button>':''}`;
+  const qi=$('#q');qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;vItems();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
+  bindChips();
+  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
+  if($('#addIt'))$('#addIt').onclick=()=>editItem({category:catFilter||'Premium',active:true});
+  $('#labBtn').onclick=labelsSheet;
+  if($('#supBtn'))$('#supBtn').onclick=suppliersSheet;
+}
+
+async function openItem(id){
+  const i=items.find(x=>x.id===id);
+  sheet(`<h2>${esc(label(i))}</h2><p class="lbl" style="margin:4px 0 12px">${esc(i.supplier||'')} · ${esc(i.category)}${i.note?' · '+esc(i.note):''}</p>
+   ${i.booked?`<div class="note" style="background:var(--accent-soft);color:var(--ink)"><b>${i.booked}</b> booked in orders not yet dispatched · <b>${avail(i)}</b> available to sell</div>`:''}
+   <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div><div class="lbl" style="margin-top:4px">${pkI(i,i.storage)}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div><div class="lbl" style="margin-top:4px">${pkI(i,i.production)}</div></div></div>
+   <p class="lbl" style="margin:12px 0 0">Box: <b>${esc(i.box||'–')}</b> · Production box: <b>${esc(i.prod_box||'–')}</b></p>
+   ${me.role!=='viewer'?`<div class="grid2" style="margin-top:12px"><button class="btn pri" id="acRecv">+ Received</button><button class="btn" id="acMove">Move ⇄</button></div><button class="btn full" style="margin-top:10px" id="acLab">🏷 Print labels for this item</button>`:''}
+   ${me.role==='owner'?`<p class="lbl" style="margin:12px 0 0">Purchase rate: <b>${i.purchase_rate!=null?'₹'+(+i.purchase_rate):'not set'}</b> · Low alert at: <b>${(i.min_storage||0)+(i.min_production||0)||'not set'}</b></p>`:''}
+   <div class="sec">History</div><div id="hist" class="lbl">Loading…</div>
+   <div class="grid2" style="margin-top:14px">${me.role==='owner'?'<button class="btn" id="edIt">Edit</button>':'<span></span>'}<button class="btn" onclick="closeSheet()">Close</button></div>`);
+  if($('#edIt'))$('#edIt').onclick=()=>editItem(i);
+  if($('#acRecv'))$('#acRecv').onclick=()=>qtySheet(i,'receive');
+  if($('#acMove'))$('#acMove').onclick=()=>qtySheet(i,'transfer');
+  if($('#acLab'))$('#acLab').onclick=()=>itemLabels(i,1);
+  try{const j=await call('history',{item_id:id});const L={storage:'Storage',production:'Production',supplier:'Supplier',customer:'Sold (dispatched)',damage:'Damage',loss:'Count difference'};
+    $('#hist').innerHTML=j.rows.length?j.rows.map(r=>{const inn=r.to_loc==='storage'||r.to_loc==='production';return `<div class="hist"><b>${inn?'+':'−'}${r.qty}</b> ${L[inn?r.to_loc:r.from_loc]||''} · ${esc(r.kind)}${r.ref?' · '+esc(r.ref):''}${r.note?' · '+esc(r.note):''}<br><span>${new Date(r.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${esc(r.by_name)}</span></div>`}).join(''):'No changes yet.'}
+  catch(e){$('#hist').textContent=e.message}
+}
+function editItem(i){
+  sheet(`<h2>${i.id?'Edit item':'New item'}</h2><div style="height:12px"></div>
+   <label class="field"><span>Name</span><input id="eN" value="${esc(i.name||'')}"></label>
+   <div class="grid2"><label class="field"><span>Size</span><input id="eS" value="${esc(i.size||'')}"></label>
+   <label class="field"><span>Category</span><select id="eC">${CATS.map(c=>`<option ${c===i.category?'selected':''}>${c}</option>`).join('')}</select></label></div>
+   <label class="field"><span>Supplier</span><select id="eSu">${suppliers.map(s=>`<option value="${s.id}" ${s.id===i.supplier_id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+   <div class="grid2"><label class="field"><span>Purchase rate ₹</span><input id="eR" inputmode="decimal" value="${i.purchase_rate??''}"></label>
+   <label class="field"><span>Low alert at (pcs)</span><input id="eM" inputmode="numeric" value="${(i.min_storage||0)+(i.min_production||0)||''}"></label></div>
+   <div class="grid2"><label class="field"><span>Box (storage)</span><input id="eB" value="${esc(i.box||'')}" placeholder="S-1"></label>
+   <label class="field"><span>Production box</span><input id="eP" value="${esc(i.prod_box||'')}" placeholder="P-1"></label></div>
+   ${i.unit==='g'?`<label class="field"><span>Grams used per affordable order</span><input id="ePO" inputmode="numeric" value="${i.per_order||''}" placeholder="weigh 10 covers ÷ 10"></label>`:''}
+   <label class="field"><span>Note</span><input id="eNo" value="${esc(i.note||'')}"></label>
+   ${i.id?`<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" id="eA" ${i.active?'checked':''}> In use</label>`:''}
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="eGo">Save</button></div>`);
+  $('#eGo').onclick=async()=>{
+    $('#eGo').disabled=true;
+    try{const j=await call('saveItem',{item:{id:i.id,name:$('#eN').value,size:$('#eS').value,category:$('#eC').value,supplier_id:$('#eSu').value,purchase_rate:$('#eR').value,min_storage:+$('#eM').value||0,min_production:0,note:$('#eNo').value,...($('#ePO')?{per_order:$('#ePO').value}:{}),box:$('#eB').value,prod_box:$('#eP').value,sort:i.sort,active:i.id?$('#eA').checked:true}});
+      items=j.items;closeSheet();toast('Saved');render()}
+    catch(e){toast(e.message);$('#eGo').disabled=false}
+  };
+}
+
+/* ---------- buy: orders to suppliers ---------- */
+let POS=null,USED={},USED_DAYS=30;
+const ceil10=n=>Math.ceil(n/PK)*PK;
+async function loadPOs(){const j=await call('pos');POS=j.pos;USED=j.used||{};USED_DAYS=j.usedDays||30;return j}
+function poState(p){const o=p.lines.reduce((a,l)=>a+l.qty_ordered,0),r=p.lines.reduce((a,l)=>a+Math.min(l.qty_received,l.qty_ordered),0);
+  return{o,r,label:p.status==='cancelled'?'Cancelled':p.status==='done'?(r>=o?'Received':'Closed'):r?'Part received':'Waiting'}}
+function vBuy(){
+  if(!POS){$('#view').innerHTML='<p class="lbl">Loading orders…</p>';loadPOs().then(()=>view==='buy'&&vBuy()).catch(e=>toast(e.message));return}
+  const open=POS.filter(p=>p.status==='open'),old=POS.filter(p=>p.status!=='open');
+  const card=p=>{const st=poState(p);return `<button class="sup" data-po="${p.id}"><b>${esc(p.po_no)} · ${esc(p.supplier)}<br><span class="lbl" style="font-weight:400">${new Date(p.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} · ${st.r} of ${st.o} received</span></b><span class="pill ${st.label==='Waiting'?'low':''}">${st.label}</span></button>`};
+  $('#view').innerHTML=`<button class="btn pri full" id="newPO">+ New order to supplier</button>
+   <div class="sec">Waiting to come · ${open.length}</div>${open.map(card).join('')||'<p class="lbl">No open orders.</p>'}
+   ${old.length?`<div class="sec">Last 45 days</div>${old.map(card).join('')}`:''}`;
+  $('#newPO').onclick=()=>newPO();
+  document.querySelectorAll('[data-po]').forEach(b=>b.onclick=()=>openPO(POS.find(p=>String(p.id)===b.dataset.po)));
+}
+const onOrder=id=>(POS||[]).filter(p=>p.status==='open').flatMap(p=>p.lines).filter(l=>l.item_id===id).reduce((a,l)=>a+Math.max(0,l.qty_ordered-l.qty_received),0);
+function suggest(i){const month=(USED[i.id]||0)*30/Math.max(7,USED_DAYS),av=avail(i)+onOrder(i.id),min=(i.min_storage||0)+(i.min_production||0);
+  let need=month*1.15-av;if(need<=0&&av<=min)need=min*2-av;return need>0?ceil10(need):0}
+function newPO(sup){
+  const sups=suppliers.filter(x=>x.active!==false&&items.some(i=>i.active&&i.supplier_id===x.id&&i.unit!=='g'));
+  sup=sup||sups[0]?.id;const its=items.filter(i=>i.active&&i.supplier_id===sup);
+  sheet(`<h2>New order to supplier</h2><div class="chips" style="margin-top:10px">${sups.map(x=>`<button class="chip ${x.id===sup?'on':''}" data-s="${x.id}">${esc(x.name)}</button>`).join('')}</div>
+   <p class="lbl" style="margin:4px 0 8px">Suggested = last month's use + 15% − what you have, in packets of ${PK}. Change any number.</p>
+   ${its.map(i=>`<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>Have ${avail(i)}${onOrder(i.id)?' · '+onOrder(i.id)+' on order':''} · used ${USED[i.id]||0} in ${Math.min(30,USED_DAYS)} days</span></div><input class="num" inputmode="numeric" data-po-i="${i.id}" value="${suggest(i)||''}" placeholder="0"></div>`).join('')}
+   <label class="field" style="margin-top:12px"><span>Note (optional)</span><input id="poNote"></label>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="poGo">Save order</button></div>`);
+  document.querySelectorAll('#sheet [data-s]').forEach(b=>b.onclick=()=>newPO(b.dataset.s));
+  $('#poGo').onclick=async()=>{const lines=[...document.querySelectorAll('[data-po-i]')].map(x=>({item_id:x.dataset.poI,qty:+x.value||0})).filter(l=>l.qty>0);
+    if(!lines.length){toast('Put a number for at least one item');return}
+    $('#poGo').disabled=true;
+    try{const j=await call('savePO',{supplier_id:sup,lines,note:$('#poNote').value});toast(j.po_no+' saved');await loadPOs();render();
+      const p=POS.find(x=>x.po_no===j.po_no);if(p)openPO(p)}
+    catch(e){toast(e.message);$('#poGo').disabled=false}};
+}
+function poText(p){return `Couplo order ${p.po_no}\n${p.lines.map(l=>`${l.name}${l.size?' '+l.size:''}: ${l.qty_ordered}`).join('\n')}${p.note?'\n'+p.note:''}`}
+function openPO(p){
+  const st=poState(p),isOpen=p.status==='open';
+  sheet(`<h2>${esc(p.po_no)} · ${esc(p.supplier)}</h2><p class="lbl" style="margin:6px 0 10px">${new Date(p.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} · by ${esc(p.by_name)} · ${st.label}</p>
+   <div class="row" style="font-size:12px;color:var(--muted)"><div class="nm">Item</div><div style="width:58px;text-align:center">Ordered</div><div style="width:58px;text-align:center">Came</div>${isOpen?'<div style="width:64px;text-align:center">Now</div>':''}</div>
+   ${p.lines.map(l=>{const pend=Math.max(0,l.qty_ordered-l.qty_received);return `<div class="row"><div class="nm"><div>${esc(l.name)}${l.size?' '+esc(l.size):''}</div>${pend&&isOpen?`<span>${pend} still to come</span>`:''}</div>
+     <div style="width:58px;text-align:center;font-weight:600">${l.qty_ordered}</div><div style="width:58px;text-align:center;font-weight:600;color:${l.qty_received>=l.qty_ordered?'var(--ok)':'var(--warn)'}">${l.qty_received}</div>
+     ${isOpen?`<input class="num" inputmode="numeric" data-rc="${l.item_id}" value="" placeholder="${pend||0}" ${pend?'':'disabled'}>`:''}</div>`}).join('')}
+   ${isOpen?`<p class="lbl" style="margin:8px 0">Type how many pieces came today, then Save. (Scanning a packet and + Received also counts here.)</p>
+   <button class="btn pri full" id="rcGo">Save what came</button>`:''}
+   <div class="grid2" style="margin-top:10px"><button class="btn" id="poWa">Send on WhatsApp</button>${isOpen?'<button class="btn" id="poClose">Close order</button>':'<span></span>'}</div>
+   <button class="btn full" style="margin-top:10px" onclick="closeSheet()">Close</button>`);
+  $('#poWa').onclick=()=>window.open('https://wa.me/?text='+encodeURIComponent(poText(p)),'_blank');
+  if(!isOpen)return;
+  $('#poClose').onclick=async()=>{if(!confirmClose.call(null,p))return;try{await call('closePO',{id:p.id});await loadPOs();closeSheet();render();toast('Order closed')}catch(e){toast(e.message)}};
+  $('#rcGo').onclick=async()=>{const got=[...document.querySelectorAll('[data-rc]')].map(x=>({id:x.dataset.rc,q:+x.value||0})).filter(x=>x.q>0);
+    if(!got.length){toast('Type how many came');return}
+    $('#rcGo').disabled=true;
+    try{let j;for(const g of got)j=await call('receive',{item_id:g.id,qty:g.q,po_id:p.id,to:'storage',note:p.po_no});
+      items=j.items;await loadPOs();render();const np=POS.find(x=>x.id===p.id);toast('Saved');
+      const pk=got.reduce((a,g)=>a+Math.ceil(g.q/PK),0);
+      sheet(`<h2>Saved</h2><p class="lbl" style="margin:6px 0 14px">${got.length} item${got.length>1?'s':''} added to the storage room. Print ${pk} packet labels now?</p>
+        <div class="grid2"><button class="btn" id="lbNo">Not now</button><button class="btn pri" id="lbYes">Print labels</button></div>`);
+      $('#lbNo').onclick=()=>np?openPO(np):closeSheet();
+      $('#lbYes').onclick=()=>printLabels('item',got.flatMap(g=>{const it=items.find(x=>x.id===g.id);return it?Array(Math.ceil(g.q/PK)).fill(it):[]}),1,1);
+    }catch(e){toast(e.message);$('#rcGo').disabled=false}};
+}
+function confirmClose(p){const st=poState(p);return st.r>=st.o||window.confirm(`${st.o-st.r} pieces have not come. Close this order anyway?`)}
+/* ---------- receive / move ---------- */
+function qtySheet(i,act){
+  const isR=act==='receive';
+  sheet(`<h2>${isR?'Received':'Move'} · ${esc(label(i))}</h2>
+   <p class="lbl" style="margin:6px 0 0">${isR?'New pieces from '+esc(i.supplier||'supplier'):'Storage '+(i.storage||0)+' · Production '+(i.production||0)}</p>
+   ${isR?`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">To storage</button><button data-w="production">To production</button></div>`
+        :`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">Storage → Production</button><button data-w="production">Production → Storage</button></div>`}
+   ${i.unit==='g'?`<div class="seg" id="unitSeg"><button class="on" data-u="kg">kg</button><button data-u="pc">grams</button></div>`
+     :`<div class="seg" id="unitSeg"><button class="on" data-u="pk">Packets (${PK} pcs)</button><button data-u="pc">Loose pieces</button></div>`}
+   <div class="qtyrow"><button id="qm">−</button><input id="qv" inputmode="numeric" value="1"><button id="qp">+</button></div>
+   <div class="chips" style="justify-content:center">${[1,2,5,10,20].map(n=>`<button class="chip" data-n="${n}">${n}</button>`).join('')}</div>
+   <p class="lbl" style="text-align:center;margin:0 0 12px" id="qEq"></p>
+   <label class="field"><span>Note (optional)</span><input id="qn"></label>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="qGo">Save</button></div>`);
+  let w='storage';
+  document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(b=>b.onclick=()=>{w=b.dataset.w;document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(x=>x.classList.toggle('on',x===b))});
+  let u=i.unit==='g'?'kg':'pk';const v=$('#qv'),pcs=()=>Math.round((+v.value||0)*(u==='pk'?PK:u==='kg'?1000:1)),eq=()=>$('#qEq').textContent='= '+pcs()+(i.unit==='g'?' grams':' pieces');
+  document.querySelectorAll('#unitSeg button').forEach(b=>b.onclick=()=>{u=b.dataset.u;document.querySelectorAll('#unitSeg button').forEach(x=>x.classList.toggle('on',x===b));eq()});
+  $('#qm').onclick=()=>{v.value=Math.max(1,(+v.value||0)-1);eq()};$('#qp').onclick=()=>{v.value=(+v.value||0)+1;eq()};v.oninput=eq;
+  document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>{v.value=b.dataset.n;eq()});eq();
+  $('#qGo').onclick=async()=>{$('#qGo').disabled=true;
+    try{const n=pcs(),pkts=i.unit==='g'?0:u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;POS=null;closeSheet();toast('Saved');render();
+      if(isR&&pkts)itemLabels(items.find(x=>x.id===i.id)||i,pkts,true)}
+    catch(e){toast(e.message);$('#qGo').disabled=false}};
+}
+/* ---------- scan ---------- */
+function loadJs(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.appendChild(s)})}
+let camStream=null,scanOn=false;
+$('#scanBtn').onclick=async()=>{
+  $('#scan').hidden=false;$('#scanMsg').textContent='Starting camera…';
+  try{
+    let det=null;
+    if('BarcodeDetector' in window){try{det=new BarcodeDetector({formats:['code_128','qr_code']})}catch(e){det=null}}
+    if(!det&&!window.jsQR)await loadJs('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    const v=$('#cam');v.srcObject=camStream;await v.play();scanOn=true;$('#scanMsg').textContent='Point at the barcode on the box or packet';
+    const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+    const tick=async()=>{if(!scanOn)return;
+      if(det&&v.videoWidth){try{const r=await det.detect(v);if(r.length&&gotCode(r[0].rawValue))return}catch(e){}
+        setTimeout(()=>requestAnimationFrame(tick),120);return}
+      if(v.videoWidth){const s=Math.min(v.videoWidth,v.videoHeight,720),r=s/Math.min(v.videoWidth,v.videoHeight);c.width=v.videoWidth*r;c.height=v.videoHeight*r;
+        x.drawImage(v,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),code=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});
+        if(code&&code.data&&gotCode(code.data))return}
+      requestAnimationFrame(tick)};
+    tick();
+  }catch(e){$('#scanMsg').textContent='Camera not available: '+e.message}
+};
+/* handheld barcode scanner: it types the code very fast and presses Enter */
+const itemCode=i=>String(i.id).toUpperCase();
+let wedge='',wedgeT=0;
+document.addEventListener('keydown',e=>{
+  if(!me||e.ctrlKey||e.metaKey||e.altKey)return;
+  const now=Date.now(),fast=now-wedgeT<45;wedgeT=now;
+  if(e.key==='Enter'){const c=wedge;wedge='';
+    if(c.length>=3&&fast){e.preventDefault();const a=document.activeElement;
+      if(a&&a.tagName==='INPUT'&&a.value.endsWith(c))a.value=a.value.slice(0,-c.length);
+      if(!$('#scan').hidden)stopScan();gotCode(c)}
+    return}
+  if(e.key.length===1){wedge=fast?wedge+e.key:e.key}else wedge='';
+},true);
+function stopScan(){scanOn=false;if(camStream)camStream.getTracks().forEach(t=>t.stop());camStream=null;$('#scan').hidden=true}
+$('#scanClose').onclick=stopScan;
+function gotCode(t){
+  t=String(t).trim().replace(/^CPL:[BI]:/i,'');
+  const isBox=items.some(x=>(x.box||'').toUpperCase()===t.toUpperCase()||(x.prod_box||'').toUpperCase()===t.toUpperCase()),it0=items.find(x=>x.id.toLowerCase()===t.toLowerCase());
+  const m=isBox?[0,'B',t.toUpperCase()]:it0?[0,'I',it0.id]:null;
+  if(!m){if(!$('#scan').hidden)$('#scanMsg').textContent='Not a Couplo label – try again';else toast('Unknown code: '+t);return false}
+  stopScan();if(navigator.vibrate)navigator.vibrate(60);
+  if(m[1]==='B'){q=m[2];catFilter='';view=me.role==='viewer'?'items':'count';
+    document.querySelectorAll('.nav button[data-v]').forEach(x=>x.classList.toggle('on',x.dataset.v===view));render();toast('Box '+m[2]);return true}
+  const it=items.find(x=>x.id===m[2]);if(!it){toast('Item not found');return true}
+  openItem(it.id);return true;
+}
+/* ---------- labels ---------- */
+function itemLabels(i,n,after){
+  sheet(`<h2>${after?'Print labels for the new packets?':'Print labels'}</h2><p class="lbl" style="margin:6px 0 14px">${esc(label(i))} · one label per packet of ${PK}</p>
+   <div class="grid2"><label class="field"><span>How many labels</span><input id="ilN" inputmode="numeric" value="${n}"></label>
+   <label class="field"><span>Start at label no.</span><input id="ilS" inputmode="numeric" value="1"></label></div>
+   <p class="lbl" style="margin:-4px 0 12px">A4 sheet with 65 labels. Half-used sheet? Put the first empty label number (1–65).</p>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">${after?'Not now':'Cancel'}</button><button class="btn pri" id="ilGo">Print</button></div>`);
+  $('#ilGo').onclick=()=>printLabels('item',[i],Math.min(65,Math.max(1,+$('#ilN').value||1)),Math.min(65,Math.max(1,+$('#ilS').value||1)));
+}
+function suppliersSheet(){
+  const cnt=id=>items.filter(i=>i.active&&i.supplier_id===id).length;
+  sheet(`<h2>Suppliers</h2><p class="lbl" style="margin:6px 0 10px">Tap a name to fix the spelling. Items stay linked.</p>
+   ${suppliers.map(x=>`<div class="row" data-sp="${x.id}" style="cursor:pointer"><div class="nm"><div>${esc(x.name)}</div><span>${cnt(x.id)} items${x.active===false?' · not in use':''}</span></div><span class="lbl">Edit</span></div>`).join('')}
+   <button class="btn pri full" style="margin-top:12px" id="spAdd">+ Add supplier</button>
+   <button class="btn full" style="margin-top:10px" onclick="closeSheet()">Close</button>`);
+  document.querySelectorAll('[data-sp]').forEach(r=>r.onclick=()=>editSupplier(suppliers.find(x=>x.id===r.dataset.sp)));
+  $('#spAdd').onclick=()=>editSupplier({active:true});
+}
+function editSupplier(sp){
+  sheet(`<h2>${sp.id?'Edit supplier':'New supplier'}</h2><div style="height:12px"></div>
+   <label class="field"><span>Name</span><input id="spN" value="${esc(sp.name||'')}"></label>
+   ${sp.id?`<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" id="spA" ${sp.active!==false?'checked':''}> In use</label>`:''}
+   <div class="grid2"><button class="btn" id="spBack">Back</button><button class="btn pri" id="spGo">Save</button></div>`);
+  $('#spBack').onclick=suppliersSheet;
+  $('#spGo').onclick=async()=>{$('#spGo').disabled=true;
+    try{const j=await call('saveSupplier',{supplier:{id:sp.id,name:$('#spN').value,active:sp.id?$('#spA').checked:true}});
+      items=j.items;suppliers=j.suppliers;toast('Saved');render();suppliersSheet()}
+    catch(e){toast(e.message);$('#spGo').disabled=false}};
+}
+function labelsSheet(){
+  const boxes=[...new Set(items.filter(i=>i.active).flatMap(i=>[i.box,i.prod_box]).filter(Boolean))].sort((a,b)=>{const r=x=>/^S-/.test(x)?0:/^P-/.test(x)?1:2;return r(a)-r(b)||(parseInt(a.slice(2))||0)-(parseInt(b.slice(2))||0)||(a<b?-1:1)});
+  sheet(`<h2>Print labels</h2><p class="lbl" style="margin:6px 0 14px">Barcodes. Scan with the barcode scanner, or the Scan button on a phone.</p>
+   <div class="card" style="margin-bottom:10px"><b>Box labels</b><p class="lbl" style="margin:4px 0 10px">One big label per box, with what goes inside. 2 per A4 page.</p>
+   <button class="btn pri full" id="pBox">Print ${boxes.length} box labels</button></div>
+   <div class="card"><b>Packet labels</b><p class="lbl" style="margin:4px 0 10px">Small label for each 10-piece packet. For the A4 sticker sheet with 65 labels (5 × 13, 38 × 21 mm).</p>
+   <label class="field"><span>Which items</span><select id="pCat"><option value="">All items</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+   <div class="grid2"><label class="field"><span>Copies of each</span><input id="pCopies" inputmode="numeric" value="1"></label>
+   <label class="field"><span>Start at label no.</span><input id="pStart" inputmode="numeric" value="1"></label></div>
+   <p class="lbl" style="margin:-4px 0 10px">Half-used sheet? Put the number of the first empty label (counting left to right, 1–65).</p>
+   <button class="btn pri full" id="pItem">Print packet labels</button></div>
+   <button class="btn full" style="margin-top:12px" onclick="closeSheet()">Close</button>`);
+  $('#pBox').onclick=()=>printLabels('box',boxes);
+  $('#pItem').onclick=()=>printLabels('item',items.filter(i=>i.active&&(!$('#pCat').value||i.category===$('#pCat').value)),Math.min(65,Math.max(1,+$('#pCopies').value||1)),Math.min(65,Math.max(1,+$('#pStart').value||1)));
+}
+async function printLabels(kind,list,copies,start){
+  const w=window.open('','_blank');
+  if(!w){toast('Allow pop-ups to print');return}
+  w.document.write('<p style="font:16px sans-serif;padding:20px">Making labels…</p>');
+  try{if(!window.JsBarcode)await loadJs('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js')}catch(e){w.close();toast(e.message);return}
+  const bc=(t,wmm,hmm)=>{const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    JsBarcode(sv,t,{format:'CODE128',width:2,height:60,margin:0,displayValue:false});
+    sv.setAttribute('preserveAspectRatio','none');sv.style.width=wmm+'mm';sv.style.height=hmm+'mm';sv.style.display='block';return sv.outerHTML};
+  let h='';
+  if(kind==='box')h=list.map(b=>{const its=items.filter(i=>i.active&&(i.box===b||i.prod_box===b));
+    return `<div class="lab bl"><div style="width:100%"><div style="font-size:14px;color:#555">${/^P-/.test(b)?'PRODUCTION':/^S-/.test(b)?'STORAGE ROOM':b==='PACK'?'PACKING SECTION':b==='ACC'?'ACCESSORIES':'SECTION'}</div><h1>${esc(b)}</h1>${bc(b,60,16)}<div style="font-size:11px;letter-spacing:2px;margin-top:2px">${esc(b)}</div></div>
+     <div style="margin-top:6mm;font-size:17px;line-height:1.5;width:100%">${its.map(i=>'• '+esc(label(i))).join('<br>')}</div><div style="margin-top:auto;font-size:12px;color:#777">Couplo Stock</div></div>`}).join('');
+  else{ /* A4 65-label sheet: 5 across × 13 down, 38.1 × 21.2 mm, top 10.7 mm, left 4.7 mm, 40.6 mm across */
+    const all=[...Array((start||1)-1).fill(null),...list.flatMap(i=>Array(copies).fill(i))];
+    const pages=[];for(let k=0;k<all.length;k+=65)pages.push(all.slice(k,k+65));
+    h=pages.map(pg=>`<div class="sheet65">${pg.map((i,n)=>{const x=4.7+(n%5)*40.6,y=10.7+Math.floor(n/5)*21.2;
+      return i?`<div class="l65" style="left:${x}mm;top:${y}mm"><div class="t"><b>${esc(i.name)}${i.size?' '+esc(i.size):''}</b><span>${esc(i.box||'')} · ${PK}</span></div>${bc(itemCode(i),34,9.5)}<div class="c">${esc(itemCode(i))}</div></div>`:''}).join('')}</div>`).join('');
+  }
+  const css=`@page{size:A4;margin:${kind==='item'?0:'8mm'}}body{margin:0;font-family:Arial,sans-serif;color:#000}.lab{display:inline-flex;vertical-align:top;border:1px dashed #999;padding:6px;gap:6px;align-items:center;overflow:hidden;box-sizing:border-box;break-inside:avoid}.bl{width:49%;height:128mm;flex-direction:column;justify-content:flex-start;padding:10mm}.bl h1{font:700 64px/1 Arial,sans-serif;margin:0}.bar{padding:10px;text-align:center}@media print{.bar{display:none}}
+   .sheet65{position:relative;width:210mm;height:296mm;page-break-after:always;overflow:hidden}.sheet65:last-child{page-break-after:auto}
+   .l65{position:absolute;width:38.1mm;height:21.2mm;box-sizing:border-box;padding:1.4mm 2mm 1mm;display:flex;flex-direction:column;align-items:center;overflow:hidden;font:7pt/1.15 Arial,sans-serif}
+   .l65 .t{display:flex;justify-content:space-between;width:34mm;margin-bottom:.8mm;white-space:nowrap}.l65 .t b{font-size:7.5pt;overflow:hidden;text-overflow:ellipsis}.l65 .t span{color:#444;margin-left:1mm}
+   .l65 .c{font-size:6pt;letter-spacing:1px;margin-top:.4mm}
+   @media screen{.sheet65{border:1px solid #ccc;margin:0 auto 10px;background:#fff}.l65{outline:1px dashed #ccc}}`;
+  w.document.open();w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Couplo labels</title><style>${css}</style></head><body><div class="bar"><button onclick="print()" style="font-size:18px;padding:10px 24px">Print</button></div>${h}</body></html>`);
+  w.document.close();closeSheet();setTimeout(()=>{try{w.print()}catch(e){}},500);
+}
+function sheet(h){$('#sheet').innerHTML=h;$('#ov').hidden=false}
+function closeSheet(){$('#ov').hidden=true}
+$('#ov').onclick=e=>{if(e.target.id==='ov')closeSheet()};
+
+const EMBED=/embed=1/.test(location.search);
+if(EMBED){document.querySelector('.top').hidden=true;$('#lock').hidden=true;$('#login').innerHTML='<p class="lbl" style="text-align:center">Open the Stock tab again from the Couplo app.</p>'}
+if(token)start().catch(()=>lock());else lock();
+</script>
+</body>
+</html>
