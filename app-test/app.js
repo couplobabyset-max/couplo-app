@@ -3928,7 +3928,7 @@ function mnyDraw(){
     el('button',{class:'btn',type:'button',text:'›',disabled:MNY.ym>=ymOf(new Date()),onclick:()=>step(1)}),
     el('span',{style:'flex:1'}),
     el('button',{class:'btn primary',type:'button',text:'+ Add expense',onclick:()=>mnyEntrySheet(null)}));
-  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['list','Entries'],['up','Upload statement'],['set','Accounts & budget']].map(([v,t])=>
+  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['day','Day check'],['list','Entries'],['up','Upload statement'],['set','Settings']].map(([v,t])=>
     el('button',{type:'button','aria-selected':String(MNY.view===v),text:t,onclick:()=>{MNY.view=v;mnyDraw()}})));
   const body=el('div',{style:'display:flex;flex-direction:column;gap:12px'});
   R.replaceChildren(head,tabs,body);
@@ -3936,6 +3936,7 @@ function mnyDraw(){
   if(MNY.view==='sum')body.append(...mnySummary());
   else if(MNY.view==='list')body.append(...mnyList());
   else if(MNY.view==='up')body.append(...mnyUpload());
+  else if(MNY.view==='day')body.append(...mnyDays());
   else body.append(...mnySettings());
 }
 function mnyBar(v,max){const p=max>0?Math.min(100,Math.round(v/max*100)):0;return el('div',{style:'height:6px;background:var(--sunk);border-radius:4px;overflow:hidden'},el('div',{style:`height:100%;width:${p}%;background:${v>max?'#c0392b':'var(--accent)'}`}))}
@@ -4120,21 +4121,80 @@ function mnyUpload(){
     el('span',{text:((mnyAcc(u.account_id)||{}).name||'')+' · '+(u.from_date?dm(u.from_date)+'–'+dm(u.to_date):'')}),el('span',{class:'hint',text:u.rows_added+' added · '+u.rows_skipped+' skipped · '+u.by_name})))));
   return out;
 }
+/* ---- Day check: for each account and day, does the statement add up, is it tagged, and (A) what to split ---- */
+const MNY_SPLIT={B:44,C:31,D:10,E:10,F:5};
+function mnyDays(){
+  const E=MNY.data.entries.filter(e=>e.source==='statement');
+  const accs=MNY.data.accounts.filter(a=>E.some(e=>e.account_id===a.id));
+  if(!accs.length)return[el('div',{class:'empty',text:'Upload a statement to see the day check.'})];
+  if(!MNY.dayAcc||!accs.find(a=>a.id===MNY.dayAcc))MNY.dayAcc=(accs.find(a=>a.letter==='A')||accs[0]).id;
+  const pill=(on,t,f)=>el('button',{type:'button',text:t,onclick:f,style:`font:600 14px var(--f-body);padding:8px 12px;border-radius:12px;cursor:pointer;border:1px solid ${on?'var(--accent)':'var(--line)'};background:${on?'var(--accent)':'var(--surface)'};color:${on?'var(--accent-ink)':'var(--ink)'}`});
+  const out=[el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...accs.map(a=>pill(MNY.dayAcc===a.id,(a.letter?a.letter+' · ':'')+a.name,()=>{MNY.dayAcc=a.id;mnyDraw()})))];
+  const acc=mnyAcc(MNY.dayAcc),rows=E.filter(e=>e.account_id===acc.id).sort((a,b)=>a.txn_date<b.txn_date?-1:a.txn_date>b.txn_date?1:a.id-b.id);
+  const op=(MNY.data.opening||[]).find(o=>o.account_id===acc.id);
+  let prevClose=op?Number(op.balance):null;
+  const days=[];
+  [...new Set(rows.map(r=>r.txn_date))].forEach(d=>{
+    const R=rows.filter(r=>r.txn_date===d),inn=R.filter(r=>r.dir==='in').reduce((a,r)=>a+Number(r.amount),0),outt=R.filter(r=>r.dir==='out').reduce((a,r)=>a+Number(r.amount),0);
+    const last=[...R].reverse().find(r=>r.balance!=null),close=last?Number(last.balance):null;
+    let open=prevClose;if(open==null&&R[0]&&R[0].balance!=null)open=Number(R[0].balance)+(R[0].dir==='out'?Number(R[0].amount):-Number(R[0].amount));
+    const ok=open!=null&&close!=null&&Math.abs(open+inn-outt-close)<0.5;
+    const untag=R.filter(r=>!r.category_id);
+    const isT=r=>(mnyCat(r.category_id)||{}).grp==='T';
+    const sales=R.filter(r=>r.dir==='in'&&!isT(r)&&!['refundin','otherin'].includes(r.category_id)).reduce((a,r)=>a+Number(r.amount),0);
+    const moved=R.filter(r=>r.dir==='out'&&isT(r)).reduce((a,r)=>a+Number(r.amount),0);
+    days.push({d,R,inn,outt,open,close,ok,untag,sales,moved});prevClose=close;
+  });
+  days.reverse().forEach(x=>{
+    const chk=(MNY.data.daychecks||[]).find(c=>c.account_id===acc.id&&c.day===x.d);
+    const dt=new Date(x.d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+    const p=el('div',{class:'panel',style:'gap:8px'+(chk?';opacity:.75':'')},
+      el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('h3',{text:dt}),
+        chk?el('span',{style:'color:var(--ok);font-weight:700;font-size:13px',text:'✓ Checked · '+chk.by_name}):x.ok&&!x.untag.length?el('span',{style:'color:var(--ok);font-weight:700;font-size:13px',text:'✅ All good'}):el('span',{style:'color:#b4690e;font-weight:700;font-size:13px',text:'⚠ Needs a look'})),
+      el('div',{class:'mono',style:'font-size:14px;line-height:1.6'},
+        el('div',{text:'Opening '+(x.open==null?'—':rs(x.open))}),el('div',{style:'color:#1e7e4a',text:'+ In '+rs(x.inn)+'  ('+x.R.filter(r=>r.dir==='in').length+')'}),
+        el('div',{text:'− Out '+rs(x.outt)+'  ('+x.R.filter(r=>r.dir==='out').length+')'}),el('div',{style:'font-weight:700',text:'= Closing '+(x.close==null?'—':rs(x.close))+(x.ok?'  ✅ matches bank':'  ⚠ does not match')})));
+    if(x.untag.length)p.append(el('button',{type:'button',class:'btn',style:'text-align:left',text:'⚠ '+x.untag.length+(x.untag.length===1?' row':' rows')+' not tagged · tap to tag',onclick:()=>mnyEntrySheet(x.untag[0])}));
+    if(acc.letter==='A'&&x.sales>0){
+      const parts={};let used=0;Object.keys(MNY_SPLIT).forEach(k=>{parts[k]=Math.floor(x.sales*MNY_SPLIT[k]/100);used+=parts[k]});parts.B+=x.sales-used;
+      p.append(el('div',{style:'background:var(--sunk);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px'},
+        el('b',{text:'Split from this day\'s money in: '+rs(x.sales)}),
+        el('div',{class:'mono',style:'display:flex;flex-wrap:wrap;gap:4px 12px'},...Object.keys(parts).map(k=>el('span',{text:k+' '+rs(parts[k])}))),
+        el('span',{class:'hint',style:'font-size:12px',text:'Normal split 44·31·10·10·5. Rows tagged "Transfer between own accounts" are not counted as money in. Moved out as transfers this day: '+rs(x.moved)})));
+    }
+    p.append(el('button',{class:'btn'+(chk?'':' primary'),type:'button',text:chk?'Undo check':'✓ Mark day checked',onclick:async()=>{
+      try{const j=await mnyApi('moneyDayCheck',{account_id:acc.id,day:x.d,undo:!!chk});j._ym=MNY.ym;MNY.data=j;mnyDraw()}catch(e){toast(e.message)}}}));
+    out.push(p);
+  });
+  return out;
+}
 function mnyAccSheet(a){
   const inp=(v,ph)=>el('input',{value:v||'',placeholder:ph,style:'width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
   const n=inp(a&&a.name,'Name you call it, e.g. HDFC Current'),b=inp(a&&a.bank,'Bank, e.g. HDFC'),l=inp(a&&a.last4,'Last 4 digits (optional)');l.inputMode='numeric';l.maxLength=4;
   const act=el('input',{type:'checkbox',style:'width:20px;height:20px;margin:0'});act.checked=!a||a.active;
+  let letter=a&&a.letter||'';const lBox=el('div');
+  const drawL=()=>lBox.replaceChildren(el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...['','A','B','C','D','E','F'].map(k=>el('button',{type:'button',text:k?k+' · '+(k==='A'?'Sales':MON_GRP[k]):'None',onclick:()=>{letter=k;drawL()},
+    style:`font:600 13px var(--f-body);padding:8px 10px;border-radius:10px;cursor:pointer;border:1px solid ${letter===k?'var(--accent)':'var(--line)'};background:${letter===k?'var(--accent)':'var(--surface)'};color:${letter===k?'var(--accent-ink)':'var(--ink)'}`}))));drawL();
   const save=el('button',{class:'btn primary',type:'button',text:'Save',onclick:async()=>{
     if(!n.value.trim()){toast('Type a name');return}
-    save.disabled=true;try{const j=await mnyApi('moneySaveAccount',{account:{id:a&&a.id,name:n.value,bank:b.value,last4:l.value.replace(/\D/g,''),active:act.checked}});j._ym=MNY.ym;MNY.data=j;
+    save.disabled=true;try{const j=await mnyApi('moneySaveAccount',{account:{id:a&&a.id,name:n.value,bank:b.value,last4:l.value.replace(/\D/g,''),active:act.checked,letter}});j._ym=MNY.ym;MNY.data=j;
       if(!a){const nw=j.accounts.find(x=>x.name===n.value.trim());if(nw)MNY.upAcc=nw.id}closeOv();toast('Saved');mnyDraw()}catch(e){toast(e.message);save.disabled=false}}});
-  openOv(el('h2',{text:a?'Edit account':'Add account'}),n,b,l,a?el('label',{style:'display:flex;gap:10px;align-items:center'},act,'In use'):'',el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv}),save));
+  openOv(el('h2',{text:a?'Edit account':'Add account'}),n,b,l,el('div',{style:'display:flex;flex-direction:column;gap:6px'},el('b',{style:'font-size:13px;color:var(--muted)',text:'Cash split letter'}),lBox),a?el('label',{style:'display:flex;gap:10px;align-items:center'},act,'In use'):'',el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv}),save));
 }
 function mnySettings(){
   const out=[el('div',{class:'panel',style:'gap:8px'},el('h3',{text:'Bank accounts'}),
     ...MNY.data.accounts.map(a=>el('button',{type:'button',onclick:()=>mnyAccSheet(a),style:'all:unset;cursor:pointer;display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)'},
-      el('span',{},el('b',{text:a.name}),' ',el('span',{class:'hint',text:[a.bank,a.last4?'··'+a.last4:''].filter(Boolean).join(' ')})),el('span',{class:'hint',text:a.active?'Edit':'Not in use'}))),
+      el('span',{},a.letter?el('b',{style:'background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:1px 7px;margin-right:6px',text:a.letter}):'',el('b',{text:a.name}),' ',el('span',{class:'hint',text:[a.bank,a.last4?'··'+a.last4:''].filter(Boolean).join(' ')})),el('span',{class:'hint',text:a.active?'Edit':'Not in use'}))),
     el('button',{class:'btn',type:'button',text:'+ Add account',onclick:()=>mnyAccSheet(null)}))];
+  /* tag rules: a word in the bank details decides the tag, for every upload */
+  const rp=el('div',{class:'panel',style:'gap:8px'},el('h3',{text:'Auto tag rules'}),el('p',{class:'hint',style:'font-size:13px',text:'If the bank details contain the word, the row gets the tag by itself. Also fixes rows not tagged yet.'}));
+  (MNY.data.rules||[]).forEach(r=>{const c=mnyCat(r.category_id);rp.append(el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;border-top:1px solid var(--line);padding-top:6px'},
+    el('span',{},el('b',{class:'mono',text:r.pattern}),' → '+(c?c.name:r.category_id)),el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'Remove',onclick:async()=>{try{const j=await mnyApi('moneySaveRule',{remove:r.id});j._ym=MNY.ym;MNY.data=j;mnyDraw()}catch(e){toast(e.message)}}})))});
+  const rw=el('input',{placeholder:'Word, e.g. SADIQ',style:'flex:1;min-width:120px;padding:10px;border-radius:10px;border:1px solid var(--line);font:15px var(--f-body);background:var(--surface);color:var(--ink)'});
+  const rc=el('select',{style:'flex:1;min-width:140px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)'},...MNY.data.categories.filter(c=>c.active).map(c=>el('option',{value:c.id,text:c.name})));
+  rp.append(el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},rw,rc,el('button',{class:'btn primary',type:'button',text:'Add rule',onclick:async()=>{
+    try{const j=await mnyApi('moneySaveRule',{pattern:rw.value,category_id:rc.value});j._ym=MNY.ym;MNY.data=j;toast('Rule saved');mnyDraw()}catch(e){toast(e.message)}}})));
+  out.push(rp);
   if(mgrAccess)return out;
   const p=el('div',{class:'panel',style:'gap:8px'},el('h3',{text:'Monthly budget (owner only)'}),el('p',{class:'hint',style:'font-size:13px',text:'Set a limit per tag. The Summary turns red when a tag goes over.'}));
   MNY.data.categories.filter(c=>c.kind==='out'&&!['X','T'].includes(c.grp)).forEach(c=>{
