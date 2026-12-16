@@ -17,9 +17,9 @@ function stockParts(name,type){
   const T=[['6–12M','ts-0612m'],['1–2Y','ts-12y'],['3–4Y','ts-34y'],['4–5Y','ts-45y'],['5–6Y','ts-56y'],['7–8Y','ts-78y'],['9–10Y','ts-910y']];
   if(A&&n.includes('HALF'))return{sizes:[['S','a-half-s'],['M','a-half-m']]};
   if(A&&n.includes('FULL'))return{sizes:[['S','a-full-s'],['M','a-full-m']]};
-  if(n.includes('HALF'))return{set:[['Romber','p-half'],['Cap','cap'],['Boots','boots'],['Mittens','mittens']]};
-  if(n.includes('FULL'))return{set:[['Romber','p-full'],['Cap','cap']],extra:[['Mittens','mittens']]};
-  if(n.includes('PANT'))return{set:[['Romber','p-pant'],['Cap','cap'],['Boots','boots']],extra:[['Mittens','mittens']]};
+  if(n.includes('HALF'))return{set:[['Romber','p-half'],['Boots','boots'],['Mittens','mittens']]};
+  if(n.includes('FULL'))return{set:[['Romber','p-full']],extra:[['Mittens','mittens']]};
+  if(n.includes('PANT'))return{set:[['Romber','p-pant'],['Boots','boots']],extra:[['Mittens','mittens']]};
   if(n.includes('CODSET')||n.includes('CO-ORD'))return{sizes:T.slice(0,3),extra:[['Shorts S','sh-small'],['Shorts B','sh-big']]};
   if(n.includes('T SHIRT')||n.includes('TSHIRT')||n.includes('T-SHIRT'))return{sizes:T};
   if(n.includes('SKIRT'))return{sizes:[['Plain','sk-plain'],['Frill','sk-frill'],['Layer','sk-layer']]};
