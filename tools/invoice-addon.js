@@ -6,9 +6,9 @@ function invLoadImg(src){return new Promise(ok=>{const i=new Image();i.onload=()
 async function invoicePng(o){
   const items=(itemsOf(o).length?itemsOf(o):[{product:o.product,qty:+o.qty||1,amount:+o.amount||0,type:o.type}]).map(x=>({product:x.product,qty:+x.qty||1,amount:+x.amount||0,type:x.type||o.type}));
   const premium=items.some(x=>x.type!=='affordable');
-  const sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc,adv=Math.max(0,+o.advance||0),cod=o.payment==='cod';
+  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc+(cod?100:0),adv=Math.max(0,+o.advance||0);
   const bal=Math.max(0,tot-adv);
-  const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?60:0);
+  const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?120:0);
   const c=document.createElement('canvas');c.width=INV_W;c.height=H;const g=c.getContext('2d');
   const ink='#2b1a33',muted='#6b6170',plum=premium?'#541f50':'#0f5c5c',line='#e6e0e8';
   g.fillStyle='#fff';g.fillRect(0,0,INV_W,H);
@@ -35,10 +35,11 @@ async function invoicePng(o){
   const line2=(l,v,bold,col)=>{y+=56;g.fillStyle=col||ink;g.font=(bold?'700 ':'')+'32px system-ui,sans-serif';g.fillText(l,520,y);g.textAlign='right';g.fillText(v,INV_W-60,y);g.textAlign='left'};
   y+=10;line2('Subtotal',rs(sub));
   if(disc)line2('Discount','− '+rs(disc),false,'#1e7e4a');
+  if(cod)line2('COD charge','+ ₹100');
   line2('Total',rs(tot),true);
   line2('Advance paid',rs(adv),false,'#1e7e4a');
   line2(cod?'Balance (COD)':'Balance to pay',rs(bal),true,bal?'#b3261e':'#1e7e4a');
-  if(cod){y+=46;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.fillText('Cash on delivery: India Post collects the balance + ₹100 COD charge.',60,y)}
+  if(cod){y+=46;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.fillText('Cash on delivery: pay the balance to India Post when the parcel arrives.',60,y)}
   y=H-70;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.textAlign='center';
   g.fillText('Thank you for your order! · This is not a GST invoice.',INV_W/2,y);g.textAlign='left';
   g.fillStyle=plum;g.fillRect(0,H-14,INV_W,14);

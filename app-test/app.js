@@ -1086,19 +1086,21 @@ function orderForm(o,onSave,extra){
   /* discount (premium only, staff up to ₹50) + advance received → net total and balance */
   const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',value:+o.discount||'',placeholder:'0',style:'width:110px'});
   const advI=el('input',{id:'o-adv',type:'number',inputmode:'numeric',min:'0',value:+o.advance||'',placeholder:'₹',style:'width:120px'});
-  let advMode=o.advance?'other':'';
+  let advMode=o.advance?'other':(o.payment==='cod'?'cod':'');
   const advBtns=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'}),sumBox=el('div',{style:'display:grid;gap:2px;font-size:14px'});
   const discOk=()=>lines.some(r=>r.type==='premium');
   const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
   window.__payBox={draw:()=>{
     discRow.hidden=!discOk();
-    const n=net(),half=Math.ceil(n/2/10)*10;
-    if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;
+    const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
+    if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='cod';if(!cod&&advMode==='cod')advMode='';
+    if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;
     const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
-    advBtns.replaceChildren(b('half','50% · '+rs(half)),b('full','Full · '+rs(n)),b('other','Other'),advI);advI.hidden=advMode!=='other';
+    advBtns.replaceChildren(...(cod?[b('cod','COD advance · ₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';
     const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
-    sumBox.replaceChildren(el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'To pay (after discount)'}),el('b',{class:'mono',text:rs(n)})),
-      el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:pay==='cod'?'Balance (COD, + ₹100 COD charge)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
+    sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
+      el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
+      el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:cod?'Balance (India Post collects)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
   }};
   disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
   advI.oninput=()=>__payBox.draw();
@@ -4237,9 +4239,9 @@ function invLoadImg(src){return new Promise(ok=>{const i=new Image();i.onload=()
 async function invoicePng(o){
   const items=(itemsOf(o).length?itemsOf(o):[{product:o.product,qty:+o.qty||1,amount:+o.amount||0,type:o.type}]).map(x=>({product:x.product,qty:+x.qty||1,amount:+x.amount||0,type:x.type||o.type}));
   const premium=items.some(x=>x.type!=='affordable');
-  const sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc,adv=Math.max(0,+o.advance||0),cod=o.payment==='cod';
+  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc+(cod?100:0),adv=Math.max(0,+o.advance||0);
   const bal=Math.max(0,tot-adv);
-  const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?60:0);
+  const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?120:0);
   const c=document.createElement('canvas');c.width=INV_W;c.height=H;const g=c.getContext('2d');
   const ink='#2b1a33',muted='#6b6170',plum=premium?'#541f50':'#0f5c5c',line='#e6e0e8';
   g.fillStyle='#fff';g.fillRect(0,0,INV_W,H);
@@ -4266,10 +4268,11 @@ async function invoicePng(o){
   const line2=(l,v,bold,col)=>{y+=56;g.fillStyle=col||ink;g.font=(bold?'700 ':'')+'32px system-ui,sans-serif';g.fillText(l,520,y);g.textAlign='right';g.fillText(v,INV_W-60,y);g.textAlign='left'};
   y+=10;line2('Subtotal',rs(sub));
   if(disc)line2('Discount','− '+rs(disc),false,'#1e7e4a');
+  if(cod)line2('COD charge','+ ₹100');
   line2('Total',rs(tot),true);
   line2('Advance paid',rs(adv),false,'#1e7e4a');
   line2(cod?'Balance (COD)':'Balance to pay',rs(bal),true,bal?'#b3261e':'#1e7e4a');
-  if(cod){y+=46;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.fillText('Cash on delivery: India Post collects the balance + ₹100 COD charge.',60,y)}
+  if(cod){y+=46;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.fillText('Cash on delivery: pay the balance to India Post when the parcel arrives.',60,y)}
   y=H-70;g.fillStyle=muted;g.font='24px system-ui,sans-serif';g.textAlign='center';
   g.fillText('Thank you for your order! · This is not a GST invoice.',INV_W/2,y);g.textAlign='left';
   g.fillStyle=plum;g.fillRect(0,H-14,INV_W,14);
