@@ -157,6 +157,7 @@ const label=i=>i.name+(i.size?' · '+i.size:'');
 const tot=i=>(i.storage||0)+(i.production||0);
 const avail=i=>tot(i)-(i.booked||0);
 const PK=10; /* pieces in one packet */
+const pkI=(i,n)=>i&&i.unit==='g'?((n||0)/1000).toFixed(2).replace(/\.?0+$/,'')+' kg':pk(n);
 const pk=n=>{n=n||0;const p=Math.floor(n/PK),r=n%PK;return p?`${p} packet${p>1?'s':''}${r?' + '+r+' loose':''}`:`${n} loose`};
 function lowState(i){const t=avail(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
 function filtered(){const s=q.toLowerCase();return items.filter(i=>i.active&&(!supFilter||i.supplier_id===supFilter)&&(!catFilter||i.category===catFilter)&&(!s||label(i).toLowerCase().includes(s)||(i.supplier||'').toLowerCase().includes(s)||(i.box||'').toLowerCase()===s||(i.prod_box||'').toLowerCase()===s))}
@@ -183,7 +184,7 @@ function vHome(){
   document.querySelectorAll('.sup').forEach(b=>b.onclick=()=>openSupplier(b.dataset.s));
   document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
 }
-function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${avail(i)}</b><span>${i.booked?`${tot(i)} on shelf · ${i.booked} booked`:`${i.storage||0} · ${i.production||0}`}</span></div></div>`}
+function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${i.unit==='g'?pkI(i,avail(i)):avail(i)}</b><span>${i.booked?`${tot(i)} on shelf · ${i.booked} booked`:`${i.storage||0} · ${i.production||0}`}</span></div></div>`}
 
 function openSupplier(id){
   const s=suppliers.find(x=>x.id===id), its=items.filter(i=>i.active&&i.supplier_id===id);
@@ -246,7 +247,7 @@ async function openItem(id){
   const i=items.find(x=>x.id===id);
   sheet(`<h2>${esc(label(i))}</h2><p class="lbl" style="margin:4px 0 12px">${esc(i.supplier||'')} · ${esc(i.category)}${i.note?' · '+esc(i.note):''}</p>
    ${i.booked?`<div class="note" style="background:var(--accent-soft);color:var(--ink)"><b>${i.booked}</b> booked in orders not yet dispatched · <b>${avail(i)}</b> available to sell</div>`:''}
-   <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div><div class="lbl" style="margin-top:4px">${pk(i.storage)}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div><div class="lbl" style="margin-top:4px">${pk(i.production)}</div></div></div>
+   <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div><div class="lbl" style="margin-top:4px">${pkI(i,i.storage)}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div><div class="lbl" style="margin-top:4px">${pkI(i,i.production)}</div></div></div>
    <p class="lbl" style="margin:12px 0 0">Box: <b>${esc(i.box||'–')}</b> · Production box: <b>${esc(i.prod_box||'–')}</b></p>
    ${me.role!=='viewer'?`<div class="grid2" style="margin-top:12px"><button class="btn pri" id="acRecv">+ Received</button><button class="btn" id="acMove">Move ⇄</button></div><button class="btn full" style="margin-top:10px" id="acLab">🏷 Print labels for this item</button>`:''}
    ${me.role==='owner'?`<p class="lbl" style="margin:12px 0 0">Purchase rate: <b>${i.purchase_rate!=null?'₹'+(+i.purchase_rate):'not set'}</b> · Low alert at: <b>${(i.min_storage||0)+(i.min_production||0)||'not set'}</b></p>`:''}
@@ -270,12 +271,13 @@ function editItem(i){
    <label class="field"><span>Low alert at (pcs)</span><input id="eM" inputmode="numeric" value="${(i.min_storage||0)+(i.min_production||0)||''}"></label></div>
    <div class="grid2"><label class="field"><span>Box (storage)</span><input id="eB" value="${esc(i.box||'')}" placeholder="S-1"></label>
    <label class="field"><span>Production box</span><input id="eP" value="${esc(i.prod_box||'')}" placeholder="P-1"></label></div>
+   ${i.unit==='g'?`<label class="field"><span>Grams used per affordable order</span><input id="ePO" inputmode="numeric" value="${i.per_order||''}" placeholder="weigh 10 covers ÷ 10"></label>`:''}
    <label class="field"><span>Note</span><input id="eNo" value="${esc(i.note||'')}"></label>
    ${i.id?`<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" id="eA" ${i.active?'checked':''}> In use</label>`:''}
    <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="eGo">Save</button></div>`);
   $('#eGo').onclick=async()=>{
     $('#eGo').disabled=true;
-    try{const j=await call('saveItem',{item:{id:i.id,name:$('#eN').value,size:$('#eS').value,category:$('#eC').value,supplier_id:$('#eSu').value,purchase_rate:$('#eR').value,min_storage:+$('#eM').value||0,min_production:0,note:$('#eNo').value,box:$('#eB').value,prod_box:$('#eP').value,sort:i.sort,active:i.id?$('#eA').checked:true}});
+    try{const j=await call('saveItem',{item:{id:i.id,name:$('#eN').value,size:$('#eS').value,category:$('#eC').value,supplier_id:$('#eSu').value,purchase_rate:$('#eR').value,min_storage:+$('#eM').value||0,min_production:0,note:$('#eNo').value,...($('#ePO')?{per_order:$('#ePO').value}:{}),box:$('#eB').value,prod_box:$('#eP').value,sort:i.sort,active:i.id?$('#eA').checked:true}});
       items=j.items;closeSheet();toast('Saved');render()}
     catch(e){toast(e.message);$('#eGo').disabled=false}
   };
@@ -288,7 +290,8 @@ function qtySheet(i,act){
    <p class="lbl" style="margin:6px 0 0">${isR?'New pieces from '+esc(i.supplier||'supplier'):'Storage '+(i.storage||0)+' · Production '+(i.production||0)}</p>
    ${isR?`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">To storage</button><button data-w="production">To production</button></div>`
         :`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">Storage → Production</button><button data-w="production">Production → Storage</button></div>`}
-   <div class="seg" id="unitSeg"><button class="on" data-u="pk">Packets (${PK} pcs)</button><button data-u="pc">Loose pieces</button></div>
+   ${i.unit==='g'?`<div class="seg" id="unitSeg"><button class="on" data-u="kg">kg</button><button data-u="pc">grams</button></div>`
+     :`<div class="seg" id="unitSeg"><button class="on" data-u="pk">Packets (${PK} pcs)</button><button data-u="pc">Loose pieces</button></div>`}
    <div class="qtyrow"><button id="qm">−</button><input id="qv" inputmode="numeric" value="1"><button id="qp">+</button></div>
    <div class="chips" style="justify-content:center">${[1,2,5,10,20].map(n=>`<button class="chip" data-n="${n}">${n}</button>`).join('')}</div>
    <p class="lbl" style="text-align:center;margin:0 0 12px" id="qEq"></p>
@@ -296,13 +299,13 @@ function qtySheet(i,act){
    <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="qGo">Save</button></div>`);
   let w='storage';
   document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(b=>b.onclick=()=>{w=b.dataset.w;document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(x=>x.classList.toggle('on',x===b))});
-  let u='pk';const v=$('#qv'),pcs=()=>(+v.value||0)*(u==='pk'?PK:1),eq=()=>$('#qEq').textContent='= '+pcs()+' pieces';
+  let u=i.unit==='g'?'kg':'pk';const v=$('#qv'),pcs=()=>Math.round((+v.value||0)*(u==='pk'?PK:u==='kg'?1000:1)),eq=()=>$('#qEq').textContent='= '+pcs()+(i.unit==='g'?' grams':' pieces');
   document.querySelectorAll('#unitSeg button').forEach(b=>b.onclick=()=>{u=b.dataset.u;document.querySelectorAll('#unitSeg button').forEach(x=>x.classList.toggle('on',x===b));eq()});
   $('#qm').onclick=()=>{v.value=Math.max(1,(+v.value||0)-1);eq()};$('#qp').onclick=()=>{v.value=(+v.value||0)+1;eq()};v.oninput=eq;
   document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>{v.value=b.dataset.n;eq()});eq();
   $('#qGo').onclick=async()=>{$('#qGo').disabled=true;
-    try{const n=pcs(),pkts=u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render();
-      if(isR)itemLabels(items.find(x=>x.id===i.id)||i,pkts,true)}
+    try{const n=pcs(),pkts=i.unit==='g'?0:u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render();
+      if(isR&&pkts)itemLabels(items.find(x=>x.id===i.id)||i,pkts,true)}
     catch(e){toast(e.message);$('#qGo').disabled=false}};
 }
 /* ---------- scan ---------- */
@@ -344,7 +347,7 @@ function stopScan(){scanOn=false;if(camStream)camStream.getTracks().forEach(t=>t
 $('#scanClose').onclick=stopScan;
 function gotCode(t){
   t=String(t).trim().replace(/^CPL:[BI]:/i,'');
-  const isBox=/^[SP]-\d+$/i.test(t),it0=items.find(x=>x.id.toLowerCase()===t.toLowerCase());
+  const isBox=items.some(x=>(x.box||'').toUpperCase()===t.toUpperCase()||(x.prod_box||'').toUpperCase()===t.toUpperCase()),it0=items.find(x=>x.id.toLowerCase()===t.toLowerCase());
   const m=isBox?[0,'B',t.toUpperCase()]:it0?[0,'I',it0.id]:null;
   if(!m){if(!$('#scan').hidden)$('#scanMsg').textContent='Not a Couplo label – try again';else toast('Unknown code: '+t);return false}
   stopScan();if(navigator.vibrate)navigator.vibrate(60);
@@ -383,7 +386,7 @@ function editSupplier(sp){
     catch(e){toast(e.message);$('#spGo').disabled=false}};
 }
 function labelsSheet(){
-  const boxes=[...new Set(items.filter(i=>i.active).flatMap(i=>[i.box,i.prod_box]).filter(Boolean))].sort((a,b)=>a[0]===b[0]?parseInt(a.slice(2))-parseInt(b.slice(2)):a[0]==='S'?-1:1);
+  const boxes=[...new Set(items.filter(i=>i.active).flatMap(i=>[i.box,i.prod_box]).filter(Boolean))].sort((a,b)=>{const r=x=>/^S-/.test(x)?0:/^P-/.test(x)?1:2;return r(a)-r(b)||(parseInt(a.slice(2))||0)-(parseInt(b.slice(2))||0)||(a<b?-1:1)});
   sheet(`<h2>Print labels</h2><p class="lbl" style="margin:6px 0 14px">Barcodes. Scan with the barcode scanner, or the Scan button on a phone.</p>
    <div class="card" style="margin-bottom:10px"><b>Box labels</b><p class="lbl" style="margin:4px 0 10px">One big label per box, with what goes inside. 2 per A4 page.</p>
    <button class="btn pri full" id="pBox">Print ${boxes.length} box labels</button></div>
@@ -407,7 +410,7 @@ async function printLabels(kind,list,copies,start){
     sv.setAttribute('preserveAspectRatio','none');sv.style.width=wmm+'mm';sv.style.height=hmm+'mm';sv.style.display='block';return sv.outerHTML};
   let h='';
   if(kind==='box')h=list.map(b=>{const its=items.filter(i=>i.active&&(i.box===b||i.prod_box===b));
-    return `<div class="lab bl"><div style="width:100%"><div style="font-size:14px;color:#555">${b[0]==='P'?'PRODUCTION':'STORAGE ROOM'}</div><h1>${esc(b)}</h1>${bc(b,60,16)}<div style="font-size:11px;letter-spacing:2px;margin-top:2px">${esc(b)}</div></div>
+    return `<div class="lab bl"><div style="width:100%"><div style="font-size:14px;color:#555">${/^P-/.test(b)?'PRODUCTION':/^S-/.test(b)?'STORAGE ROOM':b==='PACK'?'PACKING SECTION':b==='ACC'?'ACCESSORIES':'SECTION'}</div><h1>${esc(b)}</h1>${bc(b,60,16)}<div style="font-size:11px;letter-spacing:2px;margin-top:2px">${esc(b)}</div></div>
      <div style="margin-top:6mm;font-size:17px;line-height:1.5;width:100%">${its.map(i=>'• '+esc(label(i))).join('<br>')}</div><div style="margin-top:auto;font-size:12px;color:#777">Couplo Stock</div></div>`}).join('');
   else{ /* A4 65-label sheet: 5 across × 13 down, 38.1 × 21.2 mm, top 10.7 mm, left 4.7 mm, 40.6 mm across */
     const all=[...Array((start||1)-1).fill(null),...list.flatMap(i=>Array(copies).fill(i))];
