@@ -3747,7 +3747,7 @@ function stockHint(r){
 }
 function viewStock(){
   try{sessionStorage.setItem('stk_t',stkToken())}catch(e){}
-  return[el('iframe',{src:'../stock-test/?embed=1',title:'Stock',style:'width:100%;height:calc(100vh - 170px);min-height:560px;border:0;border-radius:12px;background:var(--bg)'})];
+  return[el('iframe',{src:'../stock-test/?embed=1',title:'Stock',allow:'camera',style:'width:100%;height:calc(100vh - 170px);min-height:560px;border:0;border-radius:12px;background:var(--bg)'})];
 }
 
 /* low stock alert at the top of the admin pages: items at or below their "Low alert at" number */
