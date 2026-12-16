@@ -156,6 +156,8 @@ function confirmLeave(){toast('Save or clear your count first');return false}
 const label=i=>i.name+(i.size?' · '+i.size:'');
 const tot=i=>(i.storage||0)+(i.production||0);
 const avail=i=>tot(i)-(i.booked||0);
+const PK=10; /* pieces in one packet */
+const pk=n=>{n=n||0;const p=Math.floor(n/PK),r=n%PK;return p?`${p} packet${p>1?'s':''}${r?' + '+r+' loose':''}`:`${n} loose`};
 function lowState(i){const t=avail(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
 function filtered(){const s=q.toLowerCase();return items.filter(i=>i.active&&(!supFilter||i.supplier_id===supFilter)&&(!catFilter||i.category===catFilter)&&(!s||label(i).toLowerCase().includes(s)||(i.supplier||'').toLowerCase().includes(s)||(i.box||'').toLowerCase()===s||(i.prod_box||'').toLowerCase()===s))}
 function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on':''}" data-c="">All</button>${CATS.map(c=>`<button class="chip ${catFilter===c?'on':''}" data-c="${c}">${c}</button>`).join('')}</div>`}
@@ -243,7 +245,7 @@ async function openItem(id){
   const i=items.find(x=>x.id===id);
   sheet(`<h2>${esc(label(i))}</h2><p class="lbl" style="margin:4px 0 12px">${esc(i.supplier||'')} · ${esc(i.category)}${i.note?' · '+esc(i.note):''}</p>
    ${i.booked?`<div class="note" style="background:var(--accent-soft);color:var(--ink)"><b>${i.booked}</b> booked in orders not yet dispatched · <b>${avail(i)}</b> available to sell</div>`:''}
-   <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div></div></div>
+   <div class="grid2"><div class="card"><div class="lbl">Storage</div><div class="big">${i.storage||0}</div><div class="lbl" style="margin-top:4px">${pk(i.storage)}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${i.production||0}</div><div class="lbl" style="margin-top:4px">${pk(i.production)}</div></div></div>
    <p class="lbl" style="margin:12px 0 0">Box: <b>${esc(i.box||'–')}</b> · Production box: <b>${esc(i.prod_box||'–')}</b></p>
    ${me.role!=='viewer'?`<div class="grid2" style="margin-top:12px"><button class="btn pri" id="acRecv">+ Received</button><button class="btn" id="acMove">Move ⇄</button></div>`:''}
    ${me.role==='owner'?`<p class="lbl" style="margin:12px 0 0">Purchase rate: <b>${i.purchase_rate!=null?'₹'+(+i.purchase_rate):'not set'}</b> · Low alert at: <b>${(i.min_storage||0)+(i.min_production||0)||'not set'}</b></p>`:''}
@@ -284,16 +286,20 @@ function qtySheet(i,act){
    <p class="lbl" style="margin:6px 0 0">${isR?'New pieces from '+esc(i.supplier||'supplier'):'Storage '+(i.storage||0)+' · Production '+(i.production||0)}</p>
    ${isR?`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">To storage</button><button data-w="production">To production</button></div>`
         :`<div class="seg" style="margin-top:12px"><button class="on" data-w="storage">Storage → Production</button><button data-w="production">Production → Storage</button></div>`}
-   <div class="qtyrow"><button id="qm">−</button><input id="qv" inputmode="numeric" value="10"><button id="qp">+</button></div>
-   <div class="chips" style="justify-content:center">${[1,5,10,20,50].map(n=>`<button class="chip" data-n="${n}">${n}</button>`).join('')}</div>
+   <div class="seg" id="unitSeg"><button class="on" data-u="pk">Packets (${PK} pcs)</button><button data-u="pc">Loose pieces</button></div>
+   <div class="qtyrow"><button id="qm">−</button><input id="qv" inputmode="numeric" value="1"><button id="qp">+</button></div>
+   <div class="chips" style="justify-content:center">${[1,2,5,10,20].map(n=>`<button class="chip" data-n="${n}">${n}</button>`).join('')}</div>
+   <p class="lbl" style="text-align:center;margin:0 0 12px" id="qEq"></p>
    <label class="field"><span>Note (optional)</span><input id="qn"></label>
    <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="qGo">Save</button></div>`);
   let w='storage';
-  document.querySelectorAll('#sheet .seg button').forEach(b=>b.onclick=()=>{w=b.dataset.w;document.querySelectorAll('#sheet .seg button').forEach(x=>x.classList.toggle('on',x===b))});
-  const v=$('#qv');$('#qm').onclick=()=>v.value=Math.max(1,(+v.value||0)-1);$('#qp').onclick=()=>v.value=(+v.value||0)+1;
-  document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>v.value=b.dataset.n);
+  document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(b=>b.onclick=()=>{w=b.dataset.w;document.querySelectorAll('#sheet .seg:not(#unitSeg) button').forEach(x=>x.classList.toggle('on',x===b))});
+  let u='pk';const v=$('#qv'),pcs=()=>(+v.value||0)*(u==='pk'?PK:1),eq=()=>$('#qEq').textContent='= '+pcs()+' pieces';
+  document.querySelectorAll('#unitSeg button').forEach(b=>b.onclick=()=>{u=b.dataset.u;document.querySelectorAll('#unitSeg button').forEach(x=>x.classList.toggle('on',x===b));eq()});
+  $('#qm').onclick=()=>{v.value=Math.max(1,(+v.value||0)-1);eq()};$('#qp').onclick=()=>{v.value=(+v.value||0)+1;eq()};v.oninput=eq;
+  document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>{v.value=b.dataset.n;eq()});eq();
   $('#qGo').onclick=async()=>{$('#qGo').disabled=true;
-    try{const j=await call(act,{item_id:i.id,qty:+v.value,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render()}
+    try{const j=await call(act,{item_id:i.id,qty:pcs(),note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render()}
     catch(e){toast(e.message);$('#qGo').disabled=false}};
 }
 /* ---------- scan ---------- */
