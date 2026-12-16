@@ -337,15 +337,17 @@ function labelsSheet(){
   sheet(`<h2>Print labels</h2><p class="lbl" style="margin:6px 0 14px">Scan these with the Scan button.</p>
    <div class="card" style="margin-bottom:10px"><b>Box labels</b><p class="lbl" style="margin:4px 0 10px">One big label per box, with what goes inside. 2 per A4 page.</p>
    <button class="btn pri full" id="pBox">Print ${boxes.length} box labels</button></div>
-   <div class="card"><b>Packet labels</b><p class="lbl" style="margin:4px 0 10px">Small label for each 10-piece packet. 24 per A4 sticker sheet (3 × 8).</p>
+   <div class="card"><b>Packet labels</b><p class="lbl" style="margin:4px 0 10px">Small label for each 10-piece packet. For the A4 sticker sheet with 65 labels (5 × 13, 38 × 21 mm).</p>
    <label class="field"><span>Which items</span><select id="pCat"><option value="">All items</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
-   <label class="field"><span>Copies of each</span><input id="pCopies" inputmode="numeric" value="1"></label>
+   <div class="grid2"><label class="field"><span>Copies of each</span><input id="pCopies" inputmode="numeric" value="1"></label>
+   <label class="field"><span>Start at label no.</span><input id="pStart" inputmode="numeric" value="1"></label></div>
+   <p class="lbl" style="margin:-4px 0 10px">Half-used sheet? Put the number of the first empty label (counting left to right, 1–65).</p>
    <button class="btn pri full" id="pItem">Print packet labels</button></div>
    <button class="btn full" style="margin-top:12px" onclick="closeSheet()">Close</button>`);
   $('#pBox').onclick=()=>printLabels('box',boxes);
-  $('#pItem').onclick=()=>printLabels('item',items.filter(i=>i.active&&(!$('#pCat').value||i.category===$('#pCat').value)),Math.min(24,Math.max(1,+$('#pCopies').value||1)));
+  $('#pItem').onclick=()=>printLabels('item',items.filter(i=>i.active&&(!$('#pCat').value||i.category===$('#pCat').value)),Math.min(65,Math.max(1,+$('#pCopies').value||1)),Math.min(65,Math.max(1,+$('#pStart').value||1)));
 }
-async function printLabels(kind,list,copies){
+async function printLabels(kind,list,copies,start){
   const w=window.open('','_blank');
   if(!w){toast('Allow pop-ups to print');return}
   w.document.write('<p style="font:16px sans-serif;padding:20px">Making labels…</p>');
@@ -355,8 +357,17 @@ async function printLabels(kind,list,copies){
   if(kind==='box')h=list.map(b=>{const its=items.filter(i=>i.active&&(i.box===b||i.prod_box===b));
     return `<div class="lab bl"><div style="display:flex;gap:8mm;align-items:center;width:100%">${qr('CPL:B:'+b,42)}<div><div style="font-size:14px;color:#555">${b[0]==='P'?'PRODUCTION':'STORAGE ROOM'}</div><h1>${esc(b)}</h1></div></div>
      <div style="margin-top:6mm;font-size:17px;line-height:1.5;width:100%">${its.map(i=>'• '+esc(label(i))).join('<br>')}</div><div style="margin-top:auto;font-size:12px;color:#777">Couplo Stock</div></div>`}).join('');
-  else h=list.flatMap(i=>Array(copies).fill(i)).map(i=>`<div class="lab il">${qr('CPL:I:'+i.id,26)}<div style="font-size:12px;line-height:1.25"><b style="font-size:14px">${esc(i.name)}</b><br>${esc(i.size||'')}${i.size?'<br>':''}${esc(i.supplier||'')}<br><span style="color:#555">Box ${esc(i.box||'–')} · 10 pcs</span></div></div>`).join('');
-  const css=`@page{size:A4;margin:8mm}body{margin:0;font-family:Arial,sans-serif;color:#000}.lab{display:inline-flex;vertical-align:top;border:1px dashed #999;padding:6px;gap:6px;align-items:center;overflow:hidden;box-sizing:border-box;break-inside:avoid}.bl{width:49%;height:128mm;flex-direction:column;justify-content:flex-start;padding:10mm}.bl h1{font:700 64px/1 Arial,sans-serif;margin:0}.il{width:33%;height:37mm}.bar{padding:10px;text-align:center}@media print{.bar{display:none}}`;
+  else{ /* A4 65-label sheet: 5 across × 13 down, 38.1 × 21.2 mm, top 10.7 mm, left 4.7 mm, 40.6 mm across */
+    const all=[...Array((start||1)-1).fill(null),...list.flatMap(i=>Array(copies).fill(i))];
+    const pages=[];for(let k=0;k<all.length;k+=65)pages.push(all.slice(k,k+65));
+    h=pages.map(pg=>`<div class="sheet65">${pg.map((i,n)=>{const x=4.7+(n%5)*40.6,y=10.7+Math.floor(n/5)*21.2;
+      return i?`<div class="l65" style="left:${x}mm;top:${y}mm">${qr('CPL:I:'+i.id,17)}<div><b>${esc(i.name)}</b>${i.size?'<br>'+esc(i.size):''}<br><span>${esc(i.box||'')} · ${PK} pcs</span></div></div>`:''}).join('')}</div>`).join('');
+  }
+  const css=`@page{size:A4;margin:${kind==='item'?0:'8mm'}}body{margin:0;font-family:Arial,sans-serif;color:#000}.lab{display:inline-flex;vertical-align:top;border:1px dashed #999;padding:6px;gap:6px;align-items:center;overflow:hidden;box-sizing:border-box;break-inside:avoid}.bl{width:49%;height:128mm;flex-direction:column;justify-content:flex-start;padding:10mm}.bl h1{font:700 64px/1 Arial,sans-serif;margin:0}.bar{padding:10px;text-align:center}@media print{.bar{display:none}}
+   .sheet65{position:relative;width:210mm;height:296mm;page-break-after:always;overflow:hidden}.sheet65:last-child{page-break-after:auto}
+   .l65{position:absolute;width:38.1mm;height:21.2mm;box-sizing:border-box;padding:2mm 1.5mm;display:flex;gap:1.5mm;align-items:center;overflow:hidden;font:7.5pt/1.2 Arial,sans-serif}
+   .l65 svg{flex:none}.l65 b{font-size:8pt}.l65 span{color:#444}
+   @media screen{.sheet65{border:1px solid #ccc;margin:0 auto 10px;background:#fff}.l65{outline:1px dashed #ccc}}`;
   w.document.open();w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Couplo labels</title><style>${css}</style></head><body><div class="bar"><button onclick="print()" style="font-size:18px;padding:10px 24px">Print</button></div>${h}</body></html>`);
   w.document.close();closeSheet();setTimeout(()=>{try{w.print()}catch(e){}},500);
 }
