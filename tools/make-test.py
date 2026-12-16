@@ -10,8 +10,13 @@ def rep(old,new,count=1):
 if 'Couplo Stock add-on START' not in app: sys.exit('run tools/make-live.py first')
 rep("const STOCK_PAGE='stock/?embed=1';","const STOCK_PAGE='../stock-test/?embed=1';")
 rep("if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});","/* test copy: no service worker */")
+# Money tab (ERP): test copy only until the owner says go
+rep("['stock','📦 Stock'],","['stock','📦 Stock'],['money','💰 Money'],")
+rep("else if(adminView==='stock')parts.push(...viewStock());","else if(adminView==='stock')parts.push(...viewStock());\n  else if(adminView==='money')parts.push(...viewMoney());")
+parse=open(os.path.join(R,'tools','money-parse.js'),encoding='utf-8').read().replace("if(typeof module!=='undefined')module.exports={parseStatement,mpDate,mpParty,mpLines};","")
+money=open(os.path.join(R,'tools','money-addon.js'),encoding='utf-8').read()
 end=app.rstrip().rfind('})();')
-app=app[:end]+'window.__stockTest={orderForm,viewStock,stockBanner,setPin:v=>{adminPin=v}};\n'+app[end:]
+app=app[:end]+parse+money+'/* ===== Couplo Money add-on END ===== */\n'+'window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,setPin:v=>{adminPin=v}};\n'+app[end:]
 html=open(os.path.join(R,'index.html'),encoding='utf-8').read()
 for a,b in [('href="manifest.webmanifest"','href="../manifest.webmanifest"'),('href="icons/','href="../icons/'),('src="icons/','src="../icons/'),
             ('<title>Couplo Attendance</title>','<title>Couplo TEST</title><meta name="robots" content="noindex">')]:
