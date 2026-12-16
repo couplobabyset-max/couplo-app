@@ -1091,7 +1091,7 @@ function orderForm(o,onSave,extra){
   const discOk=()=>lines.some(r=>r.type==='premium');
   const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
   window.__payBox={draw:()=>{
-    discRow.hidden=!discOk();
+    discRow.hidden=!discOk()||!discOpen;discLink.hidden=!discOk()||discOpen;
     const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
     if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='cod';if(!cod&&advMode==='cod')advMode='';
     if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;
@@ -1104,10 +1104,13 @@ function orderForm(o,onSave,extra){
   }};
   disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
   advI.oninput=()=>__payBox.draw();
-  const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (premium, max ₹50)'}),disc);
+  let discOpen=!!(+o.discount);
+  const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (premium, max ₹50)'}),disc,
+    el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'✕',title:'Remove discount',onclick:()=>{disc.value='';discOpen=false;__payBox.draw()}}));
+  const discLink=el('button',{type:'button',style:'all:unset;cursor:pointer;color:var(--muted);font-size:13px;text-decoration:underline;justify-self:start',text:'+ Add discount (only if agreed)',onclick:()=>{discOpen=true;__payBox.draw();disc.focus()}});
   const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
     el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl),
-    discRow,el('div',{style:'display:grid;gap:6px'},el('span',{text:'Advance received'}),advBtns),sumBox);
+    discLink,discRow,el('div',{style:'display:grid;gap:6px'},el('span',{text:'Advance received'}),advBtns),sumBox);
   setTimeout(()=>__payBox.draw(),0);
   const [nt,lnt]=f('o-nt','Note (optional)',{type:'text',value:o.note||''});
   const [on,lon]=f('o-no','Order No.',{type:'text',value:o.orderNo||'',placeholder:'e.g. FNB12',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
