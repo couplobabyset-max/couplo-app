@@ -139,8 +139,8 @@ $('#lGo').onclick=async()=>{
   $('#lGo').disabled=false;
 };
 async function start(){
-  const w=await call('me'); let j;
-  try{j=await call(w.who.role==='viewer'?'overview':'sync')}catch(e){j=await call('overview')}
+  const w=await call('me'); const j=await call('overview');
+  if(w.who.role!=='viewer')setTimeout(()=>call('sync').then(k=>{if(!k.skipped&&!Object.keys(edits).length){items=k.items;render()}}).catch(()=>{}),50);
   me=w.who; items=j.items; suppliers=j.suppliers;
   sessionStorage.setItem('stk_t',token);
   $('#who').textContent=me.name+(me.role==='viewer'?' · view only':'');
