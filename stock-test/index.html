@@ -233,12 +233,13 @@ function vItems(){
   $('#view').innerHTML=`<input class="search" id="q" placeholder="Search item or supplier" value="${esc(q)}">${chips()}
    <div class="card">${list.map(rowHtml).join('')||'<p class="lbl">Nothing found.</p>'}</div>
    <button class="btn full" style="margin-top:14px" id="labBtn">🏷 Print labels</button>
-   ${me.role==='owner'?'<button class="btn full" style="margin-top:10px" id="addIt">+ Add item</button>':''}`;
+   ${me.role==='owner'?'<button class="btn full" style="margin-top:10px" id="addIt">+ Add item</button><button class="btn full" style="margin-top:10px" id="supBtn">Suppliers · edit names</button>':''}`;
   const qi=$('#q');qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;vItems();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
   bindChips();
   document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
   if($('#addIt'))$('#addIt').onclick=()=>editItem({category:catFilter||'Premium',active:true});
   $('#labBtn').onclick=labelsSheet;
+  if($('#supBtn'))$('#supBtn').onclick=suppliersSheet;
 }
 
 async function openItem(id){
@@ -360,6 +361,26 @@ function itemLabels(i,n,after){
    <p class="lbl" style="margin:-4px 0 12px">A4 sheet with 65 labels. Half-used sheet? Put the first empty label number (1–65).</p>
    <div class="grid2"><button class="btn" onclick="closeSheet()">${after?'Not now':'Cancel'}</button><button class="btn pri" id="ilGo">Print</button></div>`);
   $('#ilGo').onclick=()=>printLabels('item',[i],Math.min(65,Math.max(1,+$('#ilN').value||1)),Math.min(65,Math.max(1,+$('#ilS').value||1)));
+}
+function suppliersSheet(){
+  const cnt=id=>items.filter(i=>i.active&&i.supplier_id===id).length;
+  sheet(`<h2>Suppliers</h2><p class="lbl" style="margin:6px 0 10px">Tap a name to fix the spelling. Items stay linked.</p>
+   ${suppliers.map(x=>`<div class="row" data-sp="${x.id}" style="cursor:pointer"><div class="nm"><div>${esc(x.name)}</div><span>${cnt(x.id)} items${x.active===false?' · not in use':''}</span></div><span class="lbl">Edit</span></div>`).join('')}
+   <button class="btn pri full" style="margin-top:12px" id="spAdd">+ Add supplier</button>
+   <button class="btn full" style="margin-top:10px" onclick="closeSheet()">Close</button>`);
+  document.querySelectorAll('[data-sp]').forEach(r=>r.onclick=()=>editSupplier(suppliers.find(x=>x.id===r.dataset.sp)));
+  $('#spAdd').onclick=()=>editSupplier({active:true});
+}
+function editSupplier(sp){
+  sheet(`<h2>${sp.id?'Edit supplier':'New supplier'}</h2><div style="height:12px"></div>
+   <label class="field"><span>Name</span><input id="spN" value="${esc(sp.name||'')}"></label>
+   ${sp.id?`<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" id="spA" ${sp.active!==false?'checked':''}> In use</label>`:''}
+   <div class="grid2"><button class="btn" id="spBack">Back</button><button class="btn pri" id="spGo">Save</button></div>`);
+  $('#spBack').onclick=suppliersSheet;
+  $('#spGo').onclick=async()=>{$('#spGo').disabled=true;
+    try{const j=await call('saveSupplier',{supplier:{id:sp.id,name:$('#spN').value,active:sp.id?$('#spA').checked:true}});
+      items=j.items;suppliers=j.suppliers;toast('Saved');render();suppliersSheet()}
+    catch(e){toast(e.message);$('#spGo').disabled=false}};
 }
 function labelsSheet(){
   const boxes=[...new Set(items.filter(i=>i.active).flatMap(i=>[i.box,i.prod_box]).filter(Boolean))].sort((a,b)=>a[0]===b[0]?parseInt(a.slice(2))-parseInt(b.slice(2)):a[0]==='S'?-1:1);
