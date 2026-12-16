@@ -265,6 +265,21 @@ function upsert_(name, obj) {
   var list = MEMO_[name];
   if (list) { var o = rowObj_(cols, vals[0], row), at = found ? list.indexOf(found) : -1; if (at >= 0) list[at] = o; else list.push(o); }
 }
+/* One customer, one day = ONE order. Checked here, under the script lock, so a double tap on Save or slow internet can never add a second row.
+   Same phone (last 10 digits) + same order date = the same order, whichever staff entered it. No phone: same staff, name, product and amount. */
+function dupOrder_(o, date, staffId) {
+  var ph = function (v) { var d = String(v || '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; };
+  var nm = function (v) { return String(v || '').trim().toUpperCase(); }, p = ph(o.phone);
+  return rows_('Orders').filter(function (x) {
+    if (x.date !== date) return false;
+    if (p) return ph(x.phone) === p;
+    return !ph(x.phone) && nm(o.customer) !== '' && x.staffId === staffId && nm(x.customer) === nm(o.customer) && nm(x.product) === nm(o.product) && Number(x.amount) === Number(o.amount);
+  })[0] || null;
+}
+function dupOrderMsg_(x, staffId) {
+  var s = staffList_().filter(function (y) { return y.id === x.staffId; })[0], no = x.orderNo || 'this order';
+  return 'Already saved as ' + no + (x.staffId !== staffId ? ' by ' + (s ? s.name : x.staffId) : '') + '. One customer, one day = one order. More products? Open ' + no + ', tap Edit and add the product there.';
+}
 function remove_(name, key) {
   var found = findRow_(name, key);
   if (found) { sh_(name).deleteRow(found._row); forget_(name); }
@@ -661,6 +676,7 @@ function handle_(b) {
       if (pickD && !okD && b.action === 'addOrder') return { ok: false, error: 'Orders older than yesterday need admin to unlock dates for you today.' };
       if (b.action === 'addOrder') {
         var od = okD ? pickD : n.date;
+        var dupO = dupOrder_(o, od, me.id); if (dupO) return { ok: false, error: dupOrderMsg_(dupO, me.id) };
         var mine = rows_('Orders').filter(function (x) { return x.staffId === me.id && x.date === od; }).length;
         o.id = 'o' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
         o.orderNo = String(b.order.orderNo || '').trim().toUpperCase() || (me.name.charAt(0) + (o.type === 'affordable' ? 'A' : 'P') + od.slice(5, 7) + od.slice(8, 10) + '-' + (mine + 1));
@@ -754,6 +770,7 @@ function handle_(b) {
       so.dispatched = (b.order.dispatched === true || b.order.dispatched === 'TRUE') ? 'TRUE' : 'FALSE';
       if (!so.date) so.date = n.date;
       var isNew = !b.order.id;
+      if (isNew) { var dupS = dupOrder_(so, so.date, so.staffId); if (dupS) return { ok: false, error: dupOrderMsg_(dupS, so.staffId) }; }
       if (isNew && !so.createdAt) so.createdAt = n.date + ' ' + n.time;
       keepStages_(so, isNew ? null : rows_('Orders').filter(function (x) { return x.id === so.id; })[0], n);
       upsert_('Orders', so);
