@@ -94,7 +94,7 @@ button{cursor:pointer}
 </div>
 
 <div id="app" hidden>
-  <div class="top"><h1>Couplo Stock</h1><span class="tag">TEST</span><small id="who"></small></div>
+  <div class="top"><h1>Couplo Stock</h1><span class="tag">TEST</span><small id="who"></small><button id="lock" style="background:none;border:0;color:inherit;font-size:13px;font-weight:600">Lock</button></div>
   <div class="wrap" id="view"></div>
   <div class="bar" id="saveBar" hidden><div class="lbl" id="saveLbl"></div><button class="btn" id="undoAll">Clear</button><button class="btn pri" id="saveCount">Save</button></div>
   <nav class="nav">
@@ -102,7 +102,7 @@ button{cursor:pointer}
     <button data-v="count"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01"/></svg>Count</button>
     <button id="scanBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg>Scan</button>
     <button data-v="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Items</button>
-    <button id="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>Lock</button>
+    <button data-v="buy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.4 11.2a2 2 0 002 1.6h7.7a2 2 0 002-1.5L21 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg>Buy</button>
   </nav>
 </div>
 
@@ -144,7 +144,8 @@ async function start(){
   me=w.who; items=j.items; suppliers=j.suppliers;
   sessionStorage.setItem('stk_t',token);
   $('#who').textContent=me.name+(me.role==='viewer'?' · view only':'');
-  document.querySelector('.nav button[data-v=count]').hidden=me.role==='viewer';$('#login').hidden=true;$('#app').hidden=false;idle();render();
+  document.querySelector('.nav button[data-v=count]').hidden=me.role==='viewer';
+  document.querySelector('.nav button[data-v=buy]').hidden=me.role==='viewer';$('#login').hidden=true;$('#app').hidden=false;idle();render();
 }
 $('#lock').onclick=lock;
 document.querySelectorAll('.nav button[data-v]').forEach(b=>b.onclick=()=>{
@@ -165,7 +166,7 @@ function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on
 function bindChips(){document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{catFilter=b.dataset.c;render()})}
 
 /* ---------- views ---------- */
-function render(){({home:vHome,count:vCount,items:vItems})[view]();saveBar()}
+function render(){({home:vHome,count:vCount,items:vItems,buy:vBuy})[view]();saveBar()}
 
 function vHome(){
   const act=items.filter(i=>i.active&&i.category!=='Packing');
@@ -283,6 +284,69 @@ function editItem(i){
   };
 }
 
+/* ---------- buy: orders to suppliers ---------- */
+let POS=null,USED={},USED_DAYS=30;
+const ceil10=n=>Math.ceil(n/PK)*PK;
+async function loadPOs(){const j=await call('pos');POS=j.pos;USED=j.used||{};USED_DAYS=j.usedDays||30;return j}
+function poState(p){const o=p.lines.reduce((a,l)=>a+l.qty_ordered,0),r=p.lines.reduce((a,l)=>a+Math.min(l.qty_received,l.qty_ordered),0);
+  return{o,r,label:p.status==='cancelled'?'Cancelled':p.status==='done'?(r>=o?'Received':'Closed'):r?'Part received':'Waiting'}}
+function vBuy(){
+  if(!POS){$('#view').innerHTML='<p class="lbl">Loading orders…</p>';loadPOs().then(()=>view==='buy'&&vBuy()).catch(e=>toast(e.message));return}
+  const open=POS.filter(p=>p.status==='open'),old=POS.filter(p=>p.status!=='open');
+  const card=p=>{const st=poState(p);return `<button class="sup" data-po="${p.id}"><b>${esc(p.po_no)} · ${esc(p.supplier)}<br><span class="lbl" style="font-weight:400">${new Date(p.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} · ${st.r} of ${st.o} received</span></b><span class="pill ${st.label==='Waiting'?'low':''}">${st.label}</span></button>`};
+  $('#view').innerHTML=`<button class="btn pri full" id="newPO">+ New order to supplier</button>
+   <div class="sec">Waiting to come · ${open.length}</div>${open.map(card).join('')||'<p class="lbl">No open orders.</p>'}
+   ${old.length?`<div class="sec">Last 45 days</div>${old.map(card).join('')}`:''}`;
+  $('#newPO').onclick=()=>newPO();
+  document.querySelectorAll('[data-po]').forEach(b=>b.onclick=()=>openPO(POS.find(p=>String(p.id)===b.dataset.po)));
+}
+const onOrder=id=>(POS||[]).filter(p=>p.status==='open').flatMap(p=>p.lines).filter(l=>l.item_id===id).reduce((a,l)=>a+Math.max(0,l.qty_ordered-l.qty_received),0);
+function suggest(i){const month=(USED[i.id]||0)*30/Math.max(7,USED_DAYS),av=avail(i)+onOrder(i.id),min=(i.min_storage||0)+(i.min_production||0);
+  let need=month*1.15-av;if(need<=0&&av<=min)need=min*2-av;return need>0?ceil10(need):0}
+function newPO(sup){
+  const sups=suppliers.filter(x=>x.active!==false&&items.some(i=>i.active&&i.supplier_id===x.id&&i.unit!=='g'));
+  sup=sup||sups[0]?.id;const its=items.filter(i=>i.active&&i.supplier_id===sup);
+  sheet(`<h2>New order to supplier</h2><div class="chips" style="margin-top:10px">${sups.map(x=>`<button class="chip ${x.id===sup?'on':''}" data-s="${x.id}">${esc(x.name)}</button>`).join('')}</div>
+   <p class="lbl" style="margin:4px 0 8px">Suggested = last month's use + 15% − what you have, in packets of ${PK}. Change any number.</p>
+   ${its.map(i=>`<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>Have ${avail(i)}${onOrder(i.id)?' · '+onOrder(i.id)+' on order':''} · used ${USED[i.id]||0} in ${Math.min(30,USED_DAYS)} days</span></div><input class="num" inputmode="numeric" data-po-i="${i.id}" value="${suggest(i)||''}" placeholder="0"></div>`).join('')}
+   <label class="field" style="margin-top:12px"><span>Note (optional)</span><input id="poNote"></label>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="poGo">Save order</button></div>`);
+  document.querySelectorAll('#sheet [data-s]').forEach(b=>b.onclick=()=>newPO(b.dataset.s));
+  $('#poGo').onclick=async()=>{const lines=[...document.querySelectorAll('[data-po-i]')].map(x=>({item_id:x.dataset.poI,qty:+x.value||0})).filter(l=>l.qty>0);
+    if(!lines.length){toast('Put a number for at least one item');return}
+    $('#poGo').disabled=true;
+    try{const j=await call('savePO',{supplier_id:sup,lines,note:$('#poNote').value});toast(j.po_no+' saved');await loadPOs();render();
+      const p=POS.find(x=>x.po_no===j.po_no);if(p)openPO(p)}
+    catch(e){toast(e.message);$('#poGo').disabled=false}};
+}
+function poText(p){return `Couplo order ${p.po_no}\n${p.lines.map(l=>`${l.name}${l.size?' '+l.size:''}: ${l.qty_ordered}`).join('\n')}${p.note?'\n'+p.note:''}`}
+function openPO(p){
+  const st=poState(p),isOpen=p.status==='open';
+  sheet(`<h2>${esc(p.po_no)} · ${esc(p.supplier)}</h2><p class="lbl" style="margin:6px 0 10px">${new Date(p.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} · by ${esc(p.by_name)} · ${st.label}</p>
+   <div class="row" style="font-size:12px;color:var(--muted)"><div class="nm">Item</div><div style="width:58px;text-align:center">Ordered</div><div style="width:58px;text-align:center">Came</div>${isOpen?'<div style="width:64px;text-align:center">Now</div>':''}</div>
+   ${p.lines.map(l=>{const pend=Math.max(0,l.qty_ordered-l.qty_received);return `<div class="row"><div class="nm"><div>${esc(l.name)}${l.size?' '+esc(l.size):''}</div>${pend&&isOpen?`<span>${pend} still to come</span>`:''}</div>
+     <div style="width:58px;text-align:center;font-weight:600">${l.qty_ordered}</div><div style="width:58px;text-align:center;font-weight:600;color:${l.qty_received>=l.qty_ordered?'var(--ok)':'var(--warn)'}">${l.qty_received}</div>
+     ${isOpen?`<input class="num" inputmode="numeric" data-rc="${l.item_id}" value="" placeholder="${pend||0}" ${pend?'':'disabled'}>`:''}</div>`}).join('')}
+   ${isOpen?`<p class="lbl" style="margin:8px 0">Type how many pieces came today, then Save. (Scanning a packet and + Received also counts here.)</p>
+   <button class="btn pri full" id="rcGo">Save what came</button>`:''}
+   <div class="grid2" style="margin-top:10px"><button class="btn" id="poWa">Send on WhatsApp</button>${isOpen?'<button class="btn" id="poClose">Close order</button>':'<span></span>'}</div>
+   <button class="btn full" style="margin-top:10px" onclick="closeSheet()">Close</button>`);
+  $('#poWa').onclick=()=>window.open('https://wa.me/?text='+encodeURIComponent(poText(p)),'_blank');
+  if(!isOpen)return;
+  $('#poClose').onclick=async()=>{if(!confirmClose.call(null,p))return;try{await call('closePO',{id:p.id});await loadPOs();closeSheet();render();toast('Order closed')}catch(e){toast(e.message)}};
+  $('#rcGo').onclick=async()=>{const got=[...document.querySelectorAll('[data-rc]')].map(x=>({id:x.dataset.rc,q:+x.value||0})).filter(x=>x.q>0);
+    if(!got.length){toast('Type how many came');return}
+    $('#rcGo').disabled=true;
+    try{let j;for(const g of got)j=await call('receive',{item_id:g.id,qty:g.q,po_id:p.id,to:'storage',note:p.po_no});
+      items=j.items;await loadPOs();render();const np=POS.find(x=>x.id===p.id);toast('Saved');
+      const pk=got.reduce((a,g)=>a+Math.ceil(g.q/PK),0);
+      sheet(`<h2>Saved</h2><p class="lbl" style="margin:6px 0 14px">${got.length} item${got.length>1?'s':''} added to the storage room. Print ${pk} packet labels now?</p>
+        <div class="grid2"><button class="btn" id="lbNo">Not now</button><button class="btn pri" id="lbYes">Print labels</button></div>`);
+      $('#lbNo').onclick=()=>np?openPO(np):closeSheet();
+      $('#lbYes').onclick=()=>printLabels('item',got.flatMap(g=>{const it=items.find(x=>x.id===g.id);return it?Array(Math.ceil(g.q/PK)).fill(it):[]}),1,1);
+    }catch(e){toast(e.message);$('#rcGo').disabled=false}};
+}
+function confirmClose(p){const st=poState(p);return st.r>=st.o||window.confirm(`${st.o-st.r} pieces have not come. Close this order anyway?`)}
 /* ---------- receive / move ---------- */
 function qtySheet(i,act){
   const isR=act==='receive';
@@ -304,7 +368,7 @@ function qtySheet(i,act){
   $('#qm').onclick=()=>{v.value=Math.max(1,(+v.value||0)-1);eq()};$('#qp').onclick=()=>{v.value=(+v.value||0)+1;eq()};v.oninput=eq;
   document.querySelectorAll('#sheet [data-n]').forEach(b=>b.onclick=()=>{v.value=b.dataset.n;eq()});eq();
   $('#qGo').onclick=async()=>{$('#qGo').disabled=true;
-    try{const n=pcs(),pkts=i.unit==='g'?0:u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;closeSheet();toast('Saved');render();
+    try{const n=pcs(),pkts=i.unit==='g'?0:u==='pk'?+v.value:Math.ceil(n/PK);const j=await call(act,{item_id:i.id,qty:n,note:$('#qn').value,[isR?'to':'from']:w});items=j.items;POS=null;closeSheet();toast('Saved');render();
       if(isR&&pkts)itemLabels(items.find(x=>x.id===i.id)||i,pkts,true)}
     catch(e){toast(e.message);$('#qGo').disabled=false}};
 }
