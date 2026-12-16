@@ -22,17 +22,17 @@ rep("  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesB
 """  /* discount (premium only, staff up to ₹50) + advance received → net total and balance */
   const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',value:+o.discount||'',placeholder:'0',style:'width:110px'});
   const advI=el('input',{id:'o-adv',type:'number',inputmode:'numeric',min:'0',value:+o.advance||'',placeholder:'₹',style:'width:120px'});
-  let advMode=o.advance?'other':(o.payment==='cod'?'cod':'');
+  let advMode=+o.advance?'other':(o.payment==='cod'?'none':'');
   const advBtns=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'}),sumBox=el('div',{style:'display:grid;gap:2px;font-size:14px'});
   const discOk=()=>lines.some(r=>r.type==='premium');
   const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
   window.__payBox={draw:()=>{
     discRow.hidden=!discOk()||!discOpen;discLink.hidden=!discOk()||discOpen;
     const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
-    if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='cod';if(!cod&&advMode==='cod')advMode='';
-    if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;
+    if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
+    if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
     const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
-    advBtns.replaceChildren(...(cod?[b('cod','COD advance · ₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';
+    advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';
     const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
     sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
       el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
