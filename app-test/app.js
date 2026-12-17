@@ -2090,7 +2090,8 @@ function arenaBoardList(A,meId,admin){
 function arenaPrize(A,reload){
   const P=A.prize;
   if(!P)return el('div',{class:'panel'},el('h3',{text:'💰 Weekly prize'}),el('p',{class:'hint',text:'Update the sheet script (Code.gs) and deploy it to switch on the weekly prize.'}));
-  const amt=P.amount?rs(P.amount):'amount not set',owner=!mgrAccess;
+  if(!P.amount)P.amount=PRIZE_DEF.amount;
+  const amt=rs(P.amount),owner=!mgrAccess;
   const cur=P.weeks[0],past=P.weeks.slice(1);
   const wl=w=>dm(w.from)+' – '+dm(w.to);
   const paidOf=r=>{try{return JSON.parse(r.paid)}catch(e){return null}};
@@ -2284,6 +2285,33 @@ function arenaAccounts(d,reload){
       el('p',{class:'hint',text:'This month: '+hs.map(s=>s.name+' '+(tot[s.id]||0)).join(' · ')}))]}
 
 /* ---- staff portal tab ---- */
+/* ---- 💰 weekly bonus for sales staff (from Mon 14 Dec 2026): 30 orders or more in a week (Mon–Sun) = ₹500 for that week.
+   Shown on top of every page of the sales staff app. Counts like the admin's Weekly prize: one customer on one day = one order.
+   Rules come from Arena rules (d.prize) once Code.gs is deployed; until then these numbers are used. */
+const PRIZE_DEF={min:30,amount:500,who:'all'},PRIZE_START='2026-12-14';
+function prizeCount(orders,from,to){const s=new Set();
+  orders.forEach(o=>{const ds=String(o.date).slice(0,10);if(ds<from||ds>to)return;
+    s.add(ds+'|'+(String(o.phone||'').replace(/\D/g,'').slice(-10)||String(o.orderNo||'').toUpperCase().replace(/\s+/g,'')))});
+  return s.size}
+function prizeBanner(d){
+  const R={min:+(d.prize&&d.prize.min)||PRIZE_DEF.min,amount:+(d.prize&&d.prize.amount)||PRIZE_DEF.amount,who:(d.prize&&d.prize.who)||PRIZE_DEF.who};
+  const td=d.today||ymd(new Date()),from=addDays(td,-((new Date(td+'T12:00:00').getDay()+6)%7)),to=addDays(from,6),pf=addDays(from,-7),pt=addDays(from,-1);
+  const showLast=pf>=PRIZE_START,box=el('div',{id:'prize-banner',role:'status'}),top=R.who==='top';
+  const draw=orders=>{const n=prizeCount(orders,from,to),won=n>=R.min,left=R.min-n,days=Math.round((new Date(to+'T12:00:00')-new Date(td+'T12:00:00'))/864e5)+1;
+    const last=showLast?prizeCount(orders,pf,pt):0;
+    box.replaceChildren(el('div',{class:'panel',style:'border:2px solid '+(won?'var(--ok)':'var(--c-aff)')+';background:'+(won?'var(--ok-soft)':'var(--warn-soft)')+';gap:4px'},
+      el('div',{style:'display:flex;justify-content:space-between;align-items:baseline;gap:10px'},
+        el('div',{style:'font:700 '+(won?'24':'19')+'px var(--f-display);line-height:1.2;color:'+(won?'var(--ok)':'var(--ink)'),text:won?(top?'🎉 '+R.min+' orders reached!':'🎉 Achieved '+rs(R.amount)+' this week!'):'💰 Weekly bonus '+rs(R.amount)}),
+        el('b',{class:'mono',style:'font-size:20px;white-space:nowrap',text:n+' / '+R.min})),
+      bar(n,R.min,won?'var(--ok)':'var(--c-aff)'),
+      el('div',{style:'font-weight:600',text:won?(top?'The best sales person of the week wins '+rs(R.amount)+'.':n+' orders done. Excellent work, keep going!'):left+' more order'+(left>1?'s':'')+' to win '+rs(R.amount)+(days>1?' · '+days+' days left':' · last day today!')}),
+      el('div',{class:'hint',style:'margin:0',text:'Week '+dm(from)+' – '+dm(to)+' · one customer in one day = 1 order'}),
+      last>=R.min&&!top?el('div',{style:'font-weight:600;color:var(--ok);margin-top:4px',text:'✅ Last week ('+dm(pf)+' – '+dm(pt)+'): '+last+' orders · '+rs(R.amount)+' achieved'}):null))};
+  /* the screen holds one month; a week that starts in the month before (or another month picked on top) needs that month too */
+  const need=[...new Set([(showLast?pf:from).slice(0,7),from.slice(0,7),td.slice(0,7)])].filter(m=>m!==d.month);
+  if(!need.length)draw(d.orders||[]);
+  else Promise.all(need.map(m=>call('myData',{staffId:me.id,pin:me.pin,month:m}))).then(x=>draw((d.orders||[]).concat(...x.map(y=>y.orders||[])))).catch(()=>{});
+  return box}
 /* ---- sales staff: first screen after login — today and this month against target, in plain words ----
    Today's target = what is still needed for the month ÷ working days left (so it goes up when behind).
    Uses the Arena month numbers (orders, target, leads) and the person's own orders for the day-by-day strip. */
@@ -2405,7 +2433,7 @@ function viewArena(){
       return el('tr',{},el('td',{class:'mono',text:dm(r.date)}),el('td',{text:b.map(x=>x.name+' '+rs(x.amount)).join(' · ')}),el('td',{class:'mono',text:rs(r.cash)}),el('td',{class:'mono',text:rs(r.expenses)}),el('td',{text:r.mismatch==='TRUE'?(r.fixed==='TRUE'?'Fixed':'⚠️ Open'):'—'}),el('td',{class:'mono',text:(r.submittedAt||'').slice(5)}))})))):el('div',{class:'empty',text:'No reports yet.'}));
     /* settings */
     const S=A.settings,inp={};const lbl={salesDailyMin:'Sales: normal orders a day',salesMonthTarget:'Sales: orders a month (target)',teamWeekTarget:'Team: orders a week',premiumPts:'Points per premium order',mediaDailyMin:'Media: approved videos a day',accountsBy:'Accounts report by (HH:MM)',prizeMin:'Weekly prize: minimum orders a week',prizeAmount:'Weekly prize: amount (₹)',prizeWho:'Weekly prize goes to'};
-    const set=el('div',{class:'panel'},el('h3',{text:'Arena rules'}),el('div',{class:'form2'},...Object.keys(lbl).filter(k=>S[k]!==undefined).map(k=>{inp[k]=k==='prizeWho'?el('select',{id:'ar-'+k},el('option',{value:'all',text:'Everyone who reaches the minimum',selected:S[k]!=='top'}),el('option',{value:'top',text:'Only the best sales person',selected:S[k]==='top'})):el('input',{id:'ar-'+k,type:k==='prizeAmount'||k==='prizeMin'?'number':'text',inputmode:k==='prizeAmount'||k==='prizeMin'?'numeric':null,value:S[k]});return el('label',{class:'f',for:'ar-'+k},lbl[k],inp[k])})),
+    const set=el('div',{class:'panel'},el('h3',{text:'Arena rules'}),el('div',{class:'form2'},...Object.keys(lbl).filter(k=>S[k]!==undefined).map(k=>{inp[k]=k==='prizeWho'?el('select',{id:'ar-'+k},el('option',{value:'all',text:'Everyone who reaches the minimum',selected:S[k]!=='top'}),el('option',{value:'top',text:'Only the best sales person',selected:S[k]==='top'})):el('input',{id:'ar-'+k,type:k==='prizeAmount'||k==='prizeMin'?'number':'text',inputmode:k==='prizeAmount'||k==='prizeMin'?'numeric':null,value:k==='prizeAmount'?(S[k]||PRIZE_DEF.amount):S[k]});return el('label',{class:'f',for:'ar-'+k},lbl[k],inp[k])})),
       el('button',{class:'btn',type:'button',text:'Save rules',onclick:async()=>{const s={};Object.keys(inp).forEach(k=>s[k]=inp[k].value);try{await call('arenaSettings',{adminPin,settings:s});toast('Rules saved');load()}catch(e){toast(e.message)}}}));
     box.replaceChildren(el('div',{class:'toolbar'},el('h3',{text:'Weekly Arena'}),nav),arenaTeam(A),arenaPrize(A,load),appr,arenaBoardList(A,null,true),tbl,bonus,media,acc,set)};
   load();return[box]}
@@ -2436,7 +2464,7 @@ async function ordersHome(edit){
     ...given.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':'false',text:t,onclick:()=>openMgr(d.access,v)})));
   const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():portalTab==='op'?myOpView():myOrdersView(edit,d);
   const warn=me.pin==='1234'?el('div',{class:'banner'},'You are using the default PIN 1234. ',el('button',{class:'btn',type:'button',text:'Change PIN now',onclick:changeMyPin})):null;
-  box.replaceChildren(...[head,warn,tabs,...body].filter(Boolean));
+  box.replaceChildren(...[head,warn,d.sales?prizeBanner(d):null,tabs,...body].filter(Boolean));
 }
 function changeMyPin(){let first=null;
   const ask=()=>pinSheet({title:first?'Repeat new PIN':'New PIN',onDone:async v=>{

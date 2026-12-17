@@ -581,6 +581,7 @@ function handle_(b) {
       return { ok: true, today: n.date, month: mm, name: p.name, sales: p.sales, products: productList_().filter(function (x) { return x.active; }), lateAfter: setting_('lateAfter') || '09:40', minHours: minHoursOf_(p),
         att: rows_('Attendance').filter(function (r) { return r.staffId === p.id && r.date.indexOf(mm) === 0; }),
         orders: p.sales ? rows_('Orders').filter(function (o) { return o.staffId === p.id && o.date.indexOf(mm) === 0; }) : [],
+        prize: p.sales ? { min: arenaNum_('prizeMin') || 30, amount: arenaNum_('prizeAmount'), who: arenaSet_('prizeWho') === 'top' ? 'top' : 'all' } : null,
         category: myCat, tasks: myCat === 'Regular' ? [] : taskList_().filter(function (t) { return t.active && (myCats.indexOf(t.category) >= 0 || t.category === p.id); }), work: workRows_(mm, p.id),
         hr: myCats.indexOf('HR') >= 0 ? hrLeadsData_(mm) : null, content: contentStaff_(p), callList: !!p.sales && crmCfg_().mods.calls, access: p.access, unlocked: unlocked_(p.id, n), unlockAsked: !!unlockReq_(p.id, n), myLeads: rows_('Sales').filter(function (r) { return r.staffId === p.id && r.date >= ad_(n.date, -40); }).map(function (r) { return { date: r.date, leads: Number(r.leads) || 0 }; }) };
     }
@@ -1317,7 +1318,7 @@ function capiSetup() {
    Week = Monday to Sunday. Everything is worked out live from the sheets,
    so changing a rule here changes the whole board at once.
    ===================================================================== */
-var ARENA_DEFAULTS = { salesDailyMin: '5', salesMonthTarget: '100', teamWeekTarget: '100', premiumPts: '5', mediaDailyMin: '2', accountsBy: '17:30', prizeMin: '30', prizeAmount: '', prizeWho: 'all' };
+var ARENA_DEFAULTS = { salesDailyMin: '5', salesMonthTarget: '100', teamWeekTarget: '100', premiumPts: '5', mediaDailyMin: '2', accountsBy: '17:30', prizeMin: '30', prizeAmount: '500', prizeWho: 'all' };
 function arenaSet_(k) { var v = setting_('arena_' + k); return v === '' ? ARENA_DEFAULTS[k] : v; }
 function arenaNum_(k) { return Number(arenaSet_(k)) || 0; }
 
