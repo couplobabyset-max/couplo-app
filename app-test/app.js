@@ -1084,34 +1084,34 @@ function orderForm(o,onSave,extra){
   const drawPay=()=>payBox.replaceChildren(...[['prepaid','Prepaid'],['cod','COD (cash on delivery)']].map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(pay===v),class:'segbtn'+(pay===v?' on':''),text:t,onclick:()=>{pay=v;drawPay();if(window.__payBox)__payBox.draw()}})));
   drawPay();
   /* discount (premium only, staff up to ₹50) + advance received → net total and balance */
-  const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',max:'50',value:+o.discount||'',placeholder:'0',style:'width:80px'});
-  const advI=el('input',{id:'o-adv',type:'number',inputmode:'numeric',min:'0',value:+o.advance||'',placeholder:'₹',style:'width:120px'});
-  let advMode=+o.advance?'other':(o.payment==='cod'?'none':'');
-  const advBtns=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'}),sumBox=el('div',{style:'display:grid;gap:2px;font-size:14px'});
-  const discOk=()=>lines.some(r=>r.type==='premium');
-  const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
-  window.__payBox={draw:()=>{
-    discRow.hidden=!discOk()||!discOpen;discLink.hidden=!discOk()||discOpen;
-    const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
-    if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
-    if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
-    const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
-    advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;
-    const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
-    sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
-      el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
-      el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:cod?'Balance (India Post collects)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
-  }};
-  disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
-  advI.oninput=()=>{advMode='other';__payBox.draw()};
-  let discOpen=!!(+o.discount);
-  const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (max ₹50)'}),el('div',{style:'display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end'},...[10,20,50].map(v=>el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'₹'+v,onclick:()=>{disc.value=v;__payBox.draw()}})),disc),
-    el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'✕',title:'Remove discount',onclick:()=>{disc.value='';discOpen=false;__payBox.draw()}}));
-  const discLink=el('button',{type:'button',style:'all:unset;cursor:pointer;color:var(--muted);font-size:13px;text-decoration:underline;justify-self:start',text:'+ Add discount (only if agreed)',onclick:()=>{discOpen=true;__payBox.draw();disc.focus()}});
-  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',productPicker({addLine,lines,showTotal,priceOf}),linesBox,addBtn,mixNote,
-    el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl),
-    discLink,discRow,el('div',{style:'display:grid;gap:6px'},el('span',{text:'Advance received'}),advBtns),sumBox);
-  setTimeout(()=>__payBox.draw(),0);
+      const disc=el('input',{id:'o-disc',type:'number',inputmode:'numeric',min:'0',max:'50',value:+o.discount||'',placeholder:'0',style:'width:80px'});
+      const advI=el('input',{id:'o-adv',type:'number',inputmode:'numeric',min:'0',value:+o.advance||'',placeholder:'₹',style:'width:120px'});
+      let advMode=+o.advance?'other':(o.payment==='cod'?'none':'');
+      const advBtns=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'}),sumBox=el('div',{style:'display:grid;gap:2px;font-size:14px'});
+      const discOk=()=>lines.some(r=>r.type==='premium');
+      const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
+      window.__payBox={draw:()=>{
+        discRow.hidden=!discOk()||!discOpen;discLink.hidden=!discOk()||discOpen;
+        const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
+        if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
+        if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
+        const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
+        advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;
+        const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
+        sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
+          el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
+          el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:cod?'Balance (India Post collects)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
+      }};
+      disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
+      advI.oninput=()=>{advMode='other';__payBox.draw()};
+      let discOpen=!!(+o.discount);
+      const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (max ₹50)'}),el('div',{style:'display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end'},...[10,20,50].map(v=>el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'₹'+v,onclick:()=>{disc.value=v;__payBox.draw()}})),disc),
+        el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'✕',title:'Remove discount',onclick:()=>{disc.value='';discOpen=false;__payBox.draw()}}));
+      const discLink=el('button',{type:'button',style:'all:unset;cursor:pointer;color:var(--muted);font-size:13px;text-decoration:underline;justify-self:start',text:'+ Add discount (only if agreed)',onclick:()=>{discOpen=true;__payBox.draw();disc.focus()}});
+      const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',productPicker({addLine,lines,showTotal,priceOf}),linesBox,addBtn,mixNote,
+        el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl),
+        discLink,discRow,el('div',{style:'display:grid;gap:6px'},el('span',{text:'Advance received'}),advBtns),sumBox);
+      setTimeout(()=>__payBox.draw(),0);
   const [nt,lnt]=f('o-nt','Note (optional)',{type:'text',value:o.note||''});
   const [on,lon]=f('o-no','Order No.',{type:'text',value:o.orderNo||'',placeholder:'e.g. FNB12',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
   const [on2,lon2]=f('o-no2','Affordable order No.',{type:'text',value:'',placeholder:'e.g. MNB07',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',style:'text-transform:uppercase'});
@@ -3823,6 +3823,7 @@ function fillStockBanner(b){
     '<br><span style="font-size:12px;opacity:.8">Tap to open Stock</span>';
 }
 /* ===== Couplo Stock add-on END ===== */
+/* ===== Couplo Money block START (built by tools/make-live.py) ===== */
 /* ===== Bank statement reader (shared by the Money tab and its tests) =====
    Input: the text pieces of each PDF page ({str, x, y}). Output: rows {date, dir, amount, balance, text, party, ref}.
    Works on most Indian bank PDFs (HDFC, SBI, ICICI, Axis, Federal, Kotak…): a row starts with a date, the last amount
@@ -4392,6 +4393,6 @@ function productPicker(ctx){
   draw();
   return box;
 }
-/* ===== Couplo Money add-on END ===== */
+/* ===== Couplo Money block END ===== */
 window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,invoicePng,shareInvoice,setProducts:v=>{products=v},setMgr:v=>{mgrAccess=v},setPin:v=>{adminPin=v}};
 })();
