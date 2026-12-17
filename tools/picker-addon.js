@@ -11,9 +11,10 @@ const PICK_CAT=[
   {k:'more',label:'Turkey & Cap',type:'premium',add:[],items:[['TURKEY',0],['CAP PREMIUM',0]]}];
 const PICK_ADD={mittens:['MITTENS',50],hairband:['HAIR BAND',180],legsocks:['LEG SOCKS',150]};
 const bowPrice=n=>n>=6?50*n:60*n;
+const BOW_COLOURS=['Red','Pink','Black','Gold','Green','Navy','Purple','Sky Blue','Lavender','Carbon Blue','Peach','Maroon','Coffee Brown','Pepsi Blue','Peacock','Yellow','Beetroot Red','Grey','Muddy Pink','White','Cream'];
 function productPicker(ctx){
   /* ctx: {addLine, lines, showTotal, priceOf} from orderForm */
-  const st={cat:null,item:null,bows:0,mittens:false,hairband:false,legsocks:false,qty:1};
+  const st={cat:null,item:null,bows:0,bowBy:{},mittens:false,hairband:false,legsocks:false,qty:1};
   const box=el('div',{style:'display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--sunk)'});
   const priceFor=(name,type,def)=>ctx.priceOf(name,type)||def||0;
   const chip=(on,t,f,sub)=>el('button',{type:'button',onclick:f,style:`text-align:left;font:600 14px var(--f-body);padding:9px 12px;border-radius:12px;cursor:pointer;border:1px solid ${on?'var(--accent)':'var(--line)'};background:${on?'var(--accent)':'var(--surface)'};color:${on?'var(--accent-ink)':'var(--ink)'}`},
@@ -27,14 +28,15 @@ function productPicker(ctx){
     const [nm0,def]=st.item;const legs=st.legsocks&&c.add.includes('legsocks')&&nm0!=='FROCK';
     const name=legs?nm0+' SET':nm0,base=priceFor(nm0,c.type,def),unit=legs?(priceFor(name,c.type,0)||(base?base+150:0)):base;
     const L=[{product:name,type:c.type,qty:st.qty,amount:unit*st.qty,fixed:unit}];
-    if(st.bows)L.push({product:'BOW',type:c.type,qty:st.bows,amount:bowPrice(st.bows),fixed:-1});
+    const nb=Object.values(st.bowBy).reduce((a,n)=>a+n,0),rate=nb>=6?50:60;
+    Object.keys(st.bowBy).filter(k=>st.bowBy[k]>0).forEach(k=>L.push({product:'BOW '+k.toUpperCase(),type:c.type,qty:st.bowBy[k],amount:rate*st.bowBy[k],fixed:rate}));
     if(st.mittens&&c.add.includes('mittens')&&nm0==='FULL ROMBER')L.push({product:'MITTENS',type:c.type,qty:st.qty,amount:priceFor('MITTENS',c.type,50)*st.qty,fixed:priceFor('MITTENS',c.type,50)});
     if(st.hairband&&c.add.includes('hairband'))L.push({product:'HAIR BAND',type:c.type,qty:1,amount:priceFor('HAIR BAND',c.type,180),fixed:priceFor('HAIR BAND',c.type,180)});
     return L};
   function draw(){
     const c=PICK_CAT.find(c=>c.k===st.cat);
     const kids=[el('b',{style:'font-size:14px',text:'Add a product'}),
-      el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...PICK_CAT.map(x=>chip(st.cat===x.k,x.label,()=>{st.cat=st.cat===x.k?null:x.k;st.item=null;st.bows=0;st.mittens=st.hairband=st.legsocks=false;st.qty=1;draw()})))];
+      el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...PICK_CAT.map(x=>chip(st.cat===x.k,x.label,()=>{st.cat=st.cat===x.k?null:x.k;st.item=null;st.bows=0;st.bowBy={};st.mittens=st.hairband=st.legsocks=false;st.qty=1;draw()})))];
     if(c){
       kids.push(el('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px'},...c.items.map(it=>{const p=priceFor(it[0],c.type,it[1]);
         return chip(st.item&&st.item[0]===it[0],it[0],()=>{st.item=it;draw()},(p?rs(p):'Type price')+(it[2]?' · '+it[2]:''))})));
@@ -42,7 +44,15 @@ function productPicker(ctx){
         const ad=el('div',{style:'display:grid;gap:8px;background:var(--surface);border-radius:12px;padding:10px'});
         ad.append(step('Qty',st.qty,v=>st.qty=Math.max(1,v)));
         if(c.add.includes('legsocks')&&st.item[0]!=='FROCK')ad.append(tick('With leg socks (full set, +₹150)',st.legsocks,v=>st.legsocks=v));
-        if(c.add.includes('bows'))ad.append(step('Bows ('+(st.bows>=6?'₹50':'₹60')+' each)',st.bows,v=>st.bows=v));
+        if(c.add.includes('bows')){const nb=Object.values(st.bowBy).reduce((a,n)=>a+n,0);
+          ad.append(el('div',{style:'display:grid;gap:6px'},
+            el('div',{style:'display:flex;justify-content:space-between;align-items:center;font-size:14px'},el('span',{text:'Bows: tap a colour to add one'+(nb?' · '+nb+' bows · '+rs(bowPrice(nb)):'')}),
+              nb?el('button',{type:'button',class:'btn',style:'padding:4px 10px;font-size:13px',text:'Clear',onclick:()=>{st.bowBy={};draw()}}):''),
+            el('div',{style:'display:flex;flex-wrap:wrap;gap:5px'},...BOW_COLOURS.map(k=>{const n=st.bowBy[k]||0;
+              return el('button',{type:'button',onclick:()=>{st.bowBy[k]=n+1;draw()},oncontextmenu:e=>{e.preventDefault();if(n)st.bowBy[k]=n-1;draw()},
+                style:`font:600 12px var(--f-body);padding:6px 9px;border-radius:999px;cursor:pointer;border:1px solid ${n?'var(--accent)':'var(--line)'};background:${n?'var(--accent)':'var(--surface)'};color:${n?'var(--accent-ink)':'var(--ink)'}`,
+                text:k+(n?' × '+n:'')})})),
+            el('span',{class:'hint',style:'font-size:12px',text:'1–5 bows ₹60 each · 6 or more ₹50 each. Wrong colour? Fix the count in the list after adding.'})))}
         if(c.add.includes('mittens')&&st.item[0]==='FULL ROMBER')ad.append(tick('Mittens (+₹50)',st.mittens,v=>st.mittens=v));
         if(c.add.includes('hairband'))ad.append(tick('Hair band (+₹180)',st.hairband,v=>st.hairband=v));
         kids.push(ad);
@@ -52,7 +62,7 @@ function productPicker(ctx){
             if(empty){empty.box.remove();ctx.lines.splice(ctx.lines.indexOf(empty),1)}
             ctx.addLine({product:x.product,type:x.type,qty:x.qty,amount:x.amount||''});
             const r=ctx.lines[ctx.lines.length-1];compactLine(r,x)});
-          st.item=null;st.bows=0;st.mittens=st.hairband=st.legsocks=false;st.qty=1;ctx.showTotal();draw()}}));
+          st.item=null;st.bows=0;st.bowBy={};st.mittens=st.hairband=st.legsocks=false;st.qty=1;ctx.showTotal();draw()}}));
       }
     }
     box.replaceChildren(...kids);
@@ -62,7 +72,7 @@ function productPicker(ctx){
     const lock=!!(x.fixed&&x.fixed!==0)&&!!mgrAccess,unit=x.fixed>0?x.fixed:0;
     r.am.readOnly=lock;r.am.style.cssText='width:96px;text-align:right'+(lock?';background:var(--sunk)':'');
     r.qt.style.cssText='width:56px;text-align:center';
-    r.qt.oninput=()=>{const q=Math.max(1,Number(r.qt.value)||1);if(x.product==='BOW')r.am.value=bowPrice(q);else if(unit)r.am.value=unit*q;ctx.showTotal()};
+    r.qt.oninput=()=>{const q=Math.max(1,Number(r.qt.value)||1);if(unit)r.am.value=unit*q;ctx.showTotal()};
     const rm=el('button',{type:'button',class:'btn',style:'padding:6px 10px',text:'✕',onclick:()=>{ctx.lines.splice(ctx.lines.indexOf(r),1);r.box.remove();ctx.showTotal()}});
     r.box.replaceChildren(el('div',{style:'display:flex;align-items:center;gap:8px'},
       el('div',{style:'flex:1;min-width:0'},el('div',{style:'font-weight:600;font-size:14px',text:x.product}),
