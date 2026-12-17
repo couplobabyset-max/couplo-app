@@ -1078,7 +1078,7 @@ function orderForm(o,onSave,extra){
     drawLT();fillLine(r);lines.push(r);stockHint(r);{const pz=priceOf(r.pr.value,r.type);if(mgrAccess&&pz){r.am.readOnly=true;r.am.style.background='var(--sunk)'}}linesBox.append(r.box);renum();showTotal();showMix();if(focus)r.pr.focus()};
   const start=itemsOf(o).length?itemsOf(o):[{product:o.product||'',qty:+o.qty||1,amount:+o.amount||0}];
   start.forEach(x=>addLine(x));
-  const addBtn=el('button',{class:'btn',type:'button',text:'+ Add product',onclick:()=>addLine({},true)});
+  const addBtn=el('button',{class:'btn',type:'button',text:'+ Other product (not in the list)',onclick:()=>addLine({},true)});
   let pay=o.payment==='cod'||o.payment==='prepaid'?o.payment:'';
   const payBox=el('div',{class:'seg',role:'radiogroup','aria-label':'Payment'});
   const drawPay=()=>payBox.replaceChildren(...[['prepaid','Prepaid'],['cod','COD (cash on delivery)']].map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(pay===v),class:'segbtn'+(pay===v?' on':''),text:t,onclick:()=>{pay=v;drawPay();if(window.__payBox)__payBox.draw()}})));
@@ -1096,19 +1096,19 @@ function orderForm(o,onSave,extra){
     if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
     if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
     const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
-    advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';
+    advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;
     const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
     sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
       el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
       el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:cod?'Balance (India Post collects)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
   }};
   disc.oninput=()=>{if(mgrAccess&&Number(disc.value)>50){disc.value=50;toast('Discount up to ₹50 only (premium)')}__payBox.draw()};
-  advI.oninput=()=>__payBox.draw();
+  advI.oninput=()=>{advMode='other';__payBox.draw()};
   let discOpen=!!(+o.discount);
   const discRow=el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('span',{text:'Discount ₹ (max ₹50)'}),el('div',{style:'display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end'},...[10,20,50].map(v=>el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'₹'+v,onclick:()=>{disc.value=v;__payBox.draw()}})),disc),
     el('button',{type:'button',class:'btn',style:'padding:6px 10px;font-size:13px',text:'✕',title:'Remove discount',onclick:()=>{disc.value='';discOpen=false;__payBox.draw()}}));
   const discLink=el('button',{type:'button',style:'all:unset;cursor:pointer;color:var(--muted);font-size:13px;text-decoration:underline;justify-self:start',text:'+ Add discount (only if agreed)',onclick:()=>{discOpen=true;__payBox.draw();disc.focus()}});
-  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',linesBox,addBtn,mixNote,
+  const lpr=el('div',{class:'f',style:'grid-column:1/-1'},'Products',productPicker({addLine,lines,showTotal,priceOf}),linesBox,addBtn,mixNote,
     el('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-top:4px'},el('span',{text:'Total amount'}),totalEl),
     discLink,discRow,el('div',{style:'display:grid;gap:6px'},el('span',{text:'Advance received'}),advBtns),sumBox);
   setTimeout(()=>__payBox.draw(),0);
@@ -4290,6 +4290,81 @@ async function shareInvoice(o){
   }catch(e){if(e&&e.name==='AbortError')return;toast('Could not make the invoice: '+e.message)}
 }
 /* ===== Couplo Invoice add-on END ===== */
+/* ===== Couplo product picker (built into orderForm of the test copy by tools/make-test.py) =====
+   Tap a category → tap the product (price shows) → add-ons (bows, mittens, hair band, leg socks) → "Add".
+   Each pick becomes normal order lines, so saving, stock and invoice work as before.
+   Price comes from Products (owner sets it); if none is set there, the price below is used. 0 = staff types it. */
+const PICK_CAT=[
+  {k:'prem',label:'Premium romber',type:'premium',add:['bows','mittens','hairband'],items:[['HALF ROMBER',899,'Romber + cap + boots + mittens'],['FULL ROMBER',999,'Romber + cap'],['PANT TYPE ROMBER',999,'Romber + cap + boots']]},
+  {k:'hand',label:'Hand work',type:'premium',add:['bows','hairband'],items:[['HALF ROMBER HAND WORK',1800],['FULL ROMBER HAND WORK',1800],['PANT TYPE HAND WORK',1800]]},
+  {k:'aff',label:'Affordable',type:'affordable',add:['bows'],items:[['HALF ROMBER (S)',650],['HALF ROMBER (M)',650],['FULL ROMBER (S)',750],['FULL ROMBER (M)',750]]},
+  {k:'skirt',label:'Skirt & Frock',type:'premium',add:['legsocks','bows','hairband'],items:[['PLAIN SKIRT',1350],['FRILL SKIRT',1470],['LAYER SKIRT',1510],['FROCK',0]]},
+  {k:'tee',label:'T-shirt & Codset',type:'premium',add:[],items:[['T SHIRT 6-12M',499],['T SHIRT 1-2Y',499],['T SHIRT 3-4Y',499],['T SHIRT 4-5Y',499],['T SHIRT 5-6Y',549],['T SHIRT 7-8Y',549],['T SHIRT 9-10Y',549],['CODSET 6-12M',750],['CODSET 1-2Y',750],['CODSET 3-4Y',750]]},
+  {k:'more',label:'Turkey & Cap',type:'premium',add:[],items:[['TURKEY',0],['CAP PREMIUM',0]]}];
+const PICK_ADD={mittens:['MITTENS',50],hairband:['HAIR BAND',180],legsocks:['LEG SOCKS',150]};
+const bowPrice=n=>n>=6?50*n:60*n;
+function productPicker(ctx){
+  /* ctx: {addLine, lines, showTotal, priceOf} from orderForm */
+  const st={cat:null,item:null,bows:0,mittens:false,hairband:false,legsocks:false,qty:1};
+  const box=el('div',{style:'display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--sunk)'});
+  const priceFor=(name,type,def)=>ctx.priceOf(name,type)||def||0;
+  const chip=(on,t,f,sub)=>el('button',{type:'button',onclick:f,style:`text-align:left;font:600 14px var(--f-body);padding:9px 12px;border-radius:12px;cursor:pointer;border:1px solid ${on?'var(--accent)':'var(--line)'};background:${on?'var(--accent)':'var(--surface)'};color:${on?'var(--accent-ink)':'var(--ink)'}`},
+    el('div',{text:t}),sub?el('div',{style:'font-size:12px;font-weight:500;opacity:.8',text:sub}):'');
+  const step=(label,val,set)=>el('div',{style:'display:flex;align-items:center;gap:8px'},el('span',{style:'flex:1;font-size:14px',text:label}),
+    el('button',{type:'button',class:'btn',style:'padding:4px 12px',text:'−',onclick:()=>{set(Math.max(0,val-1));draw()}}),el('b',{class:'mono',style:'min-width:24px;text-align:center',text:String(val)}),
+    el('button',{type:'button',class:'btn',style:'padding:4px 12px',text:'+',onclick:()=>{set(val+1);draw()}}));
+  const tick=(label,on,set)=>el('label',{style:'display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer'},
+    (()=>{const c=el('input',{type:'checkbox',style:'width:20px;height:20px;margin:0'});c.checked=on;c.onchange=()=>{set(c.checked);draw()};return c})(),label);
+  const pickLines=()=>{const c=PICK_CAT.find(c=>c.k===st.cat);if(!c||!st.item)return[];
+    const [nm0,def]=st.item;const legs=st.legsocks&&c.add.includes('legsocks')&&nm0!=='FROCK';
+    const name=legs?nm0+' SET':nm0,base=priceFor(nm0,c.type,def),unit=legs?(priceFor(name,c.type,0)||(base?base+150:0)):base;
+    const L=[{product:name,type:c.type,qty:st.qty,amount:unit*st.qty,fixed:unit}];
+    if(st.bows)L.push({product:'BOW',type:c.type,qty:st.bows,amount:bowPrice(st.bows),fixed:-1});
+    if(st.mittens&&c.add.includes('mittens')&&nm0==='FULL ROMBER')L.push({product:'MITTENS',type:c.type,qty:st.qty,amount:priceFor('MITTENS',c.type,50)*st.qty,fixed:priceFor('MITTENS',c.type,50)});
+    if(st.hairband&&c.add.includes('hairband'))L.push({product:'HAIR BAND',type:c.type,qty:1,amount:priceFor('HAIR BAND',c.type,180),fixed:priceFor('HAIR BAND',c.type,180)});
+    return L};
+  function draw(){
+    const c=PICK_CAT.find(c=>c.k===st.cat);
+    const kids=[el('b',{style:'font-size:14px',text:'Add a product'}),
+      el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...PICK_CAT.map(x=>chip(st.cat===x.k,x.label,()=>{st.cat=st.cat===x.k?null:x.k;st.item=null;st.bows=0;st.mittens=st.hairband=st.legsocks=false;st.qty=1;draw()})))];
+    if(c){
+      kids.push(el('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px'},...c.items.map(it=>{const p=priceFor(it[0],c.type,it[1]);
+        return chip(st.item&&st.item[0]===it[0],it[0],()=>{st.item=it;draw()},(p?rs(p):'Type price')+(it[2]?' · '+it[2]:''))})));
+      if(st.item){
+        const ad=el('div',{style:'display:grid;gap:8px;background:var(--surface);border-radius:12px;padding:10px'});
+        ad.append(step('Qty',st.qty,v=>st.qty=Math.max(1,v)));
+        if(c.add.includes('legsocks')&&st.item[0]!=='FROCK')ad.append(tick('With leg socks (full set, +₹150)',st.legsocks,v=>st.legsocks=v));
+        if(c.add.includes('bows'))ad.append(step('Bows ('+(st.bows>=6?'₹50':'₹60')+' each)',st.bows,v=>st.bows=v));
+        if(c.add.includes('mittens')&&st.item[0]==='FULL ROMBER')ad.append(tick('Mittens (+₹50)',st.mittens,v=>st.mittens=v));
+        if(c.add.includes('hairband'))ad.append(tick('Hair band (+₹180)',st.hairband,v=>st.hairband=v));
+        kids.push(ad);
+        const L=pickLines(),sum=L.reduce((a,x)=>a+x.amount,0);
+        kids.push(el('button',{class:'btn primary',type:'button',text:'Add to order'+(sum?' · '+rs(sum):''),onclick:()=>{
+          L.forEach(x=>{const empty=ctx.lines.find(r=>!r.pr.value&&!(r.other&&r.other.value));
+            if(empty){empty.box.remove();ctx.lines.splice(ctx.lines.indexOf(empty),1)}
+            ctx.addLine({product:x.product,type:x.type,qty:x.qty,amount:x.amount||''});
+            const r=ctx.lines[ctx.lines.length-1];compactLine(r,x)});
+          st.item=null;st.bows=0;st.mittens=st.hairband=st.legsocks=false;st.qty=1;ctx.showTotal();draw()}}));
+      }
+    }
+    box.replaceChildren(...kids);
+  }
+  /* a picked line shows like an invoice row: name · qty · ₹ · ✕ (price locked for staff when known) */
+  function compactLine(r,x){
+    const lock=!!(x.fixed&&x.fixed!==0)&&!!mgrAccess,unit=x.fixed>0?x.fixed:0;
+    r.am.readOnly=lock;r.am.style.cssText='width:96px;text-align:right'+(lock?';background:var(--sunk)':'');
+    r.qt.style.cssText='width:56px;text-align:center';
+    r.qt.oninput=()=>{const q=Math.max(1,Number(r.qt.value)||1);if(x.product==='BOW')r.am.value=bowPrice(q);else if(unit)r.am.value=unit*q;ctx.showTotal()};
+    const rm=el('button',{type:'button',class:'btn',style:'padding:6px 10px',text:'✕',onclick:()=>{ctx.lines.splice(ctx.lines.indexOf(r),1);r.box.remove();ctx.showTotal()}});
+    r.box.replaceChildren(el('div',{style:'display:flex;align-items:center;gap:8px'},
+      el('div',{style:'flex:1;min-width:0'},el('div',{style:'font-weight:600;font-size:14px',text:x.product}),
+        el('div',{style:'font-size:12px;color:var(--muted)',text:x.type==='affordable'?'Affordable':'Premium'})),
+      r.qt,r.am,rm),el('div',{hidden:true},r.pr,r.other,r.tyBox));
+    r.box.style.padding='8px 10px';
+  }
+  draw();
+  return box;
+}
 /* ===== Couplo Money add-on END ===== */
 window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,invoicePng,shareInvoice,setProducts:v=>{products=v},setMgr:v=>{mgrAccess=v},setPin:v=>{adminPin=v}};
 })();

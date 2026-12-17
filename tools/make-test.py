@@ -57,11 +57,17 @@ rep("el('label',{class:'f',for:'p-od'},'Order in the list',od),el('label',{class
     "el('label',{class:'f',for:'p-pz'},'Price ₹ (fixed in the order form)',pz),el('label',{class:'f',for:'p-od'},'Order in the list',od),el('label',{class:'f',for:'p-ac'},'Show',ac),")
 rep("el('div',{class:'meta',text:(cnt[type+'|'+pkey(p.name)]||0)+' orders this month'})),",
     "el('div',{class:'meta',text:(+p.price?rs(+p.price)+' · ':'⚠ No price · ')+(cnt[type+'|'+pkey(p.name)]||0)+' orders this month'})),")
+# Category product picker + advance box always open (test copy only)
+rep("'Products',linesBox,addBtn,mixNote,","'Products',productPicker({addLine,lines,showTotal,priceOf}),linesBox,addBtn,mixNote,")
+rep("const addBtn=el('button',{class:'btn',type:'button',text:'+ Add product',onclick:()=>addLine({},true)});","const addBtn=el('button',{class:'btn',type:'button',text:'+ Other product (not in the list)',onclick:()=>addLine({},true)});")
+rep("advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';",
+    "advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;")
+rep("advI.oninput=()=>__payBox.draw();","advI.oninput=()=>{advMode='other';__payBox.draw()};")
 # Money tab (ERP): test copy only until the owner says go
 rep("['stock','📦 Stock'],","['stock','📦 Stock'],['money','💰 Money'],")
 rep("else if(adminView==='stock')parts.push(...viewStock());","else if(adminView==='stock')parts.push(...viewStock());\n  else if(adminView==='money')parts.push(...viewMoney());")
 parse=open(os.path.join(R,'tools','money-parse.js'),encoding='utf-8').read().replace("if(typeof module!=='undefined')module.exports={parseStatement,mpDate,mpParty,mpLines};","")
-money=open(os.path.join(R,'tools','money-addon.js'),encoding='utf-8').read()+open(os.path.join(R,'tools','invoice-addon.js'),encoding='utf-8').read()
+money=open(os.path.join(R,'tools','money-addon.js'),encoding='utf-8').read()+open(os.path.join(R,'tools','invoice-addon.js'),encoding='utf-8').read()+open(os.path.join(R,'tools','picker-addon.js'),encoding='utf-8').read()
 end=app.rstrip().rfind('})();')
 app=app[:end]+parse+money+'/* ===== Couplo Money add-on END ===== */\n'+'window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,invoicePng,shareInvoice,setProducts:v=>{products=v},setMgr:v=>{mgrAccess=v},setPin:v=>{adminPin=v}};\n'+app[end:]
 html=open(os.path.join(R,'index.html'),encoding='utf-8').read()
