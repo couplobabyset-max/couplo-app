@@ -84,7 +84,8 @@ function mnyList(){
   const chip=(v,t)=>el('button',{type:'button','aria-selected':String(f===v),text:t,onclick:()=>{MNY.filter=v;mnyDraw()}});
   const accSel=el('select',{style:'padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)'},el('option',{value:'',text:'All accounts'}),...MNY.data.accounts.map(x=>{const o=el('option',{value:String(x.id),text:x.name});if(String(x.id)===a)o.selected=true;return o}),el('option',{value:'null',text:'Cash / no account'}));
   accSel.onchange=()=>{MNY.acc=accSel.value;mnyDraw()};
-  const out=[el('div',{style:'display:flex;gap:8px;flex-wrap:wrap;align-items:center'},el('nav',{class:'tabs'},chip('all','All'),chip('tag','To tag ('+E.filter(e=>!e.category_id).length+')'),chip('out','Out'),chip('in','In')),accSel)];
+  const out=[el('div',{style:'display:flex;gap:8px;flex-wrap:wrap;align-items:center'},el('nav',{class:'tabs'},chip('all','All'),chip('tag','To tag ('+E.filter(e=>!e.category_id).length+')'),chip('out','Out'),chip('in','In')),accSel,
+    el('button',{class:'btn',type:'button',text:'🖨 Print',onclick:()=>mnyPrint(a)}))];
   if(!rows.length){out.push(el('div',{class:'empty',text:f==='tag'?'Everything is tagged 👍':'No entries for this month yet. Add one or upload a statement.'}));return out}
   const days={};rows.forEach(e=>(days[e.txn_date]=days[e.txn_date]||[]).push(e));
   Object.keys(days).sort().reverse().forEach(d=>{
@@ -273,6 +274,22 @@ function mnyDays(){
     out.push(p);
   });
   return out;
+}
+/* Printable statement: every row with what it was for (tag + note), per account, for the accounts check */
+function mnyPrint(accFilter){
+  const E=MNY.data.entries.filter(e=>!accFilter||String(e.account_id)===accFilter).slice().sort((a,b)=>a.txn_date<b.txn_date?-1:a.txn_date>b.txn_date?1:a.id-b.id);
+  const esc=t=>String(t==null?'':t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const [y,m]=MNY.ym.split('-').map(Number),title='Couplo money · '+MON[m-1]+' '+y;
+  const groups={};E.forEach(e=>(groups[e.account_id||0]=groups[e.account_id||0]||[]).push(e));
+  let html='<!doctype html><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font:12px Arial,sans-serif;margin:18px;color:#222}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee}td.n{text-align:right;white-space:nowrap}.s{color:#666;font-size:11px}tfoot td{font-weight:bold;background:#f6f6f6}@media print{button{display:none}}</style>';
+  html+='<button onclick="print()" style="float:right;padding:8px 14px">Print</button><h1>'+esc(title)+'</h1><div class="s">Printed '+new Date().toLocaleString('en-IN')+'</div>';
+  Object.keys(groups).forEach(k=>{const ac=mnyAcc(k),R=groups[k];let o=0,i=0;
+    html+='<h2>'+esc(ac?ac.name+(ac.letter?' ('+ac.letter+')':''):'Cash / no account')+'</h2><table><thead><tr><th>Date</th><th>Name / details</th><th>What it was for</th><th>Out ₹</th><th>In ₹</th><th>Balance</th></tr></thead><tbody>';
+    R.forEach(e=>{const c=mnyCat(e.category_id);if(e.dir==='out')o+=+e.amount;else i+=+e.amount;
+      html+='<tr><td>'+esc(dm(e.txn_date))+'</td><td>'+esc(e.party||'')+'<div class="s">'+esc((e.bank_text||'').slice(0,90))+'</div></td><td>'+esc(c?c.name:'NOT TAGGED')+(e.note?'<div>'+esc(e.note)+'</div>':'')+'</td><td class="n">'+(e.dir==='out'?Number(e.amount).toLocaleString('en-IN'):'')+'</td><td class="n">'+(e.dir==='in'?Number(e.amount).toLocaleString('en-IN'):'')+'</td><td class="n">'+(e.balance==null?'':Number(e.balance).toLocaleString('en-IN'))+'</td></tr>'});
+    html+='</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">'+o.toLocaleString('en-IN')+'</td><td class="n">'+i.toLocaleString('en-IN')+'</td><td></td></tr></tfoot></table>'});
+  const w=window.open('','_blank');if(!w){toast('Allow pop-ups to print');return}
+  w.document.write(html);w.document.close();setTimeout(()=>{try{w.print()}catch(_){}} ,400);
 }
 function mnyAccSheet(a){
   const inp=(v,ph)=>el('input',{value:v||'',placeholder:ph,style:'width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
