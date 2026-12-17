@@ -731,7 +731,7 @@ function handle_(b) {
       var stf = staffList_();
       if (mgr) stf = stf.map(function (x) { var c = JSON.parse(JSON.stringify(x)); c.hasPin = !!c.pin; c.pin = ''; c.access = [];
         if (!can('salary')) c.salary = 0; return c; });
-      return { ok: true, today: n.date, unlockReqs: mgr ? {} : unlockReqs_(n), staff: stf, products: productList_(), tasks: taskList_(), work: workRows_(m),
+      return { ok: true, today: n.date, prize: { min: arenaNum_('prizeMin') || 30, amount: arenaNum_('prizeAmount'), who: arenaSet_('prizeWho') === 'top' ? 'top' : 'all' }, unlockReqs: mgr ? {} : unlockReqs_(n), staff: stf, products: productList_(), tasks: taskList_(), work: workRows_(m),
         att: rows_('Attendance').filter(function (r) { return r.date.indexOf(m) === 0; }),
         sales: can('sales') ? rows_('Sales').filter(function (r) { return r.date.indexOf(m) === 0; }) : [],
         pay: can('salary') ? rows_('Pay').filter(function (r) { return r.month === m; }) : [],

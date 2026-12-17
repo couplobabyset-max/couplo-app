@@ -245,7 +245,7 @@ async function loadMonth(m){
     adminSales={};const sx=k=>adminSales[k]=adminSales[k]||{leads:0,premium:0,affordable:0,amount:0};
     j.sales.forEach(r=>{const x=sx(r.date+'__'+r.staffId);x.leads=+r.leads||0;x.calls=+r.calls||0;x.answered=+r.answered||0;x.missed=+r.missed||0;x.called=+r.called||0});
     adminAd={};(j.adspend||[]).forEach(r=>adminAd[r.date]=+r.amount||0);adminOrders=j.orders||[];adminOrders.forEach(o=>{const x=sx(o.date+'__'+o.staffId);if(o.type==='affordable')x.affordable++;else x.premium++;x.amount+=(+o.amount||0)});
-    rpCache[m]=j;adminPay={};j.pay.forEach(r=>adminPay[r.staffId]={advance:+r.advance||0,extra:+r.extra||0,note:r.note||''});
+    rpCache[m]=j;prizeRule=j.prize||prizeRule;adminPay={};j.pay.forEach(r=>adminPay[r.staffId]={advance:+r.advance||0,extra:+r.extra||0,note:r.note||''});
     renderAdmin()}
   catch(e){$('#admin').replaceChildren(el('div',{class:'empty',text:'Could not load: '+e.message}))}
 }
@@ -274,6 +274,19 @@ function cellInfo(r){
 /* Couplo salary rules: salary ÷ days in month; Sundays paid unless leave/absent on both the Saturday before and Monday after;
    6h+ = full day, under 6h = half day; a sales person's WFH day is paid only if orders were entered for that day.
    A sales person marked LEAVE (not Sunday) who still entered orders that day is counted as a paid work-from-home day. */
+/* Weekly bonus money for one sales person in month m: every Mon–Sun week whose Sunday is in that month. Goes into the Bonus column by itself. */
+const bonusPrev=m=>{const f=m+'-01',mon=addDays(f,-((new Date(f+'T12:00:00').getDay()+6)%7));return maxD(mon,PRIZE_START)<f&&m+'-31'>=PRIZE_START?mon.slice(0,7):null};
+const bonusReady=m=>{const q=bonusPrev(m);return !q||!!rpCache[q]};
+const bonusLoad=async m=>{const q=bonusPrev(m);if(q&&!rpCache[q])rpCache[q]=await call('month',{adminPin,month:q})};
+function weeklyBonus(m,s){
+  const out={amount:0,weeks:[]};if(!s.sales||m+'-31'<PRIZE_START)return out;
+  const R=prizeRule||PRIZE_DEF,min=+R.min||PRIZE_DEF.min,amt=+R.amount||PRIZE_DEF.amount,q=bonusPrev(m);
+  const all=(adminOrders||[]).concat(q&&rpCache[q]?rpCache[q].orders||[]:[]),of1=id=>all.filter(o=>o.staffId===id),mine=of1(s.id);
+  monthDates(m).filter(d=>d.getDay()===0).forEach(d=>{const to=ymd(d),from=maxD(addDays(to,-6),PRIZE_START);if(to<PRIZE_START)return;
+    const n=prizeCount(mine,from,to);if(n<min)return;
+    if(R.who==='top'&&salesStaff().some(x=>x.id!==s.id&&prizeCount(of1(x.id),from,to)>n))return;
+    out.amount+=amt;out.weeks.push({from,to,n})});
+  return out}
 function calcPay(m,s){
   const dates=monthDates(m), td=todayStr, nd=dates.length;
   const val={}, info={full:0,half:0,leave:0,absent:0,wfhPaid:0,wfhUnpaid:0,leaveWfh:0,sunPaid:0,sunCut:0,noOut:0,mins:0,ot:0};
@@ -295,8 +308,8 @@ function calcPay(m,s){
   if(fixed){info.ot=0;info.otCut=false} /* fixed monthly: no per-day or overtime money */
   const allow=Math.round(allowFor(s,m)), allowName=s.allowanceName||'Allowance';
   const perHour=perDay/hoursOf(s.id), otPay=Math.round(perHour*(info.ot||0)/60);
-  const p=adminPay[s.id]||{}; const adv=p.advance||0, extra=p.extra||0;
-  return{...info,nd,paid,salary,perDay,perHour,otPay,earned,adv,extra,fixed,allow,allowName,net:earned+allow+otPay+extra-adv,note:p.note||'',future:dates.some(d=>ymd(d)>td)};
+  const p=adminPay[s.id]||{}; const adv=p.advance||0, wb=weeklyBonus(m,s), extra=(p.extra||0)+wb.amount;
+  return{...info,wb,nd,paid,salary,perDay,perHour,otPay,earned,adv,extra,fixed,allow,allowName,net:earned+allow+otPay+extra-adv,note:p.note||'',future:dates.some(d=>ymd(d)>td)};
 }
 function adminNav(){
   const views=ADMIN_TABS.filter(([v])=>can(v));
@@ -820,9 +833,11 @@ function viewSales(){
       el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...[T.L,T.C,T.A,T.M,T.K,T.O].map(v=>el('td',{class:'mono',text:String(v)})),el('td',{class:'mono',text:pct(T.O,T.L)}))))):el('div',{class:'empty',text:'No leads entered this month yet.'}));
   return[weeklyReport(list,owner),entry,report,lc,daily];
 }
+const wbText=c=>c.wb.weeks.length?'Weekly bonus: '+c.wb.weeks.map(w=>dm(w.from)+'–'+dm(w.to)+' ('+w.n+' orders)').join(', '):'';
 function viewSalary(){
   const m=adminMonth, list=payStaff();const[y,mo]=m.split('-').map(Number);
   if(!list.length)return[el('div',{class:'empty',text:'Add staff first.'})];
+  if(!bonusReady(m)){bonusLoad(m).then(()=>{if(adminMonth===m&&adminView==='salary')renderAdmin()}).catch(()=>toast('Could not load the weekly bonus. Open Salary again.'));return[el('div',{class:'empty',text:'Loading salary…'})]}
   const calc=list.map(s=>({s,c:calcPay(m,s)}));
   const total=calc.reduce((t,x)=>t+x.c.net,0);
   const warn=[];
@@ -832,14 +847,15 @@ function viewSalary(){
   const tbl=el('table',{},el('thead',{},el('tr',{},...['Name','Salary','Full','Half','WFH paid','WFH no order','Leave','Absent','Sun paid','Sun cut','OT hours','Paid days','Earned','Allowance','OT pay','Bonus','Advance','Net pay',''].map(t=>el('th',{text:t})))),
     el('tbody',{},...calc.map(({s,c})=>el('tr',{},el('th',{},staffLink(s)),el('td',{class:'mono',text:rs(c.salary)}),
       ...[c.full,c.half,c.wfhPaid,c.wfhUnpaid,c.leave,c.absent,c.sunPaid,c.sunCut].map(v=>el('td',{class:'mono',text:String(v)})),c.otCut?el('td',{class:'mono',style:'color:#999',title:fmtMin(c.otRaw)+' not added — only '+c.worked+' working days',text:'0 (under '+OT_MIN_DAYS+' days)'}):el('td',{class:'mono',style:c.ot?'color:#0a7a3d;font-weight:600':'',text:c.ot?fmtMin(c.ot):'—'}),
-      el('td',{class:'mono',text:c.fixed?'Fixed':c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',title:c.allow?c.allowName:'',text:c.allow?'+ '+rs(c.allow):'—'}),el('td',{class:'mono',style:c.otPay?'color:#0a7a3d;font-weight:600':'',text:c.otPay?'+ '+rs(c.otPay):'—'}),el('td',{class:'mono',text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
+      el('td',{class:'mono',text:c.fixed?'Fixed':c.paid+' / '+c.nd}),el('td',{class:'mono',text:rs(c.earned)}),el('td',{class:'mono',title:c.allow?c.allowName:'',text:c.allow?'+ '+rs(c.allow):'—'}),el('td',{class:'mono',style:c.otPay?'color:#0a7a3d;font-weight:600':'',text:c.otPay?'+ '+rs(c.otPay):'—'}),el('td',{class:'mono',style:c.wb.amount?'color:#0a7a3d;font-weight:600':'',title:wbText(c),text:c.extra?rs(c.extra):'—'}),el('td',{class:'mono',text:c.adv?'− '+rs(c.adv):'—'}),
       el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}),el('td',{},el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Advance',onclick:()=>editPay(s,m)}),el('button',{class:'btn',type:'button',text:'📄 Slip',title:'Download '+s.name+'\'s salary slip',onclick:()=>exportSlip(m,s,c)}),el('button',{class:'btn',type:'button',text:'📤 Send',title:'Send '+s.name+' attendance, hours, overtime and work (no salary) on WhatsApp',onclick:()=>sendStaffPdf(m,s,c)})))))),
     el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...Array(9).fill(0).map(()=>el('td')),el('td',{class:'mono',text:(t=>t?fmtMin(t):'—')(calc.reduce((t,x)=>t+x.c.ot,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.allow,0))}),el('td',{class:'mono',text:rs(calc.reduce((t,x)=>t+x.c.otPay,0))}),el('td'),el('td'),el('td',{class:'mono',text:rs(total)}),el('td'))));
   return[el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'Salary · '+MON[mo-1]+' '+y}),el('div',{class:'row'},
       el('button',{class:'btn',type:'button',text:'Salary Excel',onclick:()=>exportSalary(m,calc)}),el('button',{class:'btn',type:'button',text:'Salary slips (PDF)',onclick:()=>exportSlips(m,calc)}),el('button',{class:'btn primary',type:'button',text:'Email attendance to staff',title:'Each staff gets their attendance, hours, overtime and work — no salary amounts',onclick:()=>emailSlips(m,calc)}))),
     ...warn.map(w=>el('div',{class:'banner',text:w})),
     el('div',{class:'scroll'},tbl),
-    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. "Fixed" staff (Staff → Edit → Salary type) get the full salary every month whatever the attendance (no per-day cut, no overtime), only between their start and stop month. A fixed extra (e.g. HR allowance) is added in full every month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
+    ...calc.filter(x=>x.c.wb.amount).map(x=>el('div',{style:'font-weight:600;color:var(--ok)',text:'💰 '+x.s.name+': '+rs(x.c.wb.amount)+' added in Bonus · '+wbText(x.c)})),
+    el('p',{class:'hint',text:'Rules: per day = salary ÷ days in the month. "Fixed" staff (Staff → Edit → Salary type) get the full salary every month whatever the attendance (no per-day cut, no overtime), only between their start and stop month. A fixed extra (e.g. HR allowance) is added in full every month. Sundays are paid, but a Sunday with leave or absence on both the Saturday before and the Monday after is cut. 6 hours or more is a full day, less is a half day. A sales person\'s work-from-home day is paid only if orders were entered for that day in Sales. A sales person on LEAVE who still entered orders that day is paid for that day as work from home. Tap a name to see full details. OT hours = time worked beyond '+adminMinH+' hours a day (or the person\'s own hours). OT pay = per-hour rate (per day ÷ daily hours) × OT hours, added to the net pay. Weekly bonus: a sales person with '+((prizeRule||PRIZE_DEF).min||30)+' or more orders in a week (Monday to Sunday) gets '+rs((prizeRule||PRIZE_DEF).amount||500)+' in Bonus by itself, in the month where that week ends; do not type it again. OT is added only when the person worked at least '+OT_MIN_DAYS+' days in the month (full + half + paid WFH days); under that, OT is 0.'}))];
 }
 function editPay(s,m){
   const p=adminPay[s.id]||{};
@@ -847,7 +863,7 @@ function editPay(s,m){
   const ex=el('input',{id:'p-ex',type:'number',min:'0',value:p.extra||'',placeholder:'0'});
   const nt=el('input',{id:'p-nt',type:'text',value:p.note||'',placeholder:'e.g. Advance on 15 Sep'});
   const save=async()=>{try{await call('savePay',{adminPin,pay:{month:m,staffId:s.id,advance:Number(adv.value)||0,extra:Number(ex.value)||0,note:nt.value.trim()}});closeOv();toast('Saved');reload()}catch(e){toast('Could not save: '+e.message)}};
-  openOv(el('h2',{text:s.name}),el('p',{text:'Amounts for this month only.'}),el('label',{class:'f',for:'p-adv'},'Advance to deduct (₹)',adv),el('label',{class:'f',for:'p-ex'},'Bonus / extra to add (₹)',ex),el('label',{class:'f',for:'p-nt'},'Note (shows on the slip)',nt),
+  openOv(el('h2',{text:s.name}),el('p',{text:'Amounts for this month only.'}),el('label',{class:'f',for:'p-adv'},'Advance to deduct (₹)',adv),el('label',{class:'f',for:'p-ex'},'Other bonus / extra (₹) · weekly bonus is added by itself',ex),el('label',{class:'f',for:'p-nt'},'Note (shows on the slip)',nt),
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:save}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
 }
 function viewStaff(){
@@ -2086,35 +2102,32 @@ function arenaBoardList(A,meId,admin){
     return el('div',{},head,lines)}));
   draw();box.append(list);return box}
 /* 💰 Weekly prize (Dec 2026): best sales person each week (Mon–Sun) + prize money for everyone who reaches the minimum orders.
-   One customer on one day = one order. Only the owner can mark a prize as paid. */
+   One customer on one day = one order. The money is added to the salary by itself (weeklyBonus), so nothing is marked as paid here. */
 function arenaPrize(A,reload){
   const P=A.prize;
   if(!P)return el('div',{class:'panel'},el('h3',{text:'💰 Weekly prize'}),el('p',{class:'hint',text:'Update the sheet script (Code.gs) and deploy it to switch on the weekly prize.'}));
   if(!P.amount)P.amount=PRIZE_DEF.amount;
-  const amt=rs(P.amount),owner=!mgrAccess;
+  const amt=rs(P.amount);
   const cur=P.weeks[0],past=P.weeks.slice(1);
   const wl=w=>dm(w.from)+' – '+dm(w.to);
-  const paidOf=r=>{try{return JSON.parse(r.paid)}catch(e){return null}};
-  const payBtn=(w,r)=>{const pd=r.paid?paidOf(r):null;
-    if(!owner)return el('span',{class:'hint',style:'margin:0',text:pd?'✅ Paid':'Not paid yet'});
-    return el('button',{class:'btn'+(pd?'':' primary'),type:'button',style:'font-size:12px;padding:6px 10px;min-height:32px',text:pd?'✅ Paid '+(pd.amount?rs(pd.amount):'')+' · undo':'Mark paid',onclick:async e=>{
-      if(!pd&&!P.amount&&!confirm('Prize amount is not set in Arena rules. Mark paid anyway?'))return;
-      e.target.disabled=true;try{await call('prizePaid',{adminPin,week:w.from,staffId:r.id,paid:!pd,amount:P.amount});toast(pd?'Marked not paid':r.name+' · prize marked paid');reload()}catch(x){toast(/Unknown action/i.test(x.message)?'Update the sheet script (Code.gs) first.':x.message);e.target.disabled=false}}})};
+  /* first week: only orders from 1 Dec count; weeks before that are not in the offer */
+  const decO=(rpCache[PRIZE_START.slice(0,7)]||{}).orders||[];
+  past.filter(w=>w.from<PRIZE_START).forEach(w=>w.rows.forEach(r=>{r.wins=w.to>=PRIZE_START&&prizeCount(decO.filter(o=>o.staffId===r.id),PRIZE_START,w.to)>=P.min}));
+  const inSal=w=>'added to '+MON[+w.to.slice(5,7)-1]+' salary';
   const row=(r,i,w)=>el('div',{style:'display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap'},
     el('span',{style:'font-size:20px;width:28px;text-align:center',text:r.orders?medal(i):String(i+1)}),
     el('div',{style:'flex:1;min-width:150px'},el('div',{style:'font-weight:600',text:r.name+(r.best?' ⭐ Best':'')}),
       el('div',{class:'hint',style:'margin:0',text:r.orders+' orders · '+rs(r.sales)+(r.orders?' · '+Math.round(r.premium/r.orders*100)+'% premium':'')}),
       w.current?bar(r.orders,P.min,r.orders>=P.min?'var(--ok)':'var(--accent)'):null),
     w.current?el('b',{class:'mono',style:'white-space:nowrap',text:r.orders>=P.min?'🏆 '+r.orders+'/'+P.min:(P.min-r.orders)+' more'})
-      :r.wins?el('div',{style:'display:flex;gap:6px;align-items:center;flex-wrap:wrap'},el('b',{style:'color:var(--ok)',text:'🏆 '+amt}),payBtn(w,r)):el('span',{class:'hint',style:'margin:0',text:'below '+P.min}));
+      :r.wins?el('div',{style:'display:flex;gap:6px;align-items:center;flex-wrap:wrap'},el('b',{style:'color:var(--ok)',text:'🏆 '+amt+' · '+inSal(w)})):el('span',{class:'hint',style:'margin:0',text:w.from<PRIZE_START?'before the offer':'below '+P.min}));
   const curBox=el('div',{},el('h3',{class:'sub',text:'This week · '+wl(cur)}),...cur.rows.map((r,i)=>row(r,i,cur)));
-  const unpaid=past.reduce((t,w)=>t+w.rows.filter(r=>r.wins&&!r.paid).length,0);
-  const pastBox=el('details',{open:unpaid>0},el('summary',{text:'Past weeks'+(unpaid?' · '+unpaid+' prize'+(unpaid>1?'s':'')+' not paid':'')}),
+  const pastBox=el('details',{open:past.some(w=>w.rows.some(r=>r.wins))},el('summary',{text:'Past weeks'}),
     ...past.map(w=>{const winners=w.rows.filter(r=>r.wins),best=w.rows.find(r=>r.best);
       return el('div',{style:'margin:10px 0'},el('div',{style:'font-weight:600',text:wl(w)+(best?' · ⭐ '+best.name+' ('+best.orders+')':' · no orders')}),
-        winners.length?el('div',{},...winners.map(r=>row(r,w.rows.indexOf(r),w))):el('p',{class:'hint',style:'margin:2px 0',text:'Nobody reached '+P.min+' orders.'}))}));
+        winners.length?el('div',{},...winners.map(r=>row(r,w.rows.indexOf(r),w))):el('p',{class:'hint',style:'margin:2px 0',text:w.to<PRIZE_START?'Before the offer (it started on 1 Dec 2026).':'Nobody reached '+P.min+' orders'+(w.from<PRIZE_START?' (counted from 1 Dec)':'')+'.'}))}));
   return el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'💰 Weekly prize · '+P.min+' orders a week'}),
-    el('p',{class:'hint',text:'Prize: '+amt+' · '+(P.who==='top'?'only the best sales person, if they reach '+P.min:'everyone who reaches '+P.min+' orders')+'. Week = Monday to Sunday; one customer on one day = one order. Change it in Arena rules below.'}),
+    el('p',{class:'hint',text:'Prize: '+amt+' · '+(P.who==='top'?'only the best sales person, if they reach '+P.min:'everyone who reaches '+P.min+' orders')+'. Week = Monday to Sunday; one customer on one day = one order. The money goes into the Bonus column of the salary by itself. Change it in Arena rules below.'}),
     curBox,pastBox)}
 function arenaMine(A,meId){
   const r=A.board.find(x=>x.id===meId);if(!r)return el('div',{class:'panel'},el('p',{class:'hint',text:'You are not in the Arena yet. Ask admin to set your section.'}));
@@ -2285,18 +2298,21 @@ function arenaAccounts(d,reload){
       el('p',{class:'hint',text:'This month: '+hs.map(s=>s.name+' '+(tot[s.id]||0)).join(' · ')}))]}
 
 /* ---- staff portal tab ---- */
-/* ---- 💰 weekly bonus for sales staff (from Mon 14 Dec 2026): 30 orders or more in a week (Mon–Sun) = ₹500 for that week.
+/* ---- 💰 weekly bonus for sales staff (from 1 Dec 2026; November orders never count): 30 orders or more in a week (Mon–Sun) = ₹500,
+   added by itself to the Bonus column of the salary (see weeklyBonus) of the month in which that week's Sunday falls.
    Shown on top of every page of the sales staff app. Counts like the admin's Weekly prize: one customer on one day = one order.
    Rules come from Arena rules (d.prize) once Code.gs is deployed; until then these numbers are used. */
-const PRIZE_DEF={min:30,amount:500,who:'all'},PRIZE_START='2026-12-14';
+const PRIZE_DEF={min:30,amount:500,who:'all'},PRIZE_START='2026-12-01';
+let prizeRule=null; /* owner's rules from the sheet script, when it sends them */
+const maxD=(x,y)=>x>y?x:y;
 function prizeCount(orders,from,to){const s=new Set();
   orders.forEach(o=>{const ds=String(o.date).slice(0,10);if(ds<from||ds>to)return;
     s.add(ds+'|'+(String(o.phone||'').replace(/\D/g,'').slice(-10)||String(o.orderNo||'').toUpperCase().replace(/\s+/g,'')))});
   return s.size}
 function prizeBanner(d){
   const R={min:+(d.prize&&d.prize.min)||PRIZE_DEF.min,amount:+(d.prize&&d.prize.amount)||PRIZE_DEF.amount,who:(d.prize&&d.prize.who)||PRIZE_DEF.who};
-  const td=d.today||ymd(new Date()),from=addDays(td,-((new Date(td+'T12:00:00').getDay()+6)%7)),to=addDays(from,6),pf=addDays(from,-7),pt=addDays(from,-1);
-  const showLast=pf>=PRIZE_START,box=el('div',{id:'prize-banner',role:'status'}),top=R.who==='top';
+  const td=d.today||ymd(new Date()),mon=addDays(td,-((new Date(td+'T12:00:00').getDay()+6)%7)),from=maxD(mon,PRIZE_START),to=addDays(mon,6),pt=addDays(mon,-1),pf=maxD(addDays(mon,-7),PRIZE_START);
+  const showLast=pt>=PRIZE_START,box=el('div',{id:'prize-banner',role:'status'}),top=R.who==='top';
   const draw=orders=>{const n=prizeCount(orders,from,to),won=n>=R.min,left=R.min-n,days=Math.round((new Date(to+'T12:00:00')-new Date(td+'T12:00:00'))/864e5)+1;
     const last=showLast?prizeCount(orders,pf,pt):0;
     box.replaceChildren(el('div',{class:'panel',style:'border:2px solid '+(won?'var(--ok)':'var(--c-aff)')+';background:'+(won?'var(--ok-soft)':'var(--warn-soft)')+';gap:4px'},
@@ -2304,9 +2320,9 @@ function prizeBanner(d){
         el('div',{style:'font:700 '+(won?'24':'19')+'px var(--f-display);line-height:1.2;color:'+(won?'var(--ok)':'var(--ink)'),text:won?(top?'🎉 '+R.min+' orders reached!':'🎉 Achieved '+rs(R.amount)+' this week!'):'💰 Weekly bonus '+rs(R.amount)}),
         el('b',{class:'mono',style:'font-size:20px;white-space:nowrap',text:n+' / '+R.min})),
       bar(n,R.min,won?'var(--ok)':'var(--c-aff)'),
-      el('div',{style:'font-weight:600',text:won?(top?'The best sales person of the week wins '+rs(R.amount)+'.':n+' orders done. Excellent work, keep going!'):left+' more order'+(left>1?'s':'')+' to win '+rs(R.amount)+(days>1?' · '+days+' days left':' · last day today!')}),
+      el('div',{style:'font-weight:600',text:won?(top?'The best sales person of the week wins '+rs(R.amount)+'.':n+' orders done. '+rs(R.amount)+' will be added to your salary. Keep going!'):left+' more order'+(left>1?'s':'')+' to win '+rs(R.amount)+(days>1?' · '+days+' days left':' · last day today!')}),
       el('div',{class:'hint',style:'margin:0',text:'Week '+dm(from)+' – '+dm(to)+' · one customer in one day = 1 order'}),
-      last>=R.min&&!top?el('div',{style:'font-weight:600;color:var(--ok);margin-top:4px',text:'✅ Last week ('+dm(pf)+' – '+dm(pt)+'): '+last+' orders · '+rs(R.amount)+' achieved'}):null))};
+      last>=R.min&&!top?el('div',{style:'font-weight:600;color:var(--ok);margin-top:4px',text:'✅ Last week ('+dm(pf)+' – '+dm(pt)+'): '+last+' orders · '+rs(R.amount)+' added to your salary'}):null))};
   /* the screen holds one month; a week that starts in the month before (or another month picked on top) needs that month too */
   const need=[...new Set([(showLast?pf:from).slice(0,7),from.slice(0,7),td.slice(0,7)])].filter(m=>m!==d.month);
   if(!need.length)draw(d.orders||[]);
@@ -3007,7 +3023,7 @@ function slipDoc(m,list){
     if(c.fixed){sect('ATTENDANCE');line('Salary type','Fixed monthly (not by attendance)');line('Days in month',c.nd,true);yy+=6}else{sect('ATTENDANCE');line('Days in month',c.nd);line('Full days worked',c.full);line('Half days',c.half);if(c.wfhPaid||c.wfhUnpaid)line('Work from home (paid / no orders)',c.wfhPaid+' / '+c.wfhUnpaid);
     line('Leave / absent',c.leave+c.absent);line('Sundays paid / cut',c.sunPaid+' / '+c.sunCut);if(c.ot)line('Overtime hours',fmtMin(c.ot));line('Total paid days',c.paid,true);yy+=6;}
     sect('SALARY');if(c.fixed){line('Monthly salary (fixed)',rsPlain(c.salary))}else{line('Monthly salary',rsPlain(c.salary));line('Per day','Rs. '+(Math.round(c.perDay*100)/100).toFixed(2));line('Deduction for leave / half days','- '+rsPlain(c.salary-c.earned));line('Earned salary',rsPlain(c.earned))}if(c.allow)line(c.allowName+' (fixed)','+ '+rsPlain(c.allow));if(c.otPay)line('Overtime ('+fmtMin(c.ot)+')','+ '+rsPlain(c.otPay));
-    if(c.extra)line('Bonus / extra',rsPlain(c.extra));if(c.adv)line('Advance','- '+rsPlain(c.adv));yy+=4;
+    if(c.wb.amount)line('Weekly order bonus ('+c.wb.weeks.length+' week'+(c.wb.weeks.length>1?'s':'')+')','+ '+rsPlain(c.wb.amount));if(c.extra-c.wb.amount)line('Bonus / extra','+ '+rsPlain(c.extra-c.wb.amount));if(c.adv)line('Advance','- '+rsPlain(c.adv));yy+=4;
     doc.setFillColor(81,31,82);doc.rect(26,yy-14,W-52,24,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text('NET SALARY',32,yy+2);doc.text(rsPlain(c.net),W-32,yy+2,{align:'right'});doc.setTextColor(30);yy+=30;
     if(c.note){doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(doc.splitTextToSize('Note: '+c.note,W-52),26,yy)}
     doc.setDrawColor(120);doc.line(26,H-60,150,H-60);doc.line(W-150,H-60,W-26,H-60);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Employee signature',26,H-47);doc.text('For Couplo Design Studio',W-26,H-47,{align:'right'})});
@@ -3078,11 +3094,12 @@ function payEdit(s,m){
   const btn=el('button',{class:'btn primary',type:'button',text:'Save bonus / advance'});
   btn.onclick=async()=>{btn.disabled=true;try{await call('savePay',{adminPin,pay:{month:m,staffId:s.id,advance:Number(adv.value)||0,extra:Number(ex.value)||0,note:nt.value.trim()}});toast('Saved for '+s.name);await loadMonth(m);staffDetail(staff.find(x=>x.id===s.id)||s)}catch(e){toast('Could not save: '+e.message);btn.disabled=false}};
   return el('div',{class:'panel',style:'margin-top:10px'},el('div',{class:'row'},
-      el('label',{class:'f',style:'flex:1;min-width:120px',for:'d-ex'},'Bonus / extra to add (₹)',ex),
+      el('label',{class:'f',style:'flex:1;min-width:120px',for:'d-ex'},'Other bonus / extra (₹) · weekly bonus is added by itself',ex),
       el('label',{class:'f',style:'flex:1;min-width:120px',for:'d-adv'},'Advance to deduct (₹)',adv)),
     el('label',{class:'f',for:'d-nt'},'Note (shows on the slip)',nt),btn);
 }
 function staffDetail(s){
+  if(can('salary')&&s.sales&&!bonusReady(adminMonth)){const mm=adminMonth;toast('Loading…');bonusLoad(mm).then(()=>{if(adminMonth===mm)staffDetail(s)}).catch(e=>toast(e.message));return}
   const m=adminMonth,[y,mo]=m.split('-').map(Number),td=todayStr,c=calcPay(m,s),showPay=can('salary');
   const myOrders=(adminOrders||[]).filter(o=>o.staffId===s.id);
   const prem=myOrders.filter(o=>o.type!=='affordable').length,aff=myOrders.length-prem,amt=myOrders.reduce((t,o)=>t+(+o.amount||0),0);
@@ -3092,7 +3109,7 @@ function staffDetail(s){
   const sect=t=>el('h3',{style:'margin:16px 0 6px',text:t});
   const att=el('div',{class:'stats'},stat(c.full,'Full days'),stat(c.half,'Half days'),stat(c.wfhPaid,'WFH paid'+(c.leaveWfh?' ('+c.leaveWfh+' from leave)':'')),stat(c.wfhUnpaid,'WFH no order'),stat(c.leave,'Leave'),stat(c.absent,'Absent'),stat(c.sunPaid+' / '+c.sunCut,'Sundays paid / cut'),stat(c.otCut?'0':(c.ot?fmtMin(c.ot):'—'),'Overtime'));
   const pay=showPay?el('div',{},sect('Salary'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
-    ...[...(c.fixed?[['Monthly salary (fixed)',rs(c.salary)]]:[['Monthly salary',rs(c.salary)],['Per day',rs(c.perDay)],['Paid days',c.paid+' / '+c.nd],['Earned',rs(c.earned)]]),...(c.allow?[[c.allowName+' (fixed)','+ '+rs(c.allow)]]:[]),['Overtime pay',c.otPay?'+ '+rs(c.otPay)+' ('+fmtMin(c.ot)+')':(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':'—')],['Bonus / extra',c.extra?rs(c.extra):'—'],['Advance',c.adv?'− '+rs(c.adv):'—']].map(([a,b])=>el('tr',{},el('th',{text:a}),el('td',{class:'mono',text:b}))),
+    ...[...(c.fixed?[['Monthly salary (fixed)',rs(c.salary)]]:[['Monthly salary',rs(c.salary)],['Per day',rs(c.perDay)],['Paid days',c.paid+' / '+c.nd],['Earned',rs(c.earned)]]),...(c.allow?[[c.allowName+' (fixed)','+ '+rs(c.allow)]]:[]),['Overtime pay',c.otPay?'+ '+rs(c.otPay)+' ('+fmtMin(c.ot)+')':(c.otCut?'0 (under '+OT_MIN_DAYS+' days)':'—')],['Bonus / extra',c.extra?rs(c.extra)+(c.wb.amount?' (weekly bonus '+rs(c.wb.amount)+')':''):'—'],['Advance',c.adv?'− '+rs(c.adv):'—']].map(([a,b])=>el('tr',{},el('th',{text:a}),el('td',{class:'mono',text:b}))),
     el('tr',{},el('th',{text:'Net pay'}),el('td',{class:'mono',style:'font-weight:700',text:rs(c.net)}))))),payEdit(s,m)):null;
   const sales=s.sales?el('div',{},sect('Sales'),el('div',{class:'stats'},stat(myOrders.length,'Orders'),stat(prem,'Premium'),stat(aff,'Affordable'),stat(rs(amt),'Order value'),stat(leads,'Leads'))):null;
   const work=list.length?el('div',{},sect('Work this month · '+new Set(mine.map(w=>w.date)).size+' days filled'),el('div',{class:'scroll'},el('table',{},el('tbody',{},
