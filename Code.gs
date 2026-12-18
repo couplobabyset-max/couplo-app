@@ -799,6 +799,14 @@ function handle_(b) {
       }
       return { ok: true, days: dispatchDays_(), holidays: holidays_() };
     }
+    case 'couriers': { // courier list for Dispatch / tracking dropdowns. b.set + b.list saves the whole list
+      if (b.set) {
+        var before = JSON.stringify(couriers_()), list = cleanCouriers_(b.list);
+        upsert_('Settings', { key: 'couriers', value: JSON.stringify(list) });
+        logEdit_('Courier list changed', '', n.date, before, JSON.stringify(list));
+      }
+      return { ok: true, couriers: couriers_() };
+    }
     case 'unlockDates': { // admin lets a sales staff enter older orders (up to 4 days back) — only for today
       if (b.staffId && !b.reject) upsert_('Settings', { key: 'unlock_' + b.staffId, value: b.off ? '' : n.date });
       if (b.staffId) upsert_('Settings', { key: 'unlockReq_' + b.staffId, value: '' }); // request handled (approved, locked or declined)
@@ -1345,6 +1353,33 @@ function arenaSetup_() {
   if (!setting_('arenaStart')) upsert_('Settings', { key: 'arenaStart', value: now_().date }); // minus points only count from this day
 }
 
+/* Courier list (Dispatch → Couriers): name, contact person, phone, tracking link, main/sometimes, active.
+   Owner and staff with Orders access can change it. India Post always stays (all COD goes by India Post). */
+var COURIER_DEFAULT_ = [
+  { name: 'Speed and Safe', person: '', phone: '', link: 'https://www.gokulamspeedandsafe.com/speedandsafe-tracking/', kind: 'main', active: true },
+  { name: 'India Post', person: '', phone: '', link: 'https://www.indiapost.gov.in/', kind: 'main', active: true },
+  { name: 'ST Courier', person: '', phone: '', link: 'https://stcourier.com/', kind: 'sometimes', active: true },
+  { name: 'DTDC', person: '', phone: '', link: 'https://www.dtdc.com/track-your-shipment/', kind: 'sometimes', active: true },
+  { name: 'Professional Couriers', person: '', phone: '', link: 'https://www.tpcindia.com/', kind: 'sometimes', active: true }
+];
+function couriers_() {
+  try { var v = JSON.parse(setting_('couriers') || 'null'); if (v && v.length) return v; } catch (e) {}
+  return COURIER_DEFAULT_;
+}
+function cleanCouriers_(list) {
+  var out = [], seen = {};
+  (list || []).slice(0, 40).forEach(function (c) {
+    var nm = String(c && c.name || '').replace(/\s+/g, ' ').trim().slice(0, 40); if (!nm) return;
+    var k = nm.toLowerCase(); if (seen[k]) return; seen[k] = 1;
+    var ln = String(c.link || '').trim().slice(0, 300); if (ln && !/^https?:\/\//i.test(ln)) ln = 'https://' + ln;
+    out.push({ name: nm, person: String(c.person || '').trim().slice(0, 60), phone: String(c.phone || '').replace(/[^\d+ ]/g, '').trim().slice(0, 20),
+      link: ln, kind: c.kind === 'sometimes' ? 'sometimes' : 'main', active: c.active !== false });
+  });
+  var ip = out.filter(function (c) { return /india\s*post/i.test(c.name); })[0];
+  if (!ip) out.unshift({ name: 'India Post', person: '', phone: '', link: 'https://www.indiapost.gov.in/', kind: 'main', active: true });
+  else ip.active = true;
+  return out;
+}
 function dispatchDays_() {
   var dd = { premium: 5, affordable: 3 };
   try { var sv = JSON.parse(setting_('dispatchDays') || '{}'); if (sv.premium) dd.premium = +sv.premium; if (sv.affordable) dd.affordable = +sv.affordable; } catch (e) {}
@@ -1687,7 +1722,7 @@ function arenaAdminAction_(b, n) {
 var TABS = ['dash', 'arena', 'reports', 'register', 'orders', 'products', 'work', 'sales', 'salary', 'staff', 'ai', 'cash'];
 var ACTION_TAB = {
   month: '*', reportSettings: '*',
-  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders', setDelay: 'orders', dispatchDays: 'orders',
+  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', couriers: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders', setDelay: 'orders', dispatchDays: 'orders',
   saveAtt: 'register', deleteAtt: 'register', saveHoliday: 'register',
   saveSales: 'sales', savePay: 'salary', emailSlips: 'salary',
   saveStaff: 'staff',

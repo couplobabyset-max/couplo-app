@@ -80,11 +80,11 @@ function unlockBanner(){if(mgrAccess)return null;const ids=Object.keys(unlockReq
       el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Approve for today',onclick:act(id,false)}),el('button',{class:'btn',type:'button',text:'Decline',onclick:act(id,true)})))}))}
 function unlockReqsName(id){const s=(staff||[]).find(x=>x.id===id);return s?s.name:id}
 /* Dispatch tab opens for anyone who has Orders (or Dispatch) — ticking dispatched is an Orders action on the server */
-const hasTab=(acc,t)=>(acc||[]).includes(t)||((t==='dispatch'||t==='daily'||t==='cod'||t==='customers')&&(acc||[]).includes('orders'));
+const hasTab=(acc,t)=>(acc||[]).includes(t)||((t==='dispatch'||t==='daily'||t==='cod'||t==='customers'||t==='couriers')&&(acc||[]).includes('orders'));
 const can=t=>!mgrAccess||(t!=='ads'&&(hasTab(mgrAccess,t)||(t==='stock'&&(hasTab(mgrAccess,'products')||hasTab(mgrAccess,'orders'))))); /* Ads (spend) is owner only */
 /* drops the Leads column (index i) from a header/row list for people without the Leads tab */
 const xL=(a,i)=>can('sales')?a:a.filter((_,j)=>j!==i);
-const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['daily','Daily sold'],['cod','COD'],['outprod','🧵 Outside production'],['products','Products'],['stock','📦 Stock'],['money','💰 Money'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['cash','💸 Cash split'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
+const ADMIN_TABS=[['dash','Dashboard'],['crm','📊 CRM Center'],['arena','Arena'],['reports','Reports'],['register','Register'],['orders','Orders'],['customers','Customers'],['dispatch','Dispatch'],['couriers','🚚 Couriers'],['daily','Daily sold'],['cod','COD'],['outprod','🧵 Outside production'],['products','Products'],['stock','📦 Stock'],['money','💰 Money'],['work','Work'],['content','🎬 Content'],['sales','Leads'],['ads','Ads'],['cash','💸 Cash split'],['salary','Salary'],['staff','Staff'],['ai','✨ AI Assistant']];
 const TITLES={home:'Couplo Team',kiosk:'Check in / out',orders:'My page',admin:'Admin'};
 let aiChat=[],aiBusy=false; /* declared before show() uses it (fixes 'Cannot access aiChat before initialization') */
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
@@ -326,6 +326,7 @@ function monthPicker(){
 function renderAdmin(){
   if(!adminOpen)return;
   if(!can(adminView))adminView=(ADMIN_TABS.find(([v])=>can(v))||['orders'])[0];
+  courLoad();
   const back=null;
   const parts=[el('div',{class:'toolbar'},el('div',{class:'row'},adminView==='dash'||adminView==='customers'||adminView==='content'||adminView==='cash'||adminView==='outprod'?null:monthPicker(),el('button',{class:'btn',type:'button',text:'Refresh',onclick:reload}),back,el('button',{class:'btn',type:'button',text:'Log out',onclick:()=>goHome()})),themeBtn())];
   const ub=unlockBanner();if(ub)parts.push(ub);
@@ -339,6 +340,7 @@ function renderAdmin(){
   else if(adminView==='orders')parts.push(...viewOrders());
   else if(adminView==='customers')parts.push(...viewCustomers());
   else if(adminView==='dispatch')parts.push(...viewDashboard(true));
+  else if(adminView==='couriers')parts.push(...viewCouriers());
   else if(adminView==='daily')parts.push(...viewDailySold());
   else if(adminView==='cod')parts.push(...viewCod());
   else if(adminView==='products')parts.push(...viewProducts());
@@ -960,7 +962,7 @@ function editStaff(s){
   const ac=el('select',{id:'s-ac'},el('option',{value:'1',text:'Shown on check-in screen',selected:s?.active!==false}),el('option',{value:'0',text:'Not on check-in (left, or works outside)',selected:s?.active===false}));
   /* admin tabs this person may open with their own PIN — only the owner sets this */
   const curA=s?.access||[];
-  const aBoxes=ADMIN_TABS.filter(([v])=>v!=='dispatch'&&v!=='daily'&&v!=='cod'&&v!=='ads').map(([v,t])=>{const b=el('input',{type:'checkbox',value:v,style:'width:20px;height:20px;margin:0'});b.checked=curA.includes(v);return el('label',{style:'display:flex;align-items:center;gap:10px;font-weight:500;cursor:pointer'},b,t)});
+  const aBoxes=ADMIN_TABS.filter(([v])=>v!=='dispatch'&&v!=='daily'&&v!=='cod'&&v!=='couriers'&&v!=='ads').map(([v,t])=>{const b=el('input',{type:'checkbox',value:v,style:'width:20px;height:20px;margin:0'});b.checked=curA.includes(v);return el('label',{style:'display:flex;align-items:center;gap:10px;font-weight:500;cursor:pointer'},b,t)});
   const accBox=mgrAccess?null:el('div',{class:'f'},el('span',{},'Admin tabs this person can open (with their own PIN)'),el('p',{class:'hint',text:'Leave all empty for normal staff. Ticked tabs open from an "Admin panel" button on their page, and they can edit there. Leads, Salary and Staff show money and private data.'}),
     el('div',{style:'display:flex;flex-wrap:wrap;gap:6px 16px;padding:4px 0'},...aBoxes));
   const save=async()=>{if(can('salary')&&alw.value!==''&&allowFor({allowHist:hist},alFrom.value)!==Math.round(Number(alw.value)||0))setAl();const name=nm.value.trim().toUpperCase();if(!name){toast('Enter a name.');return}
@@ -2641,12 +2643,74 @@ const courOf=o=>o&&o.payment==='cod'?COD_COURIER:((o&&o.courier)||'');
 /* Each courier's own tracking site. Official sites ask for the number (some with a captcha), so Track copies the number to paste.
    Speed and Safe = Sree Gokulam Speed & Safe. Any other courier keeps 17TRACK with the number filled in. */
 const IP_SITE='https://www.indiapost.gov.in/';
-const COURIER_SITES=[[/india\s*post|speed\s*post|\bems\b/i,'India Post',IP_SITE],[/dtdc/i,'DTDC','https://www.dtdc.com/track-your-shipment/'],[/\bst\b|st\s*courier/i,'ST Courier','https://stcourier.com/'],[/speed\s*(and|&)\s*safe|gokulam/i,'Speed and Safe','https://www.gokulamspeedandsafe.com/speedandsafe-tracking/']];
+const COURIER_SITES_BASE=[[/india\s*post|speed\s*post|\bems\b/i,'India Post',IP_SITE],[/dtdc/i,'DTDC','https://www.dtdc.com/track-your-shipment/'],[/\bst\b|st\s*courier/i,'ST Courier','https://stcourier.com/'],[/speed\s*(and|&)\s*safe|gokulam/i,'Speed and Safe','https://www.gokulamspeedandsafe.com/speedandsafe-tracking/']];
 const isPost=o=>/^[A-Z]{2}\d{9}IN$/i.test(String(o&&o.awb||'').trim())||/india\s*post|speed\s*post/i.test(String(o&&o.courier||''))||(o&&o.payment==='cod');
+let COURIER_SITES=COURIER_SITES_BASE.slice();
 function courierSite(o){if(isPost(o))return['India Post',IP_SITE];const c=String(o&&o.courier||'');const hit=COURIER_SITES.find(([re])=>re.test(c));return hit?[hit[1],hit[2]]:null}
 const t17=awb=>'https://t.17track.net/en#nums='+encodeURIComponent(String(awb||'').trim());
 const trackUrl=(awb,o)=>{const cs=o?courierSite(o):(/^[A-Z]{2}\d{9}IN$/i.test(String(awb||'').trim())?['India Post',IP_SITE]:null);return cs?cs[1]:t17(awb)};
 function trackMsg(o){return 'Hi '+(o.customer?String(o.customer).split(' ')[0]:'')+', your Couplo order'+(o.orderNo?' '+o.orderNo:'')+' has been shipped'+(o.courier?' via '+o.courier:'')+'.\nTracking no: '+o.awb+(courierSite(o)?'\nTrack on '+courierSite(o)[0]+': '+courierSite(o)[1]+' (type the tracking no. in the Track box)':'\nTrack here: '+trackUrl(o.awb,o))+'\nOrder status anytime: https://couplobabyset-max.github.io/couplo-app/track.html'+'\n\nThank you for choosing Couplo Design Studio 💜'}
+
+/* ---------- Couriers tab (Dec 2026): the courier list lives in the sheet (Settings → couriers).
+   Owner and staff with Orders access (Mashida) add / edit couriers here; Dispatch, COD and Track use the active ones. ---------- */
+let courList=null,courAsked=false,courErr='';
+const reEsc=t=>String(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function courApply(list){
+  courList=list||[];
+  const act=courList.filter(c=>c.active!==false);
+  const main=act.filter(c=>c.kind!=='sometimes').map(c=>c.name),some=act.filter(c=>c.kind==='sometimes').map(c=>c.name);
+  const names=main.concat(some);if(!names.length)return;
+  COURIERS.splice(0,COURIERS.length,...names);TRACK_COURIERS.splice(0,TRACK_COURIERS.length,...names);
+  COURIER_SITES=courList.filter(c=>c.link&&!/india\s*post/i.test(c.name)).map(c=>[new RegExp('^\\s*'+reEsc(c.name)+'\\s*$','i'),c.name,c.link]).concat(COURIER_SITES_BASE);
+}
+function courLoad(force){
+  if((courAsked&&!force)||!adminPin)return;courAsked=true;
+  call('couriers',{adminPin}).then(j=>{courErr='';courApply(j.couriers);if(adminView==='couriers'||adminView==='dispatch')renderAdmin()})
+    .catch(e=>{courErr=/Unknown action/i.test(e.message)?'Update the sheet script (Code.gs) first, then deploy a new version.':e.message;if(adminView==='couriers')renderAdmin()});
+}
+async function courSave(list,msg){
+  const j=await call('couriers',{adminPin,set:true,list});courApply(j.couriers);toast(msg||'Saved');renderAdmin();
+}
+function viewCouriers(){
+  if(courErr)return[el('div',{class:'panel'},el('p',{class:'hint',style:'color:#b42318',text:'Could not load the courier list: '+courErr}),el('button',{class:'btn',type:'button',text:'Try again',onclick:()=>{courErr='';courLoad(true);renderAdmin()}}))];
+  if(!courList)return[el('div',{class:'empty',text:'Loading couriers…'})];
+  const used={};(allOrdersCache||adminOrders||[]).forEach(o=>{const c=courOf(o);if(c&&o.awb)used[c]=(used[c]||0)+1});
+  const row=(c,i)=>el('div',{class:'staffrow'},
+    el('div',{},
+      el('div',{style:'font-weight:600',text:c.name+(c.active===false?' (hidden)':'')}),
+      el('div',{class:'meta',text:[c.person,c.phone].filter(Boolean).join(' · ')||'No contact added'}),
+      el('div',{class:'meta',text:(used[c.name]||0)+' parcels this month'+(c.link?'':' · no tracking link')})),
+    el('span',{style:'display:inline-flex;gap:6px;flex-wrap:wrap'},
+      c.phone?el('a',{class:'btn',href:'tel:'+c.phone.replace(/\s/g,''),text:'📞 Call'}):null,
+      c.phone?el('a',{class:'btn',href:'https://wa.me/'+(c.phone.replace(/\D/g,'').length===10?'91':'')+c.phone.replace(/\D/g,''),target:'_blank',rel:'noopener',text:'WhatsApp'}):null,
+      el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editCourier(c,i)})));
+  const main=courList.map((c,i)=>[c,i]).filter(([c])=>c.kind!=='sometimes'),some=courList.map((c,i)=>[c,i]).filter(([c])=>c.kind==='sometimes');
+  const block=(title,arr)=>el('div',{class:'panel'},el('h3',{text:title+' ('+arr.length+')'}),arr.length?el('div',{},...arr.map(([c,i])=>row(c,i))):el('div',{class:'empty',text:'None.'}));
+  return[el('div',{class:'toolbar'},el('p',{class:'hint',style:'margin:0',text:'The couriers shown when you add tracking in Dispatch and COD. Hide a courier you no longer use instead of deleting it. India Post always stays (all COD goes by India Post).'}),
+      el('button',{class:'btn primary',type:'button',text:'+ Add courier',onclick:()=>editCourier({kind:'sometimes',active:true},-1)})),
+    el('div',{class:'split'},block('Main couriers (free shipping)',main),block('Sometimes',some))];
+}
+function editCourier(c,i){
+  const isIP=/india\s*post/i.test(c.name||'');
+  const nm=el('input',{id:'cr-nm',type:'text',value:c.name||'',placeholder:'e.g. Speed and Safe',disabled:isIP});
+  const ps=el('input',{id:'cr-ps',type:'text',value:c.person||'',placeholder:'Contact person (pickup / office)'});
+  const ph=el('input',{id:'cr-ph',type:'tel',inputmode:'tel',value:c.phone||'',placeholder:'Phone number'});
+  const ln=el('input',{id:'cr-ln',type:'url',value:c.link||'',placeholder:'https://… tracking page'});
+  const kd=el('select',{id:'cr-kd'},el('option',{value:'main',text:'Main (free shipping)',selected:c.kind!=='sometimes'}),el('option',{value:'sometimes',text:'Sometimes (urgent / outside)',selected:c.kind==='sometimes'}));
+  const ac=el('select',{id:'cr-ac',disabled:isIP},el('option',{value:'1',text:'Shown in Dispatch',selected:c.active!==false}),el('option',{value:'0',text:'Hidden (not used now)',selected:c.active===false}));
+  const save=async()=>{const name=nm.value.replace(/\s+/g,' ').trim();if(!name){toast('Type the courier name.');nm.focus();return}
+    if(courList.some((x,j)=>j!==i&&x.name.toLowerCase()===name.toLowerCase())){toast(name+' is already in the list.');return}
+    const rec={name,person:ps.value.trim(),phone:ph.value.trim(),link:ln.value.trim(),kind:kd.value,active:ac.value==='1'};
+    const list=courList.slice();if(i>=0)list[i]=rec;else list.push(rec);
+    sv.disabled=true;try{await courSave(list,'Courier saved');closeOv()}catch(e){sv.disabled=false;toast('Could not save: '+e.message)}};
+  const sv=el('button',{class:'btn primary',type:'button',text:'Save',onclick:save});
+  const del=i>=0&&!isIP?el('button',{class:'btn danger',type:'button',text:'Delete',onclick:async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';return}
+    try{await courSave(courList.filter((x,j)=>j!==i),'Courier deleted');closeOv()}catch(e){toast('Could not delete: '+e.message)}}}):null;
+  openOv(el('h2',{text:i>=0?'Edit courier':'Add courier'}),
+    el('label',{class:'f',for:'cr-nm'},'Courier name',nm),el('label',{class:'f',for:'cr-ps'},'Contact person',ps),el('label',{class:'f',for:'cr-ph'},'Phone',ph),
+    el('label',{class:'f',for:'cr-ln'},'Tracking link (Track button opens this)',ln),el('label',{class:'f',for:'cr-kd'},'Type',kd),el('label',{class:'f',for:'cr-ac'},'Show',ac),
+    el('div',{class:'row'},sv,del,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+}
 /* ---- India Post API (Nov 2026): pincode check, live tracking, shipping charge. Server: ip* actions in Code.gs ---- */
 const ipCache={};
 function ipSyncBtn(){return el('button',{class:'btn',type:'button',text:'📮 Update all India Post',title:'Checks every open India Post parcel now (it also runs by itself every hour)',onclick:async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Checking…';
