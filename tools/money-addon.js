@@ -282,7 +282,8 @@ function mnyUpload(){
     const add=el('button',{class:'btn primary',type:'button',text:'Add '+P.rows.length+' rows to '+(mnyAcc(P.acc)||{}).name,onclick:async()=>{
       add.disabled=true;add.textContent='Adding…';
       try{const j=await mnyApi('moneyImport',{account_id:P.acc,file_name:P.file,rows:P.rows});j._ym=MNY.ym;MNY.data=j;MNY.preview=null;
-        toast('Added '+j.added+(j.skipped?' · '+j.skipped+' were already there':''));MNY.view='list';MNY.filter='tag';mnyDraw()}
+        toast('Added '+j.added+(j.skipped?' · '+j.skipped+' were already there':''));MNY.view='list';MNY.filter='tag';mnyDraw();
+        mnyAutoSplit(P).catch(()=>{})}
       catch(e){toast(e.message);add.disabled=false;add.textContent='Try again'}}});
     out.push(el('div',{class:'panel'},el('h3',{text:'3 · Check and add'}),
       el('p',{style:'margin:0',text:P.rows.length+' rows · '+dm(dates[0])+' to '+dm(dates[dates.length-1])+' · Out '+rs(o.reduce((a,r)=>a+r.amount,0))+' ('+o.length+') · In '+rs(i.reduce((a,r)=>a+r.amount,0))+' ('+i.length+')'}),
@@ -298,6 +299,25 @@ function mnyUpload(){
   if(U.length)out.push(el('div',{class:'panel',style:'gap:6px'},el('h3',{text:'Uploaded'}),...U.slice(0,10).map(u=>el('div',{style:'font-size:13px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap'},
     el('span',{text:((mnyAcc(u.account_id)||{}).name||'')+' · '+(u.from_date?dm(u.from_date)+'–'+dm(u.to_date):'')}),el('span',{class:'hint',text:u.rows_added+' added · '+u.rows_skipped+' skipped · '+u.by_name})))));
   return out;
+}
+/* ---- Daily split by itself (Dec 2026): after a statement of A · Sales is added, each day's money in is saved to 💸 Cash split
+   (B–F by the current mode), only for days that have no Cash split entry yet. Same money-in rule as the Day check:
+   rows tagged "Transfer between own accounts", refunds and other money in are not counted. COD / courier extra start at 0 (edit in Cash split). */
+async function mnyAutoSplit(P){
+  const acc=mnyAcc(P.acc);if(!acc||acc.letter!=='A'||typeof adminPin==='undefined'||!adminPin)return;
+  const isT=c=>((mnyCat(c)||{}).grp==='T'),skip=c=>isT(c)||['refundin','otherin'].includes(c);
+  const days=[...new Set(P.rows.map(r=>r.date))].sort(),by={};
+  days.forEach(d=>{const E=MNY.data.entries.filter(e=>e.account_id===acc.id&&e.source==='statement'&&e.txn_date===d);
+    by[d]=(E.length?E.filter(e=>e.dir==='in'&&!skip(e.category_id)):P.rows.filter(r=>r.date===d&&r.dir==='in')).reduce((t,r)=>t+Number(r.amount),0)});
+  const todo=days.filter(d=>by[d]>=1);if(!todo.length)return;
+  let have;try{have=await call('cashMonth',{adminPin,from:todo[0],to:todo[todo.length-1]})}
+  catch(e){toast(/Unknown action/i.test(e.message)?'Daily split not saved: update the sheet script (Code.gs) first':/No access|PIN/i.test(e.message)?'Daily split not saved (needs Cash split access)':'Daily split not saved: '+e.message);return}
+  const done=new Set((have.rows||[]).map(r=>r.date)),mode=have.mode||'normal',made=[];
+  for(const d of todo){if(done.has(d))continue;
+    try{await call('cashSave',{adminPin,date:d,amt:Math.floor(by[d]),cod:0,cx:0,mode});made.push(d)}catch(e){toast('Split for '+dm(d)+' not saved: '+e.message);break}}
+  MNY.autoSplit={made,kept:todo.filter(d=>done.has(d)),at:Date.now()};
+  if(made.length)toast('💸 Daily split saved for '+made.length+' day'+(made.length>1?'s':'')+' · see Cash split');
+  mnyDraw();
 }
 /* ---- Day check: for each account and day, does the statement add up, is it tagged, and (A) what to split ---- */
 const MNY_SPLIT={B:44,C:31,D:10,E:10,F:5};
@@ -323,6 +343,16 @@ function mnyDays(){
     const moved=R.filter(r=>r.dir==='out'&&isT(r)).reduce((a,r)=>a+Number(r.amount),0);
     days.push({d,R,inn,outt,open,close,ok,untag,sales,moved});prevClose=close;
   });
+  /* was the split actually sent? an out row of A on that day (or up to 2 days later) with the same amount (±₹2) = that part sent */
+  const usedOut=new Set(),sentOf=(x,parts)=>{const res={};
+    Object.keys(parts).forEach(k=>{if(parts[k]<1){res[k]=null;return}
+      const hit=rows.find(r=>r.dir==='out'&&!usedOut.has(r.id)&&r.txn_date>=x.d&&r.txn_date<=ymd(new Date(new Date(x.d+'T12:00').getTime()+2*864e5))&&Math.abs(Number(r.amount)-parts[k])<=2);
+      if(hit){usedOut.add(hit.id);res[k]=hit.txn_date}else res[k]=false});return res};
+  const splitOf=x=>{const parts={};let used=0;Object.keys(MNY_SPLIT).forEach(k=>{parts[k]=Math.floor(x.sales*MNY_SPLIT[k]/100);used+=parts[k]});parts.B+=x.sales-used;return parts};
+  const notSent=[];
+  if(acc.letter==='A')days.forEach(x=>{if(x.sales>0){x.parts=splitOf(x);x.sent=sentOf(x,x.parts);x.miss=Object.keys(x.parts).filter(k=>x.sent[k]===false);if(x.miss.length&&x.d<ymd(new Date()))notSent.push(x)}});
+  if(notSent.length)out.push(el('div',{class:'panel',style:'border:2px solid #b4690e;gap:4px'},el('b',{style:'color:#b4690e',text:'⏳ Split not sent for '+notSent.length+' day'+(notSent.length>1?'s':'')}),
+    el('div',{class:'hint',style:'margin:0;font-size:13px',text:notSent.slice(-6).map(x=>dm(x.d)+': '+x.miss.join(', ')).join(' · ')})));
   days.reverse().forEach(x=>{
     const chk=(MNY.data.daychecks||[]).find(c=>c.account_id===acc.id&&c.day===x.d);
     const dt=new Date(x.d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
@@ -334,10 +364,13 @@ function mnyDays(){
         el('div',{text:'− Out '+rs(x.outt)+'  ('+x.R.filter(r=>r.dir==='out').length+')'}),el('div',{style:'font-weight:700',text:'= Closing '+(x.close==null?'—':rs(x.close))+(x.ok?'  ✅ matches bank':'  ⚠ does not match')})));
     if(x.untag.length)p.append(el('button',{type:'button',class:'btn',style:'text-align:left',text:'⚠ '+x.untag.length+(x.untag.length===1?' row':' rows')+' not tagged · tap to tag',onclick:()=>mnyEntrySheet(x.untag[0])}));
     if(acc.letter==='A'&&x.sales>0){
-      const parts={};let used=0;Object.keys(MNY_SPLIT).forEach(k=>{parts[k]=Math.floor(x.sales*MNY_SPLIT[k]/100);used+=parts[k]});parts.B+=x.sales-used;
+      const parts=x.parts||splitOf(x),sent=x.sent||{},allSent=Object.keys(parts).every(k=>sent[k]!==false);
       p.append(el('div',{style:'background:var(--sunk);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px'},
         el('b',{text:'Split from this day\'s money in: '+rs(x.sales)}),
-        el('div',{class:'mono',style:'display:flex;flex-wrap:wrap;gap:4px 12px'},...Object.keys(parts).map(k=>el('span',{text:k+' '+rs(parts[k])}))),
+        el('div',{class:'mono',style:'display:flex;flex-wrap:wrap;gap:4px 12px'},...Object.keys(parts).map(k=>el('span',{style:sent[k]?'color:var(--ok);font-weight:700':sent[k]===false?'color:#b4690e':'',
+          text:(sent[k]?'✓ ':sent[k]===false?'⏳ ':'')+k+' '+rs(parts[k])}))),
+        el('b',{style:'font-size:13px;color:'+(allSent?'var(--ok)':'#b4690e'),text:allSent?'✅ Split sent (found in the statement)':'⏳ Not sent yet: '+Object.keys(parts).filter(k=>sent[k]===false).join(', ')+' · it shows ✓ by itself when the transfer is in the next statement'}),
+        MNY.autoSplit&&MNY.autoSplit.made.includes(x.d)?el('b',{style:'color:var(--ok);font-size:13px',text:'✓ Saved to 💸 Cash split by itself'}):MNY.autoSplit&&MNY.autoSplit.kept.includes(x.d)?el('span',{class:'hint',style:'font-size:12px',text:'Cash split already had an entry for this day, so it was not changed.'}):'',
         el('span',{class:'hint',style:'font-size:12px',text:'Normal split 44·31·10·10·5. Rows tagged "Transfer between own accounts" are not counted as money in. Moved out as transfers this day: '+rs(x.moved)})));
     }
     p.append(el('button',{class:'btn'+(chk?'':' primary'),type:'button',text:chk?'Undo check':'✓ Mark day checked',onclick:async()=>{
