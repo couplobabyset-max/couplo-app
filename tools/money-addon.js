@@ -6,7 +6,7 @@ const MON_GRP={A:'Money in',B:'Stock & production',C:'Salary',D:'Ads & content',
 let MNY={ym:null,data:null,view:'sum',filter:'all',acc:'',busy:false,preview:null};
 const mnyRange=ym=>{const [y,m]=ym.split('-').map(Number),last=new Date(y,m,0).getDate();return{from:ym+'-01',to:ym+'-'+String(last).padStart(2,'0')}};
 async function mnyApi(action,extra){
-  const r=await fetch(STOCK_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,adminPin:stkToken(),...mnyRange(MNY.ym),...(extra||{})})});
+  const r=await fetch(STOCK_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,adminPin:stkToken(),...mnyRange(MNY.ym||ymOf(new Date())),...(extra||{})})});
   const j=await r.json();if(!j.ok)throw new Error(j.error||'Could not reach the server');return j;
 }
 function viewMoney(){
@@ -318,6 +318,42 @@ async function mnyAutoSplit(P){
   MNY.autoSplit={made,kept:todo.filter(d=>done.has(d)),at:Date.now()};
   if(made.length)toast('💸 Daily split saved for '+made.length+' day'+(made.length>1?'s':'')+' · see Cash split');
   mnyDraw();
+}
+/* ---- Cash split ↔ statement link (Dec 2026): the Cash split tab reads A · Sales from Money for its dates.
+   - days with money in on the statement but no Cash split entry are added by themselves (only those; saved days are never changed)
+   - a saved day whose amount differs from the statement shows the statement amount, with a button to use it
+   - each of B–F shows ✓ when A has an out row of that amount (±₹2) on the day or up to 2 days later */
+let CASHLINK={key:'',data:null,busy:false,adding:false};
+async function cashLinkLoad(from,to,onDone){
+  const key=from+'|'+to;if(CASHLINK.busy||(CASHLINK.key===key&&CASHLINK.data))return;
+  CASHLINK.busy=true;
+  try{const j=await mnyApi('moneyOverview',{from,to});
+    const cat=id=>(j.categories||[]).find(c=>c.id===id)||{},acc=(j.accounts||[]).find(x=>x.letter==='A');
+    if(!acc){CASHLINK.data={none:'No A · Sales account in Money yet.'}}
+    else{const E=(j.entries||[]).filter(e=>e.account_id===acc.id&&e.source==='statement'&&!e.removed_at&&e.txn_date>=from&&e.txn_date<=addDays(to,2));
+      const day={};E.forEach(e=>{if(e.txn_date>to||e.dir!=='in'||cat(e.category_id).grp==='T'||['refundin','otherin'].includes(e.category_id))return;day[e.txn_date]=(day[e.txn_date]||0)+Number(e.amount)});
+      const last=E.map(e=>e.txn_date).sort().pop()||null;
+      CASHLINK.data={day,outs:E.filter(e=>e.dir==='out'),last}}
+    CASHLINK.key=key}
+  catch(e){CASHLINK.data={none:'Could not read the statement: '+e.message};CASHLINK.key=key}
+  CASHLINK.busy=false;onDone&&onDone();
+}
+/* which of B–F were sent for each saved Cash split row */
+function cashLinkSent(rows){
+  const L=CASHLINK.data,res={};if(!L||!L.outs)return res;const used=new Set();
+  rows.slice().sort((x,y)=>x.date<y.date?-1:1).forEach(x=>{const s={};
+    ['B','C','D','E','F'].forEach(k=>{const v=Number(x[k])||0;if(v<1){s[k]=null;return}
+      const hit=L.outs.find(r=>!used.has(r.id)&&r.txn_date>=x.date&&r.txn_date<=addDays(x.date,2)&&Math.abs(Number(r.amount)-v)<=2);
+      if(hit){used.add(hit.id);s[k]=true}else s[k]=false});res[x.id]=s});
+  return res;
+}
+/* add the statement days that Cash split does not have yet */
+async function cashLinkFill(rows,mode,save){
+  const L=CASHLINK.data;if(!L||!L.day||CASHLINK.adding)return 0;
+  const have=new Set(rows.map(r=>r.date)),miss=Object.keys(L.day).filter(d=>!have.has(d)&&L.day[d]>=1).sort();
+  if(!miss.length)return 0;CASHLINK.adding=true;let n=0;
+  try{for(const d of miss){if(!(await save({date:d,amt:Math.floor(L.day[d]),cod:0,cx:0,mode:mode||'normal'})))break;n++}}finally{CASHLINK.adding=false}
+  return n;
 }
 /* ---- Day check: for each account and day, does the statement add up, is it tagged, and (A) what to split ---- */
 const MNY_SPLIT={B:44,C:31,D:10,E:10,F:5};
