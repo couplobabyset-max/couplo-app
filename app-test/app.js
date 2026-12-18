@@ -235,7 +235,7 @@ function askAdminPin(){
     pinSheet({title:'Admin',sub:'Enter the admin PIN',onDone:async v=>{const c=await call('adminCheck',{adminPin:v});if(!c.valid)return false;adminPin=v;closeOv();openAdmin()}});
   }).catch(()=>toast('Cannot reach the sheet.'));
 }
-function openAdmin(){closeOv();show('admin');salesDate=ymd(new Date());call('reportSettings',{adminPin}).then(r=>{const h=Number(r&&r.minHours);if(h>0&&h!==adminMinH){adminMinH=h;if(adminMonth)renderAdmin()}}).catch(()=>{});loadMonth(ymOf(new Date()))}
+function openAdmin(){closeOv();show('admin');if(window.__shared&&can('money')){adminView='money';MNY.view='up';MNY.sharedChecked=false;window.__shared=0}salesDate=ymd(new Date());call('reportSettings',{adminPin}).then(r=>{const h=Number(r&&r.minHours);if(h>0&&h!==adminMinH){adminMinH=h;if(adminMonth)renderAdmin()}}).catch(()=>{});loadMonth(ymOf(new Date()))}
 async function loadMonth(m){
   adminMonth=m;
   if(salesDate&&salesDate.slice(0,7)!==m)salesDate=m+'-01';
@@ -3505,6 +3505,7 @@ function custXlsx(R){
 function boot(){
   applyTheme(LS.get('theme'));
   if(!API){show('home');$('#home').replaceChildren(el('div',{class:'empty',text:'Not connected to the Google Sheet yet.'}));askServer();return}
+  if(/[?&]shared=1/.test(location.search)){window.__shared=1;history.replaceState(null,'',location.pathname+(me?'':'#admin'));if(me)setTimeout(()=>toast('Statement received · open 💰 Money (needs Money access)'),800)}
   const h=location.hash;
   if(h==='#admin'){history.replaceState(null,'',location.pathname);goHome('admin');setTimeout(()=>{const p=$('#lg-pin');if(p)p.focus()},50);return}
   if(h==='#me'||h==='#orders')history.replaceState(null,'',location.pathname);
@@ -4035,6 +4036,55 @@ function parseStatement(pages){
   return rows;
 }
 
+/* ===== Pasted text (Dec 2026): statement rows copied from a PDF / bank app, or bank SMS forwarded on WhatsApp =====
+   1) table text: each line becomes PDF-like pieces (column = position in the line) and goes through parseStatement.
+   2) bank messages: "Rs 500.00 debited from A/c XX1234 on 18-12-26 to VPA abc@ybl … Avl Bal Rs 1,234.00".
+   The reading that finds more rows wins. */
+const MP_WA=/^\s*\[?\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4},?\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?[^:\n]{1,40}:\s*/i;
+function mpTextTable(text){
+  const lines=String(text||'').replace(/\r/g,'').split('\n').map(l=>l.replace(MP_WA,'').replace(/\u00a0/g,' '));
+  const items=[];let y=100000;
+  lines.forEach(l=>{if(!l.trim())return;y-=12;
+    const re=/\t|\s{2,}/.test(l)?/[^\t]+?(?=\t|\s{2,}|$)/g:/\S+/g;let m;
+    while((m=re.exec(l))){const s=m[0].trim();if(s)items.push({str:s,x:m.index*6,y})}});
+  return items.length?parseStatement([items]):[];
+}
+function mpSmsDate(s){
+  const m=s.match(/\b(\d{1,2}[\/\-.](?:\d{1,2}|[A-Za-z]{3})[\/\-.]\d{2,4})\b/)||s.match(/\b(\d{1,2}\s[A-Za-z]{3}[a-z]*,?\s\d{2,4})\b/)||s.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  return m?mpDate(m[1].replace(/\s+/g,' ').replace(',','')):null;
+}
+function mpTextSms(text,fallbackDate){
+  const T=String(text||'').replace(/\r/g,'');
+  /* one message = one WhatsApp line (with its continuation lines) or one paragraph */
+  const msgs=[];let cur=null;
+  const starts=l=>/(?:rs\.?|inr|₹)\s*[\d,]+/i.test(l)&&/(debited|credited|withdrawn|deposited|sent|received|paid|spent)/i.test(l);
+  T.split('\n').forEach(l=>{const wa=MP_WA.test(l);if(wa||!l.trim()||!cur||starts(l)){if(cur)msgs.push(cur);cur=l.trim()?{date:wa?mpSmsDate(l.match(MP_WA)[0]):null,text:l.replace(MP_WA,'').trim()}:null}else cur.text+=' '+l.trim()});
+  if(cur)msgs.push(cur);
+  const rows=[];
+  msgs.forEach(g=>{const t=g.text.replace(/\s+/g,' ');
+    const am=t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);if(!am)return;
+    const amt=mpNum(am[1]);if(!(amt>0))return;
+    let dir=null;
+    if(/\b(debited|debit|withdrawn|sent|paid|spent|transferred to|dr\b)/i.test(t))dir='out';
+    if(/\b(credited|credit|received|deposited|cr\b)/i.test(t)&&(!dir||t.search(/credited|received|deposited/i)<t.search(/debited|sent|paid|withdrawn/i)))dir='in';
+    if(!dir)return;
+    const bm=t.match(/(?:avl\.?|avail(?:able)?|a\/c|clear|total)?\s*bal(?:ance)?\.?\s*(?:is|:)?\s*(?:rs\.?|inr|₹)?\s*(-?[\d,]+\.\d{2})/i);
+    const date=mpSmsDate(t)||g.date||fallbackDate;if(!date)return;
+    const END='(?=\\s+(?:on|ref|upi|via|a\\/c|avl|bal|if|not|for)\\b|[.,;(]|$)',BAD=/^(your|a\/c|ac|account|upi|vpa|the|you)\b/i;
+    const tries=(dir==='in'?['from','by(?:\\s+upi)?(?:\\s+from)?','vpa','to']:['vpa','to','towards','at','info[:\\s]']).map(w=>new RegExp('\\b'+w+'\\s+([A-Za-z][A-Za-z0-9 .&@\\-]{1,40}?)'+END,'i'));
+    let pm=null;for(const re of tries){const x=t.match(re);if(x&&!BAD.test(x[1].trim())){pm=x;break}}
+    const rf=t.match(/(?:ref(?:erence)?(?:\s*no)?|utr|upi(?:\s*ref)?)\.?\s*[:#]?\s*(\d{9,})/i);
+    rows.push({date,dir,amount:amt,balance:bm?mpNum(bm[1]):null,text:t.slice(0,300),party:pm?pm[1].replace(/@.*/,'').trim().slice(0,40).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()):mpParty(t),upi:rf?rf[1]:''});
+  });
+  const seen={};
+  rows.forEach(r=>{const k=r.upi?'upi|'+r.upi:r.date+'|'+r.dir+'|'+r.amount+'|'+(r.balance==null?'|'+r.text:r.balance);seen[k]=(seen[k]||0)+1;r.ref=mpHash(k)+'-'+seen[k];delete r.upi});
+  return rows;
+}
+function parseStatementText(text,fallbackDate){
+  const a=mpTextTable(text),b=mpTextSms(text,fallbackDate);
+  return b.length>a.length?b:a;
+}
+
 /* ===== Couplo Money add-on START (ERP: expenses, bank statements, profit) - built from tools/money-addon.js + tools/money-parse.js ===== */
 /* Who: the owner, and staff whose "Money" tab is ticked in Staff. Data sits in the same secure database as Stock.
    A bank statement PDF is opened here in the browser with the password typed each time; the password and the PDF are
@@ -4215,8 +4265,9 @@ function mnyPdfLib(){
   return PDFJS;
 }
 async function mnyReadPdf(file,password){
-  const lib=await mnyPdfLib();
   const data=new Uint8Array(await file.arrayBuffer());
+  if(String.fromCharCode(...data.slice(0,1024)).indexOf('%PDF')<0)throw new Error('This file is not a PDF. Open the bank app, download the statement as PDF and pick that file.');
+  const lib=await mnyPdfLib();
   let doc;
   try{doc=await lib.getDocument({data,password:password||undefined,isEvalSupported:false}).promise}
   catch(e){if(e&&e.name==='PasswordException')throw new Error(e.code===2?'Wrong password. Type it again.':'This PDF has a password. Type it and try again.');throw new Error('Could not open this PDF')}
@@ -4258,27 +4309,59 @@ function mnyCoverPanel(onPick){
   if(behind.length)p.append(el('p',{class:'hint',style:'font-size:12px;margin:0',text:'Download each bank\'s statement from the last date shown up to today and upload it below. Tap an account to pick it.'}));
   return p;
 }
+/* a PDF or text shared to the Couplo app (WhatsApp → Share → Couplo) waits in the cache until it is read here */
+async function mnyTakeShared(){
+  try{if(!('caches' in window))return null;const c=await caches.open('couplo-share');
+    const fr=await c.match('./__shared-file'),tr=await c.match('./__shared-text');if(!fr&&!tr)return null;
+    const out={};if(fr){const b=await fr.blob();out.file=new File([b],decodeURIComponent(fr.headers.get('x-name')||'statement.pdf'),{type:b.type||'application/pdf'})}
+    if(tr)out.text=await tr.text();await c.delete('./__shared-file');await c.delete('./__shared-text');return out}catch(e){return null}}
 function mnyUpload(){
   const A=MNY.data.accounts.filter(a=>a.active);
   if(!MNY.upAcc&&A.length)MNY.upAcc=A[0].id;
   const pill=(on,t,f)=>el('button',{type:'button',text:t,onclick:f,style:`font:600 14px var(--f-body);padding:10px 14px;border-radius:12px;cursor:pointer;border:1px solid ${on?'var(--accent)':'var(--line)'};background:${on?'var(--accent)':'var(--surface)'};color:${on?'var(--accent-ink)':'var(--ink)'}`});
   const accRow=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},...A.map(a=>pill(MNY.upAcc===a.id,a.name+(a.last4?' ··'+a.last4:''),()=>{MNY.upAcc=a.id;MNY.preview=null;mnyDraw()})),
     el('button',{class:'btn',type:'button',text:'+ Add account',onclick:()=>mnyAccSheet(null)}));
-  const file=el('input',{type:'file',accept:'application/pdf,.pdf',style:'font-size:15px'});
+  /* no file-type filter: some phone pickers grey out PDFs saved by WhatsApp; the file is checked when it is read */
+  const file=el('input',{type:'file',style:'font-size:15px'});
+  const picked=el('div',{style:'font-weight:600;font-size:14px',hidden:true});
+  const setFile=f=>{MNY.upFile=f;picked.hidden=!f;picked.textContent=f?'📄 '+f.name:'';if(!f)file.value=''};
+  file.onchange=()=>setFile(file.files&&file.files[0]||null);
+  if(MNY.upFile)setFile(MNY.upFile);
+  const showRows=(rows,name)=>{if(!rows.length)throw new Error('No rows found. Send this to Murshid to set up this bank.');MNY.preview={rows,file:name,acc:MNY.upAcc};MNY.pasteText='';setFile(null);mnyDraw()};
   const pw=el('input',{type:'password',autocomplete:'off',name:'stmt-'+Date.now(),placeholder:'PDF password (if it has one)','data-lpignore':'true',style:'width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
   const go=el('button',{class:'btn primary',type:'button',text:'Read statement',onclick:async()=>{
     if(!MNY.upAcc){toast('Add the account first');return}
-    const f=file.files&&file.files[0];if(!f){toast('Choose the PDF');return}
+    const f=MNY.upFile||(file.files&&file.files[0]);if(!f){toast('Choose or paste the PDF');return}
     go.disabled=true;go.textContent='Reading…';
-    try{const rows=await mnyReadPdf(f,pw.value);pw.value='';
-      if(!rows.length)throw new Error('No rows found. Send this PDF to Murshid to set up this bank.');
-      MNY.preview={rows,file:f.name,acc:MNY.upAcc};mnyDraw()}
+    try{const rows=await mnyReadPdf(f,pw.value);pw.value='';showRows(rows,f.name)}
     catch(e){toast(e.message);go.disabled=false;go.textContent='Read statement'}
     finally{pw.value=''}}});
+  /* paste: statement text, bank messages copied from WhatsApp, or a copied PDF file */
+  const ta=el('textarea',{rows:'6',placeholder:'Long-press here → Paste\n\nPaste the statement rows, or bank messages copied from WhatsApp (select the messages → Copy).',style:'width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);font:15px var(--f-body);background:var(--surface);color:var(--ink);resize:vertical'});
+  ta.value=MNY.pasteText||'';ta.oninput=()=>{MNY.pasteText=ta.value};
+  const isPdf=f=>f&&(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name||''));
+  ta.addEventListener('paste',e=>{const fs=[...(e.clipboardData&&e.clipboardData.files||[])];const f=fs.find(isPdf)||fs[0];
+    if(f){e.preventDefault();setFile(f);toast('PDF pasted · type the password if it has one, then tap Read statement');pw.focus()}});
+  const readTxt=el('button',{class:'btn primary',type:'button',text:'Read pasted text',onclick:()=>{
+    if(!MNY.upAcc){toast('Add the account first');return}
+    if(!ta.value.trim()){toast('Paste the text first');return}
+    try{showRows(parseStatementText(ta.value,ymd(new Date())),'Pasted text '+dm(ymd(new Date())))}catch(e){toast(e.message)}}});
+  const clip=el('button',{class:'btn',type:'button',text:'📋 Paste',onclick:async()=>{
+    try{if(navigator.clipboard&&navigator.clipboard.read){const items=await navigator.clipboard.read();
+        for(const it of items){const t=it.types.find(x=>/pdf/i.test(x));if(t){const b=await it.getType(t);setFile(new File([b],'Pasted statement.pdf',{type:'application/pdf'}));toast('PDF pasted · tap Read statement');return}}}
+      const t=navigator.clipboard&&navigator.clipboard.readText?await navigator.clipboard.readText():'';
+      if(t){ta.value=t;MNY.pasteText=t;toast('Text pasted · tap Read pasted text')}else{ta.focus();toast('Long-press in the box and tap Paste')}}
+    catch(e){ta.focus();toast('Long-press in the box and tap Paste')}}});
+  const pastePanel=el('div',{class:'panel'},el('h3',{text:'Or paste'}),ta,el('div',{class:'row'},clip,readTxt),
+    el('p',{class:'hint',style:'font-size:13px',text:'From WhatsApp: open the statement PDF in WhatsApp → Share → Couplo, and it comes here by itself. Bank messages: select them in WhatsApp → Copy → paste here.'}));
+  /* drag a PDF from the computer onto this page */
+  const dropOn=n=>{n.addEventListener('dragover',e=>{e.preventDefault()});n.addEventListener('drop',e=>{e.preventDefault();const f=[...(e.dataTransfer&&e.dataTransfer.files||[])][0];if(f){setFile(f);toast('PDF added · tap Read statement')}})};
+  if(!MNY.sharedChecked){MNY.sharedChecked=true;mnyTakeShared().then(s=>{if(!s)return;if(s.file)MNY.upFile=s.file;if(s.text)MNY.pasteText=s.text;MNY.view='up';mnyDraw();toast(s.file?'Shared PDF ready · type the password, then Read statement':'Shared text ready · tap Read pasted text')})}
   const cov=mnyCoverPanel(id=>{MNY.upAcc=id;MNY.preview=null;mnyDraw()});
   const out=[...(cov?[cov]:[]),el('div',{class:'panel'},el('h3',{text:'1 · Which account?'}),A.length?accRow:el('div',{style:'display:flex;flex-direction:column;gap:8px'},el('p',{class:'hint',text:'No accounts yet. Add your first bank account.'}),accRow)),
-    el('div',{class:'panel'},el('h3',{text:'2 · Statement PDF'}),file,pw,
-      el('p',{class:'hint',style:'font-size:13px',text:'🔒 The PDF is opened on this phone only. The password is not saved and the PDF is not uploaded, only the rows.'}),go)];
+    el('div',{class:'panel'},el('h3',{text:'2 · Statement PDF'}),file,picked,pw,
+      el('p',{class:'hint',style:'font-size:13px',text:'🔒 The PDF is opened on this phone only. The password is not saved and the PDF is not uploaded, only the rows.'}),go),
+    pastePanel];
   const P=MNY.preview;
   if(P&&P.acc===MNY.upAcc){
     const o=P.rows.filter(r=>r.dir==='out'),i=P.rows.filter(r=>r.dir==='in');
@@ -4297,6 +4380,7 @@ function mnyUpload(){
       P.rows.length>80?el('p',{class:'hint',text:'+ '+(P.rows.length-80)+' more'}):'',
       el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Cancel',onclick:()=>{MNY.preview=null;mnyDraw()}}),add)));
   }
+  out.forEach(dropOn);
   const U=MNY.data.uploads||[];
   if(U.length)out.push(el('div',{class:'panel',style:'gap:6px'},el('h3',{text:'Uploaded'}),...U.slice(0,10).map(u=>el('div',{style:'font-size:13px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap'},
     el('span',{text:((mnyAcc(u.account_id)||{}).name||'')+' · '+(u.from_date?dm(u.from_date)+'–'+dm(u.to_date):'')}),el('span',{class:'hint',text:u.rows_added+' added · '+u.rows_skipped+' skipped · '+u.by_name})))));

@@ -96,4 +96,53 @@ function parseStatement(pages){
   rows.forEach(r=>{const k=r.date+'|'+r.dir+'|'+r.amount+'|'+(r.balance==null?'|'+r.text:r.balance);   /* balance makes a row unique, so a better reading of the same PDF later still matches */seen[k]=(seen[k]||0)+1;r.ref=mpHash(k)+'-'+seen[k]});
   return rows;
 }
-if(typeof module!=='undefined')module.exports={parseStatement,mpDate,mpParty,mpLines};
+
+/* ===== Pasted text (Dec 2026): statement rows copied from a PDF / bank app, or bank SMS forwarded on WhatsApp =====
+   1) table text: each line becomes PDF-like pieces (column = position in the line) and goes through parseStatement.
+   2) bank messages: "Rs 500.00 debited from A/c XX1234 on 18-12-26 to VPA abc@ybl … Avl Bal Rs 1,234.00".
+   The reading that finds more rows wins. */
+const MP_WA=/^\s*\[?\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4},?\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?[^:\n]{1,40}:\s*/i;
+function mpTextTable(text){
+  const lines=String(text||'').replace(/\r/g,'').split('\n').map(l=>l.replace(MP_WA,'').replace(/\u00a0/g,' '));
+  const items=[];let y=100000;
+  lines.forEach(l=>{if(!l.trim())return;y-=12;
+    const re=/\t|\s{2,}/.test(l)?/[^\t]+?(?=\t|\s{2,}|$)/g:/\S+/g;let m;
+    while((m=re.exec(l))){const s=m[0].trim();if(s)items.push({str:s,x:m.index*6,y})}});
+  return items.length?parseStatement([items]):[];
+}
+function mpSmsDate(s){
+  const m=s.match(/\b(\d{1,2}[\/\-.](?:\d{1,2}|[A-Za-z]{3})[\/\-.]\d{2,4})\b/)||s.match(/\b(\d{1,2}\s[A-Za-z]{3}[a-z]*,?\s\d{2,4})\b/)||s.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  return m?mpDate(m[1].replace(/\s+/g,' ').replace(',','')):null;
+}
+function mpTextSms(text,fallbackDate){
+  const T=String(text||'').replace(/\r/g,'');
+  /* one message = one WhatsApp line (with its continuation lines) or one paragraph */
+  const msgs=[];let cur=null;
+  const starts=l=>/(?:rs\.?|inr|₹)\s*[\d,]+/i.test(l)&&/(debited|credited|withdrawn|deposited|sent|received|paid|spent)/i.test(l);
+  T.split('\n').forEach(l=>{const wa=MP_WA.test(l);if(wa||!l.trim()||!cur||starts(l)){if(cur)msgs.push(cur);cur=l.trim()?{date:wa?mpSmsDate(l.match(MP_WA)[0]):null,text:l.replace(MP_WA,'').trim()}:null}else cur.text+=' '+l.trim()});
+  if(cur)msgs.push(cur);
+  const rows=[];
+  msgs.forEach(g=>{const t=g.text.replace(/\s+/g,' ');
+    const am=t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);if(!am)return;
+    const amt=mpNum(am[1]);if(!(amt>0))return;
+    let dir=null;
+    if(/\b(debited|debit|withdrawn|sent|paid|spent|transferred to|dr\b)/i.test(t))dir='out';
+    if(/\b(credited|credit|received|deposited|cr\b)/i.test(t)&&(!dir||t.search(/credited|received|deposited/i)<t.search(/debited|sent|paid|withdrawn/i)))dir='in';
+    if(!dir)return;
+    const bm=t.match(/(?:avl\.?|avail(?:able)?|a\/c|clear|total)?\s*bal(?:ance)?\.?\s*(?:is|:)?\s*(?:rs\.?|inr|₹)?\s*(-?[\d,]+\.\d{2})/i);
+    const date=mpSmsDate(t)||g.date||fallbackDate;if(!date)return;
+    const END='(?=\\s+(?:on|ref|upi|via|a\\/c|avl|bal|if|not|for)\\b|[.,;(]|$)',BAD=/^(your|a\/c|ac|account|upi|vpa|the|you)\b/i;
+    const tries=(dir==='in'?['from','by(?:\\s+upi)?(?:\\s+from)?','vpa','to']:['vpa','to','towards','at','info[:\\s]']).map(w=>new RegExp('\\b'+w+'\\s+([A-Za-z][A-Za-z0-9 .&@\\-]{1,40}?)'+END,'i'));
+    let pm=null;for(const re of tries){const x=t.match(re);if(x&&!BAD.test(x[1].trim())){pm=x;break}}
+    const rf=t.match(/(?:ref(?:erence)?(?:\s*no)?|utr|upi(?:\s*ref)?)\.?\s*[:#]?\s*(\d{9,})/i);
+    rows.push({date,dir,amount:amt,balance:bm?mpNum(bm[1]):null,text:t.slice(0,300),party:pm?pm[1].replace(/@.*/,'').trim().slice(0,40).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()):mpParty(t),upi:rf?rf[1]:''});
+  });
+  const seen={};
+  rows.forEach(r=>{const k=r.upi?'upi|'+r.upi:r.date+'|'+r.dir+'|'+r.amount+'|'+(r.balance==null?'|'+r.text:r.balance);seen[k]=(seen[k]||0)+1;r.ref=mpHash(k)+'-'+seen[k];delete r.upi});
+  return rows;
+}
+function parseStatementText(text,fallbackDate){
+  const a=mpTextTable(text),b=mpTextSms(text,fallbackDate);
+  return b.length>a.length?b:a;
+}
+if(typeof module!=='undefined')module.exports={parseStatement,parseStatementText,mpTextSms,mpTextTable,mpDate,mpParty,mpLines};

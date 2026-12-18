@@ -87,7 +87,10 @@ if "productPicker({addLine" not in app:
     # Money tab (ERP): test copy only until the owner says go
     rep("['stock','📦 Stock'],","['stock','📦 Stock'],['money','💰 Money'],")
     rep("else if(adminView==='stock')parts.push(...viewStock());","else if(adminView==='stock')parts.push(...viewStock());\n  else if(adminView==='money')parts.push(...viewMoney());")
-mblock=open(P('tools','money-parse.js'),encoding='utf-8').read().replace("if(typeof module!=='undefined')module.exports={parseStatement,mpDate,mpParty,mpLines};","")+open(P('tools','money-addon.js'),encoding='utf-8').read()+open(P('tools','invoice-addon.js'),encoding='utf-8').read()+open(P('tools','picker-addon.js'),encoding='utf-8').read()
+# Share to Couplo (WhatsApp → Share): open the Money upload with the shared PDF
+rep("  const h=location.hash;\n  if(h==='#admin'){","  if(/[?&]shared=1/.test(location.search)){window.__shared=1;history.replaceState(null,'',location.pathname+(me?'':'#admin'));if(me)setTimeout(()=>toast('Statement received · open 💰 Money (needs Money access)'),800)}\n  const h=location.hash;\n  if(h==='#admin'){")
+rep("function openAdmin(){closeOv();show('admin');","function openAdmin(){closeOv();show('admin');if(window.__shared&&can('money')){adminView='money';MNY.view='up';MNY.sharedChecked=false;window.__shared=0}")
+mblock=open(P('tools','money-parse.js'),encoding='utf-8').read().replace("if(typeof module!=='undefined')module.exports={parseStatement,parseStatementText,mpTextSms,mpTextTable,mpDate,mpParty,mpLines};","")+open(P('tools','money-addon.js'),encoding='utf-8').read()+open(P('tools','invoice-addon.js'),encoding='utf-8').read()+open(P('tools','picker-addon.js'),encoding='utf-8').read()
 mblock='/* ===== Couplo Money block START (built by tools/make-live.py) ===== */\n'+mblock+'/* ===== Couplo Money block END ===== */\n'
 m=re.search(r'/\* ===== Couplo Money block START.*?/\* ===== Couplo Money block END ===== \*/\n',app,re.S)
 if m: app=app[:m.start()]+mblock+app[m.end():]
