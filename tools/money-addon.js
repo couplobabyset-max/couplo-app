@@ -195,8 +195,9 @@ function mnyCover(){
     /* last day covered = latest of: upload "to" dates, and bank rows of this month */
     const U=(MNY.data.uploads||[]).filter(u=>u.account_id===a.id);
     const days=U.map(u=>u.to_date).concat(MNY.data.entries.filter(e=>e.account_id===a.id&&e.source==='statement').map(e=>e.txn_date)).filter(Boolean).sort();
-    const last=days.length?days[days.length-1]:null;
-    const c={last_upload_at:U[0]&&U[0].created_at,last_upload_by:U[0]&&U[0].by_name};
+    const sv=MNY.data.coverage&&MNY.data.coverage.find(x=>x.account_id===a.id);   /* server: last live bank row across all months */
+    const last=sv?sv.last_day||null:(days.length?days[days.length-1]:null);
+    const c=sv||{last_upload_at:U[0]&&U[0].created_at,last_upload_by:U[0]&&U[0].by_name};
     const miss=last?Math.max(0,Math.round((new Date(today+'T00:00')-new Date(last+'T00:00'))/day)):-1;
     const next=last?ymd(new Date(new Date(last+'T00:00').getTime()+day)):null;
     return{a,last,miss,next,today,at:c.last_upload_at||null,by:c.last_upload_by||''};
