@@ -82,7 +82,9 @@ if "productPicker({addLine" not in app:
     rep("'Products',linesBox,addBtn,mixNote,","'Products',productPicker({addLine,lines,showTotal,priceOf}),linesBox,addBtn,mixNote,")
     rep("const addBtn=el('button',{class:'btn',type:'button',text:'+ Add product',onclick:()=>addLine({},true)});","const addBtn=el('button',{class:'btn',type:'button',text:'+ Other product (not in the list)',onclick:()=>addLine({},true)});")
     rep("advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','50% · '+rs(half)),b('full','Full · '+rs(n))]),b('other','Other'),advI);advI.hidden=advMode!=='other';",
-        "advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;")
+        "/* keep the typing box in place (moving it closes the phone keyboard): only the buttons around it are redrawn */
+        [...advBtns.children].forEach(c=>{if(c!==advI)c.remove()});if(!advI.parentNode)advBtns.append(advI);
+        advI.before(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}));advI.hidden=false;")
     rep("advI.oninput=()=>__payBox.draw();","advI.oninput=()=>{advMode='other';__payBox.draw()};")
     # Money tab (ERP): test copy only until the owner says go
     rep("['stock','📦 Stock'],","['stock','📦 Stock'],['money','💰 Money'],")

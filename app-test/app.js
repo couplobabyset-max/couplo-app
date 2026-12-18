@@ -1112,7 +1112,9 @@ function orderForm(o,onSave,extra){
         if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
         if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
         const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
-        advBtns.replaceChildren(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}),advI);advI.hidden=false;
+        /* keep the typing box in place (moving it closes the phone keyboard): only the buttons around it are redrawn */
+        [...advBtns.children].forEach(c=>{if(c!==advI)c.remove()});if(!advI.parentNode)advBtns.append(advI);
+        advI.before(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}));advI.hidden=false;
         const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
         sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
           el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
