@@ -55,15 +55,18 @@ function productPicker(ctx){
           if(!st.amt)st.amt=el('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'₹ agreed with the customer',style:fs,oninput:()=>upd()});
           ad.append(el('label',{style:'display:grid;gap:4px;font-size:13px;font-weight:600'},'Price for one ₹',st.amt))}
         if(c.add.includes('legsocks')&&st.item[0]!=='FROCK')ad.append(tick('With leg socks (full set, +₹150)',st.legsocks,v=>st.legsocks=v));
-        if(c.add.includes('bows')){const nb=Object.values(st.bowBy).reduce((a,n)=>a+n,0);
+        if(c.add.includes('bows')){const nb=Object.values(st.bowBy).reduce((a,n)=>a+n,0),max=c.k==='hand'?7:c.k==='aff'?99:6,full=nb>=max;
+          /* tap a colour = +1 (up to the set's limit); the − next to a picked colour takes one away; Clear empties all */
           ad.append(el('div',{style:'display:grid;gap:6px'},
-            el('div',{style:'display:flex;justify-content:space-between;align-items:center;font-size:14px'},el('span',{text:'Bows: tap a colour to add one'+(nb?' · '+nb+' bows · '+rs(bowPrice(nb)):'')}),
-              nb?el('button',{type:'button',class:'btn',style:'padding:4px 10px;font-size:13px',text:'Clear',onclick:()=>{st.bowBy={};draw()}}):''),
-            el('div',{style:'display:flex;flex-wrap:wrap;gap:5px'},...BOW_COLOURS.map(k=>{const n=st.bowBy[k]||0;
-              return el('button',{type:'button',onclick:()=>{st.bowBy[k]=n+1;draw()},oncontextmenu:e=>{e.preventDefault();if(n)st.bowBy[k]=n-1;draw()},
-                style:`font:600 12px var(--f-body);padding:6px 9px;border-radius:999px;cursor:pointer;border:1px solid ${n?'var(--accent)':'var(--line)'};background:${n?'var(--accent)':'var(--surface)'};color:${n?'var(--accent-ink)':'var(--ink)'}`,
-                text:k+(n?' × '+n:'')})})),
-            el('span',{class:'hint',style:'font-size:12px',text:'1–5 bows ₹60 each · 6 or more ₹50 each. Wrong colour? Fix the count in the list after adding.'})))}
+            el('div',{style:'display:flex;justify-content:space-between;align-items:center;font-size:14px'},el('span',{text:'Bows: tap a colour to add one'+(nb?' · '+nb+(max<99?' of '+max:'')+' · '+rs(bowPrice(nb)):'')}),
+              nb?el('button',{type:'button',class:'btn',style:'padding:6px 12px;font-size:13px',text:'Clear all',onclick:()=>{st.bowBy={};draw()}}):''),
+            el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'},...BOW_COLOURS.map(k=>{const n=st.bowBy[k]||0;
+              const add=el('button',{type:'button',onclick:()=>{if(full){toast('Maximum '+max+' bows for this set');return}st.bowBy[k]=n+1;draw()},oncontextmenu:e=>{e.preventDefault();if(n)st.bowBy[k]=n-1;draw()},
+                style:`font:600 13px var(--f-body);padding:8px 11px;border-radius:999px;cursor:pointer;border:1px solid ${n?'var(--accent)':'var(--line)'};background:${n?'var(--accent)':'var(--surface)'};color:${n?'var(--accent-ink)':'var(--ink)'};opacity:${full&&!n?'.45':'1'}`,
+                text:k+(n?' × '+n:'')});
+              return n?el('span',{style:'display:inline-flex;align-items:center;gap:3px'},add,el('button',{type:'button','aria-label':'One less '+k,onclick:()=>{st.bowBy[k]=n-1;draw()},
+                style:'font:700 16px var(--f-body);width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer',text:'−'})):add})),
+            el('span',{class:'hint',style:'font-size:12px',text:(max<99?'Up to '+max+' bows for this set. ':'')+'Tap − to take one away. 1–5 bows ₹60 each · 6 or more ₹50 each.'})))}
         if(c.add.includes('mittens')&&st.item[0]==='FULL ROMBER')ad.append(tick('Mittens (+₹50)',st.mittens,v=>st.mittens=v));
         if(c.add.includes('hairband'))ad.append(tick('Hair band (+₹180)',st.hairband,v=>st.hairband=v));
         kids.push(ad);
