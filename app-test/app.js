@@ -4004,7 +4004,8 @@ function mnyDraw(){
     el('button',{class:'btn',type:'button',text:'›',disabled:MNY.ym>=ymOf(new Date()),onclick:()=>step(1)}),
     el('span',{style:'flex:1'}),
     el('button',{class:'btn primary',type:'button',text:'+ Add expense',onclick:()=>mnyEntrySheet(null)}));
-  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['day','Day check'],['list','Entries'],['up','Upload statement'],['set','Settings']].map(([v,t])=>
+  const behind=MNY.data?mnyCover().filter(c=>c.miss!==0).length:0;
+  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['day','Day check'],['list','Entries'],['up','Upload statement'+(behind?' ('+behind+')':'')],['set','Settings']].map(([v,t])=>
     el('button',{type:'button','aria-selected':String(MNY.view===v),text:t,onclick:()=>{MNY.view=v;mnyDraw()}})));
   const body=el('div',{style:'display:flex;flex-direction:column;gap:12px'});
   R.replaceChildren(head,tabs,body);
@@ -4026,6 +4027,8 @@ function mnySummary(){
     tile('Spent this month',rs(spent),'#B3261E'),tile('Sales received',rs(got),'#1e7e4a'),tile('Profit (received − spent)',(got-spent<0?'−':'')+rs(Math.abs(got-spent)),got-spent>=0?'#1e7e4a':'#B3261E'),
     ...(untag?[tile('Not tagged yet',untag+' rows','#b4690e',()=>{MNY.view='list';MNY.filter='tag';mnyDraw()})]:[]))];
   if(untag)out.push(el('p',{class:'hint',text:'Profit is only right once every row has a tag. Tap "Not tagged yet".'}));
+  {const late=mnyCover().filter(c=>c.miss!==0);if(late.length)out.unshift(el('button',{type:'button',class:'btn',style:'text-align:left;background:#FBEBD0;color:#6B3F00;border-color:#E3A21A',
+    text:'📄 Statements to upload: '+late.map(c=>c.a.name+' '+(c.miss<0?'(none yet)':'('+c.miss+(c.miss===1?' day)':' days)'))).join(' · ')+' · tap to upload',onclick:()=>{MNY.view='up';mnyDraw()}}))}
   const byCat={};E.forEach(e=>{if(e.dir!=='out')return;const k=e.category_id||'_';byCat[k]=(byCat[k]||0)+Number(e.amount)});
   ['B','C','D','E','F'].forEach(g=>{
     const cs=cats.filter(c=>c.grp===g&&c.kind==='out');
@@ -4155,6 +4158,38 @@ async function mnyReadPdf(file,password){
   await doc.destroy();
   return parseStatement(pages);
 }
+/* ---- statement status: for each bank account, the last day its statement covers and the days still to upload ---- */
+function mnyCover(){
+  const today=ymd(new Date()),day=86400000;
+  return MNY.data.accounts.filter(a=>a.active).map(a=>{
+    /* last day covered = latest of: upload "to" dates, and bank rows of this month */
+    const U=(MNY.data.uploads||[]).filter(u=>u.account_id===a.id);
+    const days=U.map(u=>u.to_date).concat(MNY.data.entries.filter(e=>e.account_id===a.id&&e.source==='statement').map(e=>e.txn_date)).filter(Boolean).sort();
+    const last=days.length?days[days.length-1]:null;
+    const c={last_upload_at:U[0]&&U[0].created_at,last_upload_by:U[0]&&U[0].by_name};
+    const miss=last?Math.max(0,Math.round((new Date(today+'T00:00')-new Date(last+'T00:00'))/day)):-1;
+    const next=last?ymd(new Date(new Date(last+'T00:00').getTime()+day)):null;
+    return{a,last,miss,next,today,at:c.last_upload_at||null,by:c.last_upload_by||''};
+  }).sort((x,y)=>(y.miss<0?999:y.miss)-(x.miss<0?999:x.miss));
+}
+function mnyCoverPanel(onPick){
+  const C=mnyCover();if(!C.length)return null;
+  const behind=C.filter(c=>c.miss!==0);
+  const p=el('div',{class:'panel',style:'gap:8px'},el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},
+    el('h3',{text:'Statements to upload'}),el('span',{style:`font-weight:700;font-size:13px;color:${behind.length?'#b4690e':'var(--ok)'}`,text:behind.length?behind.length+' of '+C.length+' accounts behind':'All up to date ✓'})));
+  C.forEach(c=>{
+    const col=c.miss<0?'#B3261E':c.miss===0?'var(--ok)':c.miss<=2?'#b4690e':'#B3261E';
+    const big=c.miss<0?'No statement yet':c.miss===0?'Up to date':c.miss+(c.miss===1?' day':' days')+' to upload';
+    const sub=c.miss<0?'Upload the first statement for this account':
+      'Statement till '+dm(c.last)+(c.miss>0?' · need '+(c.miss===1?dm(c.next):dm(c.next)+' to '+dm(c.today)):'')+(c.at?' · last upload '+new Date(c.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+(c.by?' by '+c.by:''):'');
+    p.append(el('button',{type:'button',onclick:onPick?()=>onPick(c.a.id):null,style:`all:unset;${onPick?'cursor:pointer;':''}display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--sunk);border-left:4px solid ${col}`},
+      el('div',{style:'flex:1;min-width:0'},el('div',{style:'font-weight:700',text:(c.a.letter?c.a.letter+' · ':'')+c.a.name+(c.a.bank?' ('+String(c.a.bank).trim()+')':'')}),
+        el('div',{style:'font-size:12px;color:var(--muted);margin-top:2px',text:sub})),
+      el('b',{style:`white-space:nowrap;font-size:14px;color:${col}`,text:big})));
+  });
+  if(behind.length)p.append(el('p',{class:'hint',style:'font-size:12px;margin:0',text:'Download each bank\'s statement from the last date shown up to today and upload it below. Tap an account to pick it.'}));
+  return p;
+}
 function mnyUpload(){
   const A=MNY.data.accounts.filter(a=>a.active);
   if(!MNY.upAcc&&A.length)MNY.upAcc=A[0].id;
@@ -4172,7 +4207,8 @@ function mnyUpload(){
       MNY.preview={rows,file:f.name,acc:MNY.upAcc};mnyDraw()}
     catch(e){toast(e.message);go.disabled=false;go.textContent='Read statement'}
     finally{pw.value=''}}});
-  const out=[el('div',{class:'panel'},el('h3',{text:'1 · Which account?'}),A.length?accRow:el('div',{style:'display:flex;flex-direction:column;gap:8px'},el('p',{class:'hint',text:'No accounts yet. Add your first bank account.'}),accRow)),
+  const cov=mnyCoverPanel(id=>{MNY.upAcc=id;MNY.preview=null;mnyDraw()});
+  const out=[...(cov?[cov]:[]),el('div',{class:'panel'},el('h3',{text:'1 · Which account?'}),A.length?accRow:el('div',{style:'display:flex;flex-direction:column;gap:8px'},el('p',{class:'hint',text:'No accounts yet. Add your first bank account.'}),accRow)),
     el('div',{class:'panel'},el('h3',{text:'2 · Statement PDF'}),file,pw,
       el('p',{class:'hint',style:'font-size:13px',text:'🔒 The PDF is opened on this phone only. The password is not saved and the PDF is not uploaded, only the rows.'}),go)];
   const P=MNY.preview;
