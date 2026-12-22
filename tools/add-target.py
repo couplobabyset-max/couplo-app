@@ -39,6 +39,7 @@ rep("function mnyEntrySheet(e){","function mnyEntrySheet(e,pre){")
 rep("cat:e?e.category_id:null,acc:e?","cat:e?e.category_id:(pre&&pre.cat)||null,acc:e?")
 rep("const note=inp(e?e.note:'','text',","const note=inp(e?e.note:(pre&&pre.note)||'','text',")
 # Cash split: fresh start
+rep("return{from:ym+'-01',to:","return{from:maxD(ym+'-01',CASH_START),to:")
 rep("cashFrom=t.slice(0,8)+'01';cashTo=t}","cashFrom=maxD(t.slice(0,8)+'01',CASH_START);cashTo=t}")
 rep("['This month',td.slice(0,8)+'01',td],['Last month',","...(CASH_START>=td.slice(0,8)+'01'?[]:[['Since '+dm(CASH_START),CASH_START,td]]),['This month',maxD(td.slice(0,8)+'01',CASH_START),td],['Last month',")
 rep("some(v=>v===false)&&x.date<td),df=rows.filter(x=>L.day","some(v=>v===false)&&x.date<td&&x.date>=CASH_START),df=rows.filter(x=>x.date>=CASH_START&&L.day")

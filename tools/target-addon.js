@@ -342,14 +342,20 @@ function expItem(cat){
 const CASH_START='2026-12-21';
 let cashOpen=null;
 function cashOpening(){
-  const box=el('div',{class:'panel'},el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'hint',text:'Reading the bank balance…'}));
+  const T='🏦 All accounts start on '+dm(CASH_START),box=el('div',{class:'panel'},el('h3',{text:T}),el('div',{class:'hint',text:'Reading the bank balances…'}));
   (async()=>{try{
-    const j=cashOpen||(cashOpen=await mnyApi('moneyOverview',{from:CASH_START,to:ymd(new Date())})),a=(j.accounts||[]).find(x=>x.letter==='A'),op=a&&(j.opening||[]).find(o=>o.account_id===a.id);
-    if(!a||!op)throw new Error('The A · Sales statement for the day before is not uploaded yet.');
-    const E=j.entries.filter(e=>e.account_id===a.id&&e.source==='statement'),s=d=>E.filter(e=>e.dir===d).reduce((t,e)=>t+Number(e.amount),0),last=E.map(e=>e.txn_date).sort().pop(),k=(l,v,n)=>el('div',{class:'kpi'},el('span',{text:l}),el('b',{class:'mono',style:'font-size:20px',text:rs(v)}),n?el('small',{text:n}):null);
-    box.replaceChildren(el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'kpis'},k('Opening in A',op.balance,'bank balance that morning'),k('Came in',s('in')),k('Went out',s('out')),k('Balance now',Number(op.balance)+s('in')-s('out'),last?'statement till '+dm(last):'')),
-      el('p',{class:'hint',style:'margin:0',text:'Counting starts from this day. Older days are not added or checked; they are still in the log if you pick their dates.'}));
-  }catch(e){cashOpen=null;box.replaceChildren(el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'hint',text:e.message}))}})();
+    const j=cashOpen||(cashOpen=await mnyApi('moneyOverview',{from:CASH_START,to:ymd(new Date())})),sum=(L,d)=>L.filter(e=>e.dir===d).reduce((t,e)=>t+Number(e.amount),0);
+    const rows=(j.accounts||[]).filter(a=>a.active).sort((a,b)=>(a.letter||'Z')<(b.letter||'Z')?-1:1).map(a=>{
+      const E=j.entries.filter(e=>e.account_id===a.id&&e.source==='statement'),o=(j.opening||[]).find(x=>x.account_id===a.id),b=E.filter(e=>e.balance!=null),f=b[b.length-1];   /* newest first, so the last one is the earliest */
+      const op=o?Number(o.balance):f?Number(f.balance)-(f.dir==='in'?1:-1)*Number(f.amount):null,last=E.map(e=>e.txn_date).sort().pop();   /* no earlier statement: balance before the first row */
+      return{a,op,i:sum(E,'in'),o:sum(E,'out'),last}});
+    const ok=rows.filter(r=>r.op!=null),no=rows.filter(r=>r.op==null),tot=k=>ok.reduce((t,r)=>t+k(r),0);
+    box.replaceChildren(el('h3',{text:T}),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Account','Opening','In','Out','Now'].map(t=>el('th',{text:t})))),
+        el('tbody',{},...rows.map(r=>el('tr',{},el('th',{text:(r.a.letter?r.a.letter+' · ':'')+r.a.name}),...(r.op==null?[el('td',{colspan:'4',style:'color:var(--warn)',text:'Upload the statement from '+dm(CASH_START)})]:[r.op,r.i,r.o,r.op+r.i-r.o].map((v,n)=>el('td',{class:'mono',style:n===3?'font-weight:700':'',text:rs(v)})))))),
+        ok.length>1?el('tfoot',{},el('tr',{},el('th',{text:'Total'}),...[r=>r.op,r=>r.i,r=>r.o,r=>r.op+r.i-r.o].map(k=>el('td',{class:'mono',text:rs(tot(k))})))):'')),
+      no.length&&can('money')?el('button',{class:'btn primary',type:'button',text:'Upload statements ('+no.length+' left)',onclick:()=>{adminView='money';MNY.view='up';renderAdmin()}}):'',
+      el('p',{class:'hint',style:'margin:0',text:'Opening = the bank balance on the morning of '+dm(CASH_START)+', read from the statement. Money, Expenses and Cash split all count from this day. Older rows are kept, only not counted.'}));
+  }catch(e){cashOpen=null;box.replaceChildren(el('h3',{text:T}),el('div',{class:'hint',text:e.message}))}})();
   return box;
 }
 /* ===== Couplo Target Plan END ===== */
