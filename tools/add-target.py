@@ -29,6 +29,8 @@ rep("  const all=[...staff].sort(byOrder);\n  const staffPanel=","  const sorted
 rep("el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editStaff(s)}))))):el('div',{class:'empty',text:'No staff yet.'}));",
     "el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>editStaff(s)}),mgrAccess?null:el('button',{class:'btn',type:'button',text:'Left',title:'Mark as left Couplo',onclick:()=>leaveSheet(s)}))))):el('div',{class:'empty',text:'No staff yet.'}),\n    gone.length?el('details',{},el('summary',{style:'cursor:pointer;font-weight:600;padding:10px 0',text:'📁 People who left ('+gone.length+')'}),...gone.map(s=>el('div',{class:'staffrow'},el('div',{},el('div',{style:'font-weight:600'},staffLink(s)),el('div',{class:'meta',text:s.left?'Last day '+dm(s.left)+'/'+s.left.slice(0,4):'Last day not set'})),el('div',{class:'row',style:'flex-wrap:nowrap'},el('button',{class:'btn',type:'button',text:'Details',onclick:()=>staffDetail(s)}),mgrAccess?null:el('button',{class:'btn',type:'button',text:s.left?'Change':'Set last day',onclick:()=>leaveSheet(s)}))))):null);")
 rep("...all.filter(s=>r.unlocked&&s.id in r.unlocked)","...all.filter(s=>r.unlocked&&s.id in r.unlocked&&!isLeft(s))")
+# Dashboard: a line for each sales person
+rep("return[head,viewWeek(),head2,staffOne(R0),","return[head,viewWeek(),head2,staffLines(),staffOne(R0),")
 # Expenses tab (the Money access opens it)
 rep("['money','💰 Money'],","['money','💰 Money'],['expense','🧾 Expenses'],")
 rep("t!=='plan'&&(hasTab(mgrAccess,t)||","t!=='plan'&&(hasTab(mgrAccess,t)||(t==='expense'&&hasTab(mgrAccess,'money'))||")
