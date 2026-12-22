@@ -4821,11 +4821,12 @@ function productPicker(ctx){
    Order target: Arena settings. Conversion, order value and cost per lead: the app's own last 30 days, or the owner's own numbers. */
 /* what each ₹100 of ad spend brought: Meta "print and trend", the three WhatsApp campaigns, 28 days till 22 Dec 2026 */
 const TP_META={views:4030,eng:716,clicks:25};
-let tpSpan='day',tpView='plan';
+let tpSpan='day',tpView='plan',tpMoreOpen=false;
 const tpCfg=()=>{let c={};try{c=JSON.parse(LS.get('targetPlan')||'{}')||{}}catch(e){}return c};
 function viewPlan(){
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
-  const tabs=el('div',{class:'seg',role:'group','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
+  const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['profit','💰 Profit'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
+  if(tpView==='profit')return[tabs,...tpProfit()];
   if(tpView!=='plan')return[tabs,tpMore(tpView)];
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},H('Target Plan'),el('div',{class:'hint',text:'Working it out…'})));
   const shift=(ds,n)=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
@@ -4869,51 +4870,48 @@ function tpDraw(box,m,td,A,P,C,shift){
   const shown=bySales?[sales,rev]:[done,tgt],over=shown[1]>0&&shown[0]>=shown[1],oNow=done-before;
   /* expected orders on a day at the last 7 days' speed (today: at least what already came) */
   const exp=d=>d===td?Math.max(isHoliday(d)?0:pace,oNow):isHoliday(d)?0:pace,fin=Math.round(before+sum(calLeft,exp));
-  parts.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'🎯 Target Plan · '+monFull(m)}),
-    seg([['orders','By orders'],['sales','By sales ₹']],bySales?'sales':'orders',v=>save({mode:v}),'Plan by'),
-    el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap'},el('b',{class:'mono',style:'font-size:22px',text:(bySales?rs(sales):done)+' / '+(bySales?rs(rev):tgt)}),
-      el('span',{text:(shown[1]?Math.round(shown[0]/shown[1]*100):0)+'% done'})),
-    bar(shown[0],shown[1],over?'var(--ok)':'var(--accent)'),
-    el('div',{class:'kpis'},kpi(bySales?rs(Math.max(0,rev-sales)):Math.max(0,tgt-done),'Still left',bySales?'about '+Math.max(0,tgt-done)+' orders':'orders'),
-      ...(now?[kpi(workLeft.length,'Working days left','with today'),kpi(f1(needDay),'Needed a day','orders'),kpi(f1(pace),'Doing a day','last 7 days')]:[kpi(rs(sales),'Sales')])),
-    now?el('p',{style:'margin:0;font-weight:600;color:var('+(over||pace>=needDay?'--ok':'--warn')+')',text:over?'🏆 Target crossed. Everything from here is extra.':pace>=needDay?'✅ On track: at this speed the month ends at about '+fin+' orders.'
-      :'⚠️ Behind: at this speed the month ends at about '+fin+' orders, '+Math.max(0,tgt-fin)+' short.'}):null,
-    now&&!over&&pace&&needDay>pace*1.5?el('p',{class:'hint',style:'margin:0',text:'That is a big jump from today\'s speed. First step: '+Math.ceil(pace*1.25)+' orders a day (25% more than now), then raise it.'}):null));
+  const more=[],say=(t,st)=>el('p',{style:'margin:0;font-size:16px;line-height:1.5'+(st?';'+st:''),text:t}),leftN=Math.max(0,tgt-done),big=now&&!over&&pace>0&&needDay>pace*1.5,goal=big?Math.ceil(pace*1.25):(need[td]||0),scale=big?goal/needDay:1,todo=now?Math.max(0,goal-oNow):0;   /* far behind: aim 25% above the present speed first */
+  parts.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'🎯 '+monFull(m)}),
+    el('b',{style:'font-size:24px;line-height:1.25',text:bySales?rs(sales)+' of '+rs(rev):done+' of '+tgt+' orders done'}),bar(shown[0],shown[1],over?'var(--ok)':'var(--accent)'),
+    over?say('🏆 Target reached. Everything from here is extra.','font-weight:600;color:var(--ok)'):now?say((bySales?rs(Math.max(0,rev-sales))+' (about '+leftN+' orders)':leftN+' orders')+' left, '+workLeft.length+' working day'+(workLeft.length===1?'':'s')+' left.'):say((bySales?rs(Math.max(0,rev-sales)):leftN+' orders')+' short of the target.'),
+    now&&!over&&!isHoliday(td)?say(todo?'👉 Today: get '+goal+' orders'+(oNow?' ('+todo+' more)':'')+'.':'✅ Today is done ('+oNow+' orders).','font-size:19px;font-weight:700'):null,
+    big?say('The full target needs '+Math.ceil(needDay)+' a day and we get '+f1(pace)+' now. That is too far for one day, so go up step by step.','font-size:14px;color:var(--muted)'):null));
+  more.push(el('div',{class:'panel'},el('h3',{text:'Count the target by'}),seg([['orders','Orders'],['sales','Sales ₹']],bySales?'sales':'orders',v=>save({mode:v}),'Plan by')));
   if(now){
     /* ---- where we will end: this week and this month ---- */
     const wEnd=shift(td,(7-new Date(td+'T12:00:00').getDay())%7),wk=days.filter(d=>d<=wEnd&&d>=shift(wEnd,-6)),wB=sum(wk.filter(d=>d<td),oDay),wL=wk.filter(d=>d>=td),mE=days[days.length-1];
     const end=(t,d,have,will,want)=>{const ok=will>=want;return el('div',{class:'kpi',style:'border:2px solid var('+(ok?'--ok':'--warn')+')'},el('span',{text:t+' · '+dm(d)}),el('b',{class:'mono',style:'font-size:30px',text:String(will)}),
-      el('small',{text:'orders · '+rs(will*aov)}),el('small',{text:'Now '+have+' · needed '+want}),el('small',{style:'font-weight:700;color:var('+(ok?'--ok':'--warn')+')',text:ok?'✅ will reach':'⚠️ '+(want-will)+' short'}))};
+      el('small',{text:'orders · '+rs(will*aov)}),el('small',{text:'We have '+have+' now. Target: '+want}),el('small',{style:'font-weight:700;color:var('+(ok?'--ok':'--warn')+')',text:ok?'✅ We will reach it':'⚠️ '+(want-will)+' orders too few'}))};
     let e=wB,n=wB;const wRows=wL.map((d,i)=>{e+=exp(d);n+=need[d]||0;const x=Math.round(e);
       return el('tr',{style:i===0?'background:var(--accent-soft);font-weight:700':''},el('th',{text:(i===0?'Today':i===1?'Tomorrow':DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3))+' '+dm(d)+(isHoliday(d)?' · off':'')}),
         el('td',{class:'mono',text:String(x)}),el('td',{class:'mono',text:String(n)}),el('td',{class:'mono',style:'color:var('+(x>=n?'--ok':'--warn')+')',text:x>=n?'✓':'−'+(n-x)}))});
-    parts.push(el('div',{class:'panel'},el('h3',{text:'🔮 Where we will end'}),el('div',{class:'kpis'},end('Week end',wk[wk.length-1],wB+oNow,Math.round(e),n),end('Month end',mE,done,fin,tgt)),
-      el('h3',{style:'font-size:16px',text:'This week, night by night'}),
-      el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['By night of','Will be','Needed','Gap'].map(t=>el('th',{text:t})))),el('tbody',{},...wRows))),
-      el('p',{class:'hint',style:'margin:0',text:'"Will be" = week total so far + '+f1(pace)+' orders each working day (the speed of the last 7 days). "Needed" = the week total that keeps the month target. Orders entered late change this.'})));
+    parts.push(el('div',{class:'panel'},el('h3',{text:'🔮 If we go on like this'}),el('div',{class:'kpis'},end('This week',wk[wk.length-1],wB+oNow,Math.round(e),n),end('This month',mE,done,fin,tgt)),
+      el('p',{class:'hint',style:'margin:0',text:'Big number = orders we will have on that day at the speed of the last 7 days ('+f1(pace)+' a day).'})));
+    more.push(el('div',{class:'panel'},el('h3',{text:'This week, night by night'}),
+      el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['By night of','Will be','Needed','Gap'].map(t=>el('th',{text:t})))),el('tbody',{},...wRows)))));
     /* ---- 2. today ---- */
-    const oT=oDay(td),lT=lDay(td),nT=need[td]||0,lN=lead[td]||0,bT=lN*cpl,off=isHoliday(td);
+    const oT=oDay(td),lT=lDay(td),nT=isHoliday(td)?0:goal,lN=Math.ceil((lead[td]||0)*scale),bT=lN*cpl,off=isHoliday(td);
     const task=(icon,t,sub,ok)=>el('div',{style:'display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)'},el('span',{style:'font-size:18px;line-height:1.3',text:ok?'✅':icon}),
       el('div',{style:'min-width:0'},el('div',{style:'font-weight:600',text:t}),sub?el('div',{class:'hint',style:'margin:0',text:sub}):null));
     const post=C&&C.items?C.items.filter(i=>i.date===td):null;
-    parts.push(el('div',{class:'panel'},el('h3',{text:'☀️ Today · '+dm(td)}),el('div',{},
+    parts.push(el('div',{class:'panel'},el('h3',{text:'☀️ Do this today · '+dm(td)}),el('div',{},
       off?task('🌙','No order target today ('+holName(td)+')','Ads keep running. Next working day: '+(workLeft[0]?need[workLeft[0]]+' orders on '+dm(workLeft[0]):'none left this month')+'.')
-        :task('🛍️',nT+' orders','Done so far: '+oT+(oT<nT?' · '+(nT-oT)+' more to go':''),oT>=nT),
-      conv?task('💬',num(lN)+' new leads','Came so far: '+lT+'. About '+f1(1/conv)+' leads make one order.',lT>=lN):task('💬','Leads: no numbers yet','Type your conversion in ⚙️ below.'),
-      conv&&!off&&lN?task('📲','About '+num(lN*2)+' WhatsApp follow-ups and '+num(lN)+' calls','Each lead: 1st and 2nd follow-up on WhatsApp, 3rd by phone.'):null,
-      cpl&&lN?task('📣',rs(bT)+' ad budget',rs(bT*(1+GST_RATE))+' with GST · '+rs(cpl)+' a lead'):null,
-      cpl&&lN?task('❤️',num(bT/100*TP_META.eng)+' engagements from ads','About '+num(bT/100*TP_META.views)+' views and '+num(bT/100*TP_META.clicks)+' link clicks. Video views, likes, comments, saves and shares all count.'):null,
+        :task('🛍️',nT+' orders','Got '+oT+' so far.',oT>=nT),
+      conv?task('💬',num(lN)+' new leads (WhatsApp enquiries)','Got '+lT+' so far. About '+f1(1/conv)+' enquiries give one order.',lT>=lN):task('💬','Leads: no numbers yet','Type your conversion in ⚙️ below.'),
+      conv&&!off&&lN?task('📲',num(lN*2)+' WhatsApp follow-ups and '+num(lN)+' calls','Message each old enquiry twice, then call once.'):null,
+      cpl&&lN?task('📣','Spend '+rs(bT)+' on Meta ads',rs(bT*(1+GST_RATE))+' with GST. One enquiry costs about '+rs(cpl)+'.'):null,
+      cpl&&lN?task('❤️','Ads should get about '+num(bT/100*TP_META.eng)+' engagements','Likes, comments, saves, shares and video views together.'):null,
       post?task('🎬',post.length?post.length+' content to post':'No content planned for today',post.length?post.map(i=>(i.posted?'✓ ':'')+i.title).join(' · '):'Add it in the Content tab.',post.length>0&&post.every(i=>i.posted)):null)));
     /* ---- 3. what the target needs: day / week / month ---- */
     const sun=shift(td,(7-new Date(td+'T12:00:00').getDay())%7),span={day:[td],week:calLeft.filter(d=>d<=sun),month:calLeft}[tpSpan];
     const o=sum(span,d=>need[d]),l=sum(span,d=>lead[d]),b=l*cpl,rows=[['❤️ Ad views',b/100*TP_META.views],['👆 Engagements',b/100*TP_META.eng],['🔗 Link clicks',b/100*TP_META.clicks],['💬 Leads',l],['🛍️ Orders',o]];
-    parts.push(el('div',{class:'panel'},el('h3',{text:'🔻 What it takes'}),seg([['day','Today'],['week','Rest of week'],['month','Rest of month']],tpSpan,v=>{tpSpan=v;tpDraw(box,m,td,A,P,C,shift)},'Period'),
+    more.push(el('div',{class:'panel'},el('h3',{text:'🔻 From ad to order: how many of each'}),seg([['day','Today'],['week','Rest of week'],['month','Rest of month']],tpSpan,v=>{tpSpan=v;tpDraw(box,m,td,A,P,C,shift)},'Period'),
       el('div',{},...rows.map(([t,v],i)=>el('div',{style:'margin:0 auto 6px;padding:9px 12px;border-radius:10px;display:flex;justify-content:space-between;gap:8px;width:'+(100-i*8)+'%;background:'+(i===4?'var(--accent);color:var(--accent-ink)':'var(--sunk)')},el('span',{text:t}),el('b',{class:'mono',text:v||i===4?num(v):'—'})))),
       el('div',{class:'kpis'},kpi(rs(b),'Ad budget',rs(b*(1+GST_RATE))+' with GST'),kpi(rs(o*aov),'Sales it brings',rs(aov)+' an order'))));
     /* two ways to close the gap */
     const l7=sum([...(P.sales||[]),...(cur.sales||[])].filter(r=>p7.includes(r.date)),r=>+r.leads)/7;
     if(left&&conv&&l7&&leadsLeft/calLeft.length>l7*1.1){const lpd=leadsLeft/calLeft.length,nc=left/(l7*calLeft.length)*100;
-      parts.push(el('div',{class:'panel'},el('h3',{text:'💡 Two ways to close the gap'}),
+      more.push(el('div',{class:'panel'},el('h3',{text:'💡 Two ways to close the gap'}),
         el('p',{style:'margin:0',text:'1. More leads: '+num(l7)+' → '+num(lpd)+' a day at the same '+f1(conv*100)+'% conversion.'}),
         el('p',{style:'margin:0',text:nc>100?'2. Better conversion alone cannot do it now: more leads are needed too.':'2. Better conversion: '+f1(conv*100)+'% → '+f1(nc)+'% with the same '+num(l7)+' leads a day.'+(nc>conv*200?' That is more than double, so it needs both.':'')}),
         lpd>l7*1.5?el('p',{class:'hint',style:'margin:0',text:'Do not raise the ad budget in one jump. Go up about 25% every 3 days.'}):null))}
@@ -4927,25 +4925,26 @@ function tpDraw(box,m,td,A,P,C,shift){
     const pl=Math.round(sum(ds,d=>now&&d<td&&!past?oDay(d):planOf(d))),ln=lb+sum(ds.filter(d=>now&&d>=td),d=>lead[d]),bu=sum(ds.filter(d=>now&&d>=td),d=>lead[d])*cpl;
     const started=!now||ds[0]<=td;
     return el('tr',{style:isNow?'background:var(--accent-soft);font-weight:700':''},el('th',{text:name}),td_(pl),td_(started?dn:'—',past&&pl?'color:var('+(dn>=pl?'--ok':'--warn')+')':''),td_(num(ln)),td_(past?'—':rs(bu)))};
-  parts.push(el('div',{class:'panel'},el('h3',{text:'📆 Week by week'}),T(['Week','Orders plan','Done','Leads',now?'Ad budget left':'Ad budget'],weeks.map(w=>line(+w[0].slice(8)+'–'+(+w[w.length-1].slice(8)),w,now&&w.includes(td)))),
+  more.push(el('div',{class:'panel'},el('h3',{text:'📆 Week by week'}),T(['Week','Orders plan','Done','Leads',now?'Ad budget left':'Ad budget'],weeks.map(w=>line(+w[0].slice(8)+'–'+(+w[w.length-1].slice(8)),w,now&&w.includes(td)))),
     el('p',{class:'hint',style:'margin:0',text:'Finished weeks: the even share of the target against what came. This week and later: what is really needed now, after counting what is done.'})));
-  parts.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'🗓️ Day by day'}),el('div',{style:'margin-top:10px'},T(['Date','Orders plan','Done','Leads','Ad budget'],days.map(d=>line(+d.slice(8)+' '+DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3)+(isHoliday(d)?' · off':''),[d],now&&d===td))))));
+  more.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'🗓️ Day by day'}),el('div',{style:'margin-top:10px'},T(['Date','Orders plan','Done','Leads','Ad budget'],days.map(d=>line(+d.slice(8)+' '+DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3)+(isHoliday(d)?' · off':''),[d],now&&d===td))))));
   /* ---- 6. each sales person ---- */
   if(now){const k=A.team.monthTarget?tgt/A.team.monthTarget:1;
     const rows=A.board.filter(r=>r.section==='Sales').map(r=>{const mine=orders.filter(o=>o.staffId===r.id),t=Math.ceil(r.target*k),lf=Math.max(0,t-mine.filter(o=>o.date<td).length);
       const n=isHoliday(td)||!workLeft.length?0:Math.ceil(lf/workLeft.length),c=r.leads?r.month/r.leads:0;return{r,t,mine:mine.length,today:mine.filter(o=>o.date===td).length,n,ld:c&&r.leads>=20?Math.ceil(lf/c/calLeft.length):null}}).sort((x,y)=>y.n-x.n);
-    parts.push(el('div',{class:'panel'},el('h3',{text:'👥 Each sales person'}),T(['Name','Today','Month','Leads a day'],rows.map(x=>el('tr',{},el('th',{text:x.r.name}),
+    more.push(el('div',{class:'panel'},el('h3',{text:'👥 Each sales person'}),T(['Name','Today','Month','Leads a day'],rows.map(x=>el('tr',{},el('th',{text:x.r.name}),
       td_(x.today+' / '+x.n,x.today>=x.n?'color:var(--ok)':''),td_(x.mine+' / '+x.t),td_(x.ld==null?'—':num(x.ld))))),
       el('p',{class:'hint',style:'margin:0',text:'Today = orders done / needed. Leads a day uses each person\'s own conversion this month; "—" means too few CRM leads to work it out.'})))}
   /* ---- 7. the numbers behind it ---- */
   const inp=(k,lbl,a,unit)=>{const i=el('input',{id:'tp-'+k,type:'number',min:'0',step:'any',inputmode:'decimal',placeholder:'Auto: '+a,value:cfg[k]||''});return[i,el('label',{class:'f',for:'tp-'+k},lbl,i),k]};
   const F=[inp('conv','Conversion % (leads → orders)',f1(auto.conv)),inp('aov','Average order value ₹',Math.round(auto.aov)),inp('cpl','Cost per lead ₹ (without GST)',f1(auto.cpl)),inp('rev','Monthly sales target ₹',rev)];
-  parts.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Numbers used'}),
+  more.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Numbers used'}),
     el('p',{class:'hint',text:'Last 30 days: '+num(R.L)+' leads, '+R.O+' orders, '+rs(R.Am)+' sales, '+rs(R.Sp)+' ad spend. Leave a box empty to use these by itself. Your own numbers are kept on this phone only.'}),
     el('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px'},...F.map(x=>x[1])),
     el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const o={};F.forEach(([i,,k])=>o[k]=+i.value>0?+i.value:'');if(o.conv>100){toast('Conversion is a % up to 100');return}save(o);toast('Saved on this phone')}}),
       el('button',{class:'btn',type:'button',text:'Change order target (Arena)',onclick:()=>{adminView='arena';renderAdmin()}})),
     el('p',{class:'hint',text:'Views, engagements and clicks: every ₹100 on your WhatsApp ads brought about '+num(TP_META.views)+' views, '+TP_META.eng+' engagements and '+TP_META.clicks+' clicks (Meta, 28 days till 22 Dec 2026). They are estimates. Orders with no CRM lead also count in the conversion. A lead often orders 2–3 days later, so bring leads early.'})));
+  parts.push(el('details',{open:tpMoreOpen,ontoggle:ev=>{tpMoreOpen=ev.currentTarget.open}},el('summary',{class:'btn',style:'cursor:pointer;display:flex;justify-content:center;font-weight:600',text:'More details: weeks, days, each person, settings'}),el('div',{style:'display:flex;flex-direction:column;gap:12px;margin-top:12px'},...more)));
   box.replaceChildren(...parts);
 }
 /* 📖 Last month (what happened, why, what to do now) and 👥 Sales staff (orders against leads, weak spot, next step).
@@ -5083,6 +5082,47 @@ function tpStaff(ms,A){
       el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),{cost:v||''})));toast('Saved on this phone');renderAdmin()}})),
       el('p',{class:'hint',text:'Then each person shows sales − these costs − salary − ads. Rent and other salaries are not in it.'})),
     el('div',{class:'panel'},el('h3',{text:'How it is judged'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
+}
+/* 💰 Profit: is there money left after product, delivery and ads, and does it cover the fixed costs? (month picked at the top)
+   Costs: the owner's own figures (Dec 2026: ₹469 product an order, ₹45 courier, ₹1,50,000 fixed a month), changeable in ⚙️. */
+const TP_COST={cost:469,del:45,fix:150000};
+const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
+function tpProfit(){
+  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=cfg.pcost||{},C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:cfg.pfFix===0||+cfg.pfFix?+cfg.pfFix:TP_COST.fix};
+  const save=o=>{LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),o)));renderAdmin()};
+  const days=monthDates(m).map(ymd),past=now?days.filter(d=>d<td):days,O=(adminOrders||[]).filter(o=>!now||o.date<td),back=o=>o.codStatus==='returned',n=O.length;
+  const sp=sum(past,d=>adminAd[d]),ads=sp*(1+GST_RATE);
+  if(!n)return[el('div',{class:'panel'},el('h3',{text:'💰 Profit · '+monFull(m)}),el('div',{class:'empty',text:'No orders to count yet for this month (counted till yesterday).'}))];
+  /* product cost: each product's own cost when all products of the order have one, else the usual cost of an order */
+  const costOf=o=>{const L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);return L.length&&L.every(x=>+pc[x.k])?sum(L,x=>pc[x.k]*x.q):C.cost};
+  const S=sum(O.filter(o=>!back(o)),o=>(+o.amount||0)-(+o.discount||0)),P=sum(O,costOf),D=sum(O,o=>back(o)?C.del*2:C.del),G=S-P-D,A=G-ads,fix=C.fix*past.length/days.length,R=A-fix,rt=O.filter(back).length;
+  const aov=S/n,g1=G/n,a1=ads/n,be=G>0?S/G:0,roas=ads?S/ads:0,needO=A>0?Math.ceil(C.fix/(A/n)):0,wd=days.filter(d=>!isHoliday(d)).length,pace=Math.round(n/Math.max(1,past.filter(d=>!isHoliday(d)).length)*wd),pct=x=>f1(x*100)+'%',mny=x=>(x<0?'−':'')+rs(Math.abs(x));
+  const row=(t,v,w,c,b)=>el('div',{style:'margin:7px 0'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:mny(v)})),
+    el('div',{style:'height:12px;background:var(--sunk);border-radius:6px;overflow:hidden;margin-top:3px'},el('div',{style:`height:100%;width:${Math.min(100,Math.max(1,w/S*100))}%;background:${c};border-radius:6px`})));
+  const out=[];
+  out.push(el('div',{class:'panel',style:'border:2px solid var('+(R>=0?'--ok':'--warn')+')'},el('h3',{text:'💰 Real profit · '+monFull(m)}),now?el('div',{class:'hint',style:'margin:0',text:'1 to '+past.length+' '+MON[+m.slice(5)-1]+' · '+n+' orders'}):el('div',{class:'hint',style:'margin:0',text:n+' orders'}),
+    el('div',{},row('Sales',S,S,'var(--c-prem)',1),row('− Product cost',-P,P,'var(--c-aff)'),row('− Delivery'+(rt?' + '+rt+' returned':''),-D,D,'var(--c-aff)'),row('− Meta ads (+GST)',-ads,ads,'var(--c-one)'),row('= Left after ads',A,Math.abs(A),A>=0?'var(--ok)':'#b42318',1),row('− Fixed costs ('+past.length+' days)',-fix,fix,'var(--muted)'),row('= Real profit',R,Math.abs(R),R>=0?'var(--ok)':'#b42318',1)),
+    el('p',{style:'margin:0;font-weight:600;color:var('+(R>=0?'--ok':'--warn')+')',text:G<=0?'⛔ Orders lose money even before ads. Fix the price or cost first.':A<0?'⛔ Ads take more than the orders leave. Do not raise the budget.':R<0?'⚠️ Ads pay for themselves, but the orders do not cover the fixed costs yet.':'✅ Ads and fixed costs are both covered.'})));
+  out.push(el('div',{class:'panel'},el('h3',{text:'⚖️ Break-even'}),el('div',{class:'kpis'},kpi(needO||'—','Orders a month to cover all','at this speed: '+pace),kpi(needO?f1(needO/wd):'—','Orders a day',wd+' working days'),
+      kpi(roas?f1(roas)+'x':'—','Your ROAS','with GST, all sales'),kpi(be?f1(be)+'x':'—','Break-even ROAS','before fixed costs')),
+    el('p',{class:'hint',style:'margin:0',text:'ROAS here divides all sales by ad spend, also orders from old customers and Instagram. So the ads alone do less than this number.'})));
+  const lim=g1>0?a1/g1:9,room=G>0&&lim<.5;
+  out.push(el('div',{class:'panel'},el('h3',{text:'📝 4 numbers before raising the budget'}),el('div',{},li('1️⃣','Selling price: '+rs(aov)+' an order',''),li('2️⃣','Product cost: '+rs(P/n),'Left after it: '+rs(aov-P/n)),li('3️⃣','Delivery and returns: '+rs(D/n),rt?rt+' COD orders came back ('+pct(rt/n)+' of orders)':'No returned COD order marked this month'),
+      li('4️⃣','Most an order can take for ads: '+mny(g1),'Now it takes '+rs(a1)+' ('+(g1>0?pct(lim):'—')+' of that). Above '+rs(Math.max(0,g1))+' every order is a loss.')),
+    el('p',{style:'margin:0;font-weight:600',text:!ads?'No ad spend is recorded for these days.':room?'👉 There is room: raise the budget about 25%, wait 3 days, and go on only if ad cost an order stays under '+rs(g1/2)+'.':'👉 Keep the budget. First improve conversion, price or product cost.'})));
+  /* product by product */
+  const by={};O.filter(o=>!back(o)).forEach(o=>linesOf(o).forEach(l=>{const k=tpProd(l);if(!k||!(+l.amount>0))return;if(!itemsOf(o).length&&/\+/.test(l.product))return;const x=by[k]=by[k]||{q:0,a:0};x.q+=+l.qty||1;x.a+=+l.amount}));
+  const inp={},pr=Object.keys(by).sort((a,b)=>by[b].a-by[a].a).map(k=>{const x=by[k],p=x.a/x.q,c=+pc[k]||0,l=p-c-C.del,st=!c?['Set the cost','--muted']:l<=a1?['⛔ No ads','--warn']:l/p<.3?['🟡 Thin','--warn']:['✅ Good for ads','--ok'];
+    inp[k]=el('input',{type:'number',min:'0',inputmode:'numeric',value:c||'',placeholder:'₹','aria-label':'Cost of '+k,style:'width:76px;padding:8px'});
+    return el('tr',{},el('th',{style:'white-space:normal;min-width:92px;max-width:112px;font-size:12px',text:k}),el('td',{class:'mono',text:rs(p)}),el('td',{},inp[k]),el('td',{class:'mono',text:c?mny(l):'—'}),el('td',{style:'white-space:nowrap;font-weight:600;color:var('+st[1]+')',text:st[0]}),el('td',{class:'mono',text:String(x.q)}))});
+  if(pr.length)out.push(el('div',{class:'panel'},el('h3',{text:'👕 Product by product'}),el('p',{class:'hint',style:'margin:0',text:'Type what one piece costs you, ready to send. Then you see which products are worth advertising.'}),
+    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Product','Price','Your cost','Left','Ads?','Sold'].map(t=>el('th',{text:t})))),el('tbody',{},...pr))),
+    el('button',{class:'btn primary',type:'button',text:'Save costs',onclick:()=>{const o=Object.assign({},pc);Object.keys(inp).forEach(k=>o[k]=+inp[k].value>0?+inp[k].value:'');save({pcost:o});toast('Saved on this phone')}}),
+    el('p',{class:'hint',style:'margin:0',text:'Left = price − cost − delivery, before ads. "No ads" = less is left than an order now costs in ads.'})));
+  const F=[['pfCost','Usual product cost of an order ₹ (used until product costs are set)',C.cost],['pfDel','Courier for one parcel ₹',C.del],['pfFix','Fixed costs a month ₹ (salary, rent, power…)',C.fix]].map(([k,t,v])=>{const i=el('input',{id:'tp-'+k,type:'number',min:'0',inputmode:'numeric',value:String(v)});return[k,i,el('label',{class:'f',for:'tp-'+k},t,i)]});
+  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Costs used'}),el('div',{style:'display:grid;gap:10px;margin-top:10px'},...F.map(x=>x[2])),el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const o={};F.forEach(([k,i])=>o[k]=+i.value||0);save(o);toast('Saved on this phone')}})),
+    el('p',{class:'hint',text:'EMI, loan payments and your own salary count only if you add them to the fixed costs. Costs are kept on this phone only.'})));
+  return out;
 }
 /* people who left: what they did, month by month (from the months loaded), to learn from */
 function tpLeft(ms,O,L){
