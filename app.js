@@ -3724,7 +3724,7 @@ function viewCash(){
   }
   function draw(){if(cashData.mode&&cashData.mode!==mode){mode=cashData.mode}render();drawLog();
     cashLinkLoad(cashFrom,cashTo,async()=>{const n=await cashLinkFill(cashData.rows||[],'normal',b=>load('cashSave',b));if(n)toast('Added '+n+' day'+(n>1?'s':'')+' from the statement');else drawLog()});
-    if(!box.contains(form))box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}
+    if(!box.contains(form))box.replaceChildren(cashGuide(),cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}
   render();load();
   return[box]}
 function viewContent(){
@@ -4294,7 +4294,7 @@ function mnyCatPicker(dir,cur,onPick){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:8px'});
   const cats=MNY.data.categories.filter(c=>c.active&&(dir==='in'?(c.kind==='in'||c.kind==='move'):(c.kind==='out'||c.kind==='move')));
   const groups=[...new Set(cats.map(c=>c.grp))];
-  groups.forEach(g=>{box.append(el('div',{style:'font-size:12px;color:var(--muted);font-weight:600',text:MON_GRP[g]||g}),
+  groups.forEach(g=>{box.append(el('div',{style:'font-size:12px;color:var(--muted);font-weight:600',text:payName(g)}),
     el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'},...cats.filter(c=>c.grp===g).map(c=>el('button',{type:'button',text:c.name,
       style:`font:600 13px var(--f-body);padding:8px 12px;border-radius:999px;cursor:pointer;border:1px solid ${c.id===cur?'var(--accent)':'var(--line)'};background:${c.id===cur?'var(--accent)':'var(--surface)'};color:${c.id===cur?'var(--accent-ink)':'var(--ink)'}`,
       onclick:()=>onPick(c.id)}))))});
@@ -5211,7 +5211,7 @@ function expDraw(){
   const catBtn=mgrAccess?null:el('button',{class:'btn',type:'button',text:'+ New category',onclick:()=>mnyCatSheet(null)});
   out.push(el('div',{class:'toolbar'},el('h3',{style:'margin:0;font:600 19px var(--f-display)',text:'Categories'}),el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'+ New item',onclick:()=>expItem('')}),catBtn)));
   ['B','C','D','E','F'].forEach(gr=>{const cs=D.categories.filter(c=>c.grp===gr&&c.kind==='out'&&(c.active||E.some(e=>e.category_id===c.id)));if(!cs.length)return;
-    out.push(el('div',{class:'panel',style:'gap:0;padding:10px 14px'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:4px 0 8px'},el('b',{style:'color:var(--muted);font-size:13px',text:MON_GRP[gr]}),el('b',{class:'mono',text:rs(sum(E.filter(e=>cs.some(c=>c.id===e.category_id))))})),
+    out.push(el('div',{class:'panel',style:'gap:0;padding:10px 14px'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:4px 0 8px'},el('b',{style:'color:var(--muted);font-size:13px',text:payName(gr)}),el('b',{class:'mono',text:rs(sum(E.filter(e=>cs.some(c=>c.id===e.category_id))))})),
       ...cs.map(c=>{const L=E.filter(e=>e.category_id===c.id),on=EXPO.has(c.id),words=(D.rules||[]).filter(r=>r.category_id===c.id),notes=[...new Set(L.map(e=>e.note).filter(Boolean))].filter(n=>!words.some(w=>w.pattern.toLowerCase()===n.toLowerCase())).slice(0,8);
         const chip=(txt,f)=>el('button',{type:'button',text:txt,onclick:f,style:'font:600 13px var(--f-body);padding:9px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer'});
         return el('div',{style:'border-top:1px solid var(--line)'},el('button',{type:'button','aria-expanded':String(on),onclick:()=>{on?EXPO.delete(c.id):EXPO.add(c.id);mnyDraw()},style:'all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:12px 0;width:100%'},el('b',{text:(on?'▾ ':'▸ ')+c.name}),el('span',{class:'mono',text:L.length?rs(sum(L)):'—'})),
@@ -5247,6 +5247,31 @@ function cashOpening(){
       el('p',{class:'hint',style:'margin:0',text:'Opening = the bank balance on the morning of '+dm(CASH_START)+', read from the statement. Money, Expenses and Cash split all count from this day. Older rows are kept, only not counted.'}));
   }catch(e){cashOpen=null;box.replaceChildren(el('h3',{text:T}),el('div',{class:'hint',text:e.message}))}})();
   return box;
+}
+/* ---- which account pays for what (Cash split guide; same letters as the split and the Money groups) ---- */
+const PAY_FROM={
+  B:['Anything that goes INTO the product or TO the customer',['Plain rompers, T-shirts, codsets, skirts','Caps, boots, mittens, bows, hair bands, leg socks','Hand work and stitching (Selva and others)','DTF sheets, vinyl sheets, print charge','Boxes, courier covers, tags, stickers, padding','A4 paper and ink for order slips','Delivery charge to bring stock to the shop','Courier to customers: India Post, Speed and Safe, ST, DTDC','COD parcels that came back','Reprint or replacement of a damaged piece']],
+  C:['Money paid to PEOPLE for their work',['Staff salary: sales, design, video, accounts, printing','Salary advance and overtime','Weekly bonus and incentive','Video editor on monthly contract','Your own (owner) salary']],
+  D:['Anything that BRINGS customers',['Meta ads and the GST on them','Boosted posts, influencer or collaboration payment','Canva, video and AI tools for content','Props and items for shoots']],
+  E:['Keeping the SHOP running',['Rent','Electricity and water','WiFi, phone recharge','Leadvyne CRM and other office software','Tea, food, cleaning','Travel, petrol, trips to the unit','Books, pens, office paper','Repair and maintenance','Tables, machines and other equipment','EMI for phone, tab and bike','Bank charges']],
+  F:['Only the GOLD LOAN',['Gold loan part payment','Gold loan interest']]};
+const PAY_OTHER=[['Refund to a customer','A','Give it back from A before you split that day\'s money'],['House and family expenses','–','Take them from your own salary, not from A to F'],['Moving money between A to F','–','Not an expense. In Money, tag it "Transfer between own accounts"']];
+let payOpen='';
+/* group heading with the account it is paid from, e.g. "E · Common expense · fida indianbank" */
+const payName=g=>{const a=(MNY.data&&MNY.data.accounts||[]).find(x=>x.letter===g&&x.active);return(/^[B-F]$/.test(g)?g+' · ':'')+(MON_GRP[g]||g)+(/^[B-F]$/.test(g)&&a?' · pay from '+a.name:'')};
+function cashGuide(){
+  const list=el('div'),q=el('input',{type:'search',id:'pg-q',placeholder:'Type the expense: tea, box, petrol…','aria-label':'Search an expense',style:'width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
+  const badge=k=>{const a=CASH_ACC.find(x=>x.k===k);return el('span',{style:'flex:0 0 36px;height:36px;border-radius:10px;color:#fff;font-weight:800;display:grid;place-items:center;font-size:17px;background:'+(a?a.c:'#6B7682'),text:k})};
+  const row=(k,t,s)=>el('div',{style:'display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)'},badge(k),el('div',{style:'min-width:0'},el('div',{style:'font-weight:600',text:t}),s?el('div',{class:'hint',style:'margin:0',text:s}):null));
+  const draw=()=>{const w=q.value.trim().toLowerCase();
+    if(w){const hit=[];CASH_ACC.forEach(a=>PAY_FROM[a.k][1].forEach(t=>{if(t.toLowerCase().includes(w))hit.push(row(a.k,t,'Pay from '+a.k+' · '+a.n))}));PAY_OTHER.forEach(([t,k,s])=>{if((t+' '+s).toLowerCase().includes(w))hit.push(row(k,t,s))});
+      list.replaceChildren(...(hit.length?hit:[el('p',{class:'hint',style:'margin:0',text:'Not in the list. Ask: does it go into the product (B), to a person (C), to bring customers (D)? If none of these, it is E.'})]));return}
+    list.replaceChildren(...CASH_ACC.map(a=>{const on=payOpen===a.k,[why,L]=PAY_FROM[a.k];return el('div',{style:'border-top:1px solid var(--line)'},
+        el('button',{type:'button','aria-expanded':String(on),onclick:()=>{payOpen=on?'':a.k;draw()},style:'all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;padding:10px 0;width:100%'},badge(a.k),el('div',{style:'flex:1;min-width:0'},el('b',{text:a.n}),el('div',{class:'hint',style:'margin:0',text:why})),el('span',{text:on?'▾':'▸'})),
+        on?el('ul',{style:'margin:0 0 12px;padding-left:64px;line-height:1.7'},...L.map(t=>el('li',{text:t}))):null)}),...PAY_OTHER.map(([t,k,x])=>row(k,t,x)))};
+  q.oninput=draw;draw();
+  return el('div',{class:'panel'},el('h3',{text:'❓ Which account pays for this?'}),q,list,
+    el('p',{class:'hint',style:'margin:0',text:'If an account is empty, wait for the next split. If you must take from another one, tag it as a transfer and put it back.'}));
 }
 /* ===== Couplo Target Plan END ===== */
 })();

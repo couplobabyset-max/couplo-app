@@ -45,7 +45,9 @@ rep("['This month',td.slice(0,8)+'01',td],['Last month',","...(CASH_START>=td.sl
 rep("some(v=>v===false)&&x.date<td),df=rows.filter(x=>L.day","some(v=>v===false)&&x.date<td&&x.date>=CASH_START),df=rows.filter(x=>x.date>=CASH_START&&L.day")
 rep("filter(d=>!have.has(d)&&L.day[d]>=1).sort();","filter(d=>d>=CASH_START&&!have.has(d)&&L.day[d]>=1).sort();")
 rep("const todo=days.filter(d=>by[d]>=1);","const todo=days.filter(d=>d>=CASH_START&&by[d]>=1);")
-rep("box.replaceChildren(el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
+if 'cashGuide(),cashOpening()' not in app: rep("box.replaceChildren(el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
+rep("box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashGuide(),cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
+rep("color:var(--muted);font-weight:600',text:MON_GRP[g]||g}),","color:var(--muted);font-weight:600',text:payName(g)}),")
 add=rd(P('tools','target-addon.js'))
 m=re.search(r'/\* ===== Couplo Target Plan START.*?/\* ===== Couplo Target Plan END ===== \*/\n',app,re.S)
 if m: app=app[:m.start()]+add+app[m.end():]
