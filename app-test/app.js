@@ -4862,7 +4862,9 @@ function tpDraw(box,m,td,A,P,C,shift){
   const seg=(opts,on,fn,lbl)=>el('div',{class:'seg',role:'group','aria-label':lbl},...opts.map(([v,t])=>el('button',{type:'button',class:'segbtn'+(on===v?' on':''),'aria-pressed':String(on===v),text:t,onclick:()=>fn(v)})));
   const p7=[...Array(7)].map((_,i)=>shift(td,-7+i)),all=[...(P.orders||[]),...orders];
   const wd7=Math.max(1,p7.filter(d=>!isHoliday(d)).length),pace=all.filter(o=>p7.includes(o.date)).length/wd7,needDay=workLeft.length?left/workLeft.length:0;
-  const shown=bySales?[sales,rev]:[done,tgt],over=shown[1]>0&&shown[0]>=shown[1],fin=Math.round(before+pace*workLeft.length);
+  const shown=bySales?[sales,rev]:[done,tgt],over=shown[1]>0&&shown[0]>=shown[1],oNow=done-before;
+  /* expected orders on a day at the last 7 days' speed (today: at least what already came) */
+  const exp=d=>d===td?Math.max(isHoliday(d)?0:pace,oNow):isHoliday(d)?0:pace,fin=Math.round(before+sum(calLeft,exp));
   parts.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'🎯 Target Plan · '+monFull(m)}),
     seg([['orders','By orders'],['sales','By sales ₹']],bySales?'sales':'orders',v=>save({mode:v}),'Plan by'),
     el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap'},el('b',{class:'mono',style:'font-size:22px',text:(bySales?rs(sales):done)+' / '+(bySales?rs(rev):tgt)}),
@@ -4874,6 +4876,17 @@ function tpDraw(box,m,td,A,P,C,shift){
       :'⚠️ Behind: at this speed the month ends at about '+fin+' orders, '+Math.max(0,tgt-fin)+' short.'}):null,
     now&&!over&&pace&&needDay>pace*1.5?el('p',{class:'hint',style:'margin:0',text:'That is a big jump from today\'s speed. First step: '+Math.ceil(pace*1.25)+' orders a day (25% more than now), then raise it.'}):null));
   if(now){
+    /* ---- where we will end: this week and this month ---- */
+    const wEnd=shift(td,(7-new Date(td+'T12:00:00').getDay())%7),wk=days.filter(d=>d<=wEnd&&d>=shift(wEnd,-6)),wB=sum(wk.filter(d=>d<td),oDay),wL=wk.filter(d=>d>=td),mE=days[days.length-1];
+    const end=(t,d,have,will,want)=>{const ok=will>=want;return el('div',{class:'kpi',style:'border:2px solid var('+(ok?'--ok':'--warn')+')'},el('span',{text:t+' · '+dm(d)}),el('b',{class:'mono',style:'font-size:30px',text:String(will)}),
+      el('small',{text:'orders · '+rs(will*aov)}),el('small',{text:'Now '+have+' · needed '+want}),el('small',{style:'font-weight:700;color:var('+(ok?'--ok':'--warn')+')',text:ok?'✅ will reach':'⚠️ '+(want-will)+' short'}))};
+    let e=wB,n=wB;const wRows=wL.map((d,i)=>{e+=exp(d);n+=need[d]||0;const x=Math.round(e);
+      return el('tr',{style:i===0?'background:var(--accent-soft);font-weight:700':''},el('th',{text:(i===0?'Today':i===1?'Tomorrow':DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3))+' '+dm(d)+(isHoliday(d)?' · off':'')}),
+        el('td',{class:'mono',text:String(x)}),el('td',{class:'mono',text:String(n)}),el('td',{class:'mono',style:'color:var('+(x>=n?'--ok':'--warn')+')',text:x>=n?'✓':'−'+(n-x)}))});
+    parts.push(el('div',{class:'panel'},el('h3',{text:'🔮 Where we will end'}),el('div',{class:'kpis'},end('Week end',wk[wk.length-1],wB+oNow,Math.round(e),n),end('Month end',mE,done,fin,tgt)),
+      el('h3',{style:'font-size:16px',text:'This week, night by night'}),
+      el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['By night of','Will be','Needed','Gap'].map(t=>el('th',{text:t})))),el('tbody',{},...wRows))),
+      el('p',{class:'hint',style:'margin:0',text:'"Will be" = week total so far + '+f1(pace)+' orders each working day (the speed of the last 7 days). "Needed" = the week total that keeps the month target. Orders entered late change this.'})));
     /* ---- 2. today ---- */
     const oT=oDay(td),lT=lDay(td),nT=need[td]||0,lN=lead[td]||0,bT=lN*cpl,off=isHoliday(td);
     const task=(icon,t,sub,ok)=>el('div',{style:'display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)'},el('span',{style:'font-size:18px;line-height:1.3',text:ok?'✅':icon}),
