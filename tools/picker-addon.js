@@ -7,7 +7,7 @@ const PICK_CAT=[
   {k:'hand',label:'Hand work',type:'premium',add:['bows','hairband'],items:[['HALF ROMBER HAND WORK',1800],['FULL ROMBER HAND WORK',1800],['PANT TYPE HAND WORK',1800]]},
   {k:'aff',label:'Affordable',type:'affordable',add:['bows'],items:[['HALF ROMBER (S)',650],['HALF ROMBER (M)',650],['FULL ROMBER (S)',750],['FULL ROMBER (M)',750]]},
   {k:'skirt',label:'Skirt & Frock',type:'premium',add:['legsocks','bows','hairband'],items:[['PLAIN SKIRT',1350],['FRILL SKIRT',1470],['LAYER SKIRT',1510],['FROCK',0]]},
-  {k:'tee',label:'T-shirt & Codset',type:'premium',add:[],items:[['T SHIRT 6-12M',499],['T SHIRT 1-2Y',499],['T SHIRT 3-4Y',499],['T SHIRT 4-5Y',499],['T SHIRT 5-6Y',549],['T SHIRT 7-8Y',549],['T SHIRT 9-10Y',549],['CODSET 6-12M',750],['CODSET 1-2Y',750],['CODSET 3-4Y',750]]},
+  {k:'tee',label:'T-shirt & Codset',type:'premium',add:['bows'],items:[['T SHIRT 6-12M',499],['T SHIRT 1-2Y',499],['T SHIRT 3-4Y',499],['T SHIRT 4-5Y',499],['T SHIRT 5-6Y',549],['T SHIRT 7-8Y',549],['T SHIRT 9-10Y',549],['CODSET 6-12M',750],['CODSET 1-2Y',750],['CODSET 3-4Y',750]]},
   {k:'more',label:'Accessories',type:'auto',add:[],items:[['TURKEY',300],['CAP PREMIUM',0],['MITTENS',50,'Hand socks, extra pair'],['HAIR BAND',180],['LEG SOCKS',150]]},
   /* charges that change per customer: staff types the price agreed with the customer */
   {k:'print',label:'Printing & extra',type:'auto',add:[],items:[['EXTRA PRINTING',0,'Extra name / design on our product'],['PRINTING SERVICE',0,"Printing on the customer's own cloth"],['__OTHER',0,'Anything else: type the name']]}];
