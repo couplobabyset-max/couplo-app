@@ -35,12 +35,13 @@ function mnyDraw(){
     el('span',{style:'flex:1'}),
     el('button',{class:'btn primary',type:'button',text:'+ Add expense',onclick:()=>mnyEntrySheet(null)}));
   const behind=MNY.data?mnyCover().filter(c=>c.miss!==0).length:0;
-  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['day','Day check'],['list','Entries'],['up','Upload statement'+(behind?' ('+behind+')':'')],['set','Settings']].map(([v,t])=>
+  const tabs=el('nav',{class:'tabs'},...[['sum','Summary'],['out','Cash out'],['day','Day check'],['list','Entries'],['up','Upload statement'+(behind?' ('+behind+')':'')],['set','Settings']].map(([v,t])=>
     el('button',{type:'button','aria-selected':String(MNY.view===v),text:t,onclick:()=>{MNY.view=v;mnyDraw()}})));
   const body=el('div',{style:'display:flex;flex-direction:column;gap:12px'});
   R.replaceChildren(head,tabs,body);
   if(!MNY.data){body.append(el('div',{class:'empty',text:MNY.busy?'Loading money…':(MNY.err||'Could not load')}));return}
   if(MNY.view==='sum')body.append(...mnySummary());
+  else if(MNY.view==='out')body.append(...mnyOut());
   else if(MNY.view==='list')body.append(...mnyList());
   else if(MNY.view==='up')body.append(...mnyUpload());
   else if(MNY.view==='day')body.append(...mnyDays());
@@ -54,7 +55,7 @@ function mnySummary(){
   const untag=E.filter(e=>!e.category_id).length;
   const tile=(l,v,c,click)=>el('div',{class:'panel',style:'flex:1;min-width:140px;gap:4px;'+(click?'cursor:pointer':''),onclick:click||null},el('span',{class:'hint',style:'font-size:13px',text:l}),el('b',{style:`font-size:22px;color:${c||'inherit'}`,text:v}));
   const out=[el('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},
-    tile('Spent this month',rs(spent),'#B3261E'),tile('Sales received',rs(got),'#1e7e4a'),tile('Profit (received − spent)',(got-spent<0?'−':'')+rs(Math.abs(got-spent)),got-spent>=0?'#1e7e4a':'#B3261E'),
+    tile('Spent this month ›',rs(spent),'#B3261E',()=>{MNY.view='out';mnyDraw()}),tile('Sales received',rs(got),'#1e7e4a'),tile('Profit (received − spent)',(got-spent<0?'−':'')+rs(Math.abs(got-spent)),got-spent>=0?'#1e7e4a':'#B3261E'),
     ...(untag?[tile('Not tagged yet',untag+' rows','#b4690e',()=>{MNY.view='list';MNY.filter='tag';mnyDraw()})]:[]))];
   if(untag)out.push(el('p',{class:'hint',text:'Profit is only right once every row has a tag. Tap "Not tagged yet".'}));
   {const late=mnyCover().filter(c=>c.miss!==0);if(late.length)out.unshift(el('button',{type:'button',class:'btn',style:'text-align:left;background:#FBEBD0;color:#6B3F00;border-color:#E3A21A',
@@ -78,6 +79,56 @@ function mnySummary(){
     const o=E.filter(e=>e.account_id===a.id&&e.dir==='out').reduce((s,e)=>s+Number(e.amount),0),i=E.filter(e=>e.account_id===a.id&&e.dir==='in').reduce((s,e)=>s+Number(e.amount),0);
     const last=E.filter(e=>e.account_id===a.id&&e.balance!=null)[0];
     return el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px;flex-wrap:wrap'},el('b',{text:a.name}),el('span',{text:'Out '+rs(o)+' · In '+rs(i)+(last?' · Bal '+rs(last.balance):'')}))})));
+  return out;
+}
+/* ---- Cash out: every rupee that went out, grouped by what it was for / day / who / account; tap a group to see its rows ---- */
+let MOUT={by:'cat',from:'',to:'',q:'',open:new Set()};
+function mnyOut(){
+  const R=mnyRange(MNY.ym),t=ymd(new Date());
+  if(MOUT.ym!==MNY.ym)Object.assign(MOUT,{ym:MNY.ym,from:R.from,to:R.to,open:new Set()});
+  const inRange=MNY.data.entries.filter(e=>e.dir==='out'&&e.txn_date>=MOUT.from&&e.txn_date<=MOUT.to);
+  const sum=L=>L.reduce((a,e)=>a+Number(e.amount),0),grp=e=>e.category_id?(mnyCat(e.category_id)||{}).grp:'';
+  const btn=(on,x,f)=>el('button',{type:'button','aria-selected':String(on),text:x,onclick:f});
+  const setR=(a,b)=>{MOUT.from=a;MOUT.to=b;mnyDraw()};
+  const date=k=>{const i=el('input',{type:'date',value:MOUT[k],min:R.from,max:R.to,'aria-label':k==='from'?'From date':'To date',style:'flex:1;min-width:130px;padding:9px;border-radius:10px;border:1px solid var(--line);font:15px var(--f-body);background:var(--surface);color:var(--ink)'});
+    i.onchange=()=>{if(!i.value)return;MOUT[k]=i.value;if(MOUT.from>MOUT.to)MOUT[k==='from'?'to':'from']=i.value;mnyDraw()};return i};
+  const cur=MNY.ym===ymOf(new Date()),wk=addDays(t,-6)<R.from?R.from:addDays(t,-6),yd=addDays(t,-1);
+  const out=[el('nav',{class:'tabs'},btn(MOUT.from===R.from&&MOUT.to===R.to,'Whole month',()=>setR(R.from,R.to)),
+      ...(cur?[btn(MOUT.from===t&&MOUT.to===t,'Today',()=>setR(t,t)),...(yd>=R.from?[btn(MOUT.from===yd&&MOUT.to===yd,'Yesterday',()=>setR(yd,yd))]:[]),btn(MOUT.from===wk&&MOUT.to===t&&wk!==t,'Last 7 days',()=>setR(wk,t))]:[])),
+    el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap'},date('from'),el('span',{text:'to'}),date('to'))];
+  /* the parts below always add up to the total */
+  const part=(l,L,c,f)=>L.length?el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px;'+(c?'color:'+c+';font-weight:600;':'')+(f?'cursor:pointer':''),onclick:f||null},el('span',{text:l}),el('span',{class:'mono',text:rs(sum(L))})):'';
+  const un=inRange.filter(e=>!e.category_id);
+  out.push(el('div',{class:'panel',style:'gap:6px'},el('span',{class:'hint',style:'font-size:13px;margin:0',text:'Total cash out · '+inRange.length+' payments'}),el('b',{style:'font-size:28px;color:#B3261E',text:rs(sum(inRange))}),
+    part('Business expense',inRange.filter(e=>e.category_id&&!['X','T'].includes(grp(e)))),part('Owner personal',inRange.filter(e=>grp(e)==='X')),part('Transfer between own accounts (not an expense)',inRange.filter(e=>grp(e)==='T')),
+    part('Not tagged yet ('+un.length+') · tap to tag',un,'#b4690e',()=>{MNY.view='list';MNY.filter='tag';MNY.acc='';mnyDraw()})));
+  const box=el('div',{style:'display:flex;flex-direction:column;gap:10px'});
+  const name=e=>e.party||e.note||(e.bank_text||'').slice(0,40)||'—';
+  const G={cat:e=>e.category_id||'',day:e=>e.txn_date,who:e=>(e.party||'').trim().toLowerCase(),acc:e=>String(e.account_id||'')};
+  const title={cat:(k)=>k?(mnyCat(k)||{name:k}).name:'Not tagged yet',day:k=>new Date(k+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}),who:(k,L)=>k?L[0].party:'No name',acc:k=>k?(mnyAcc(k)||{name:'Account'}).name:'Cash'};
+  let shown=inRange;
+  const draw=()=>{
+    const q=MOUT.q.trim().toLowerCase(),all=sum(inRange);
+    shown=!q?inRange:inRange.filter(e=>[e.party,e.note,e.bank_text,title.cat(e.category_id||''),String(Number(e.amount))].join(' ').toLowerCase().includes(q));
+    const g={};shown.forEach(e=>{const k=G[MOUT.by](e);(g[k]=g[k]||[]).push(e)});
+    const keys=Object.keys(g).sort((a,b)=>MOUT.by==='day'?(a<b?1:-1):sum(g[b])-sum(g[a]));
+    box.replaceChildren(...(q?[el('b',{style:'font-size:14px',text:shown.length+' found · '+rs(sum(shown))})]:[]),...keys.map(k=>{const L=g[k],id=MOUT.by+'|'+k,on=!!q||MOUT.open.has(id),v=sum(L);
+      const p=el('div',{class:'panel',style:'gap:0;padding:4px 12px'},el('button',{type:'button','aria-expanded':String(on),style:'all:unset;cursor:pointer;display:flex;flex-direction:column;gap:6px;padding:10px 0',onclick:()=>{MOUT.open.has(id)?MOUT.open.delete(id):MOUT.open.add(id);draw()}},
+        el('div',{style:'display:flex;justify-content:space-between;gap:8px'},el('b',{style:'min-width:0;overflow-wrap:anywhere;'+(MOUT.by==='cat'&&!k?'color:#b4690e':''),text:(on?'▾ ':'▸ ')+title[MOUT.by](k,L)}),el('b',{class:'mono',style:'white-space:nowrap',text:rs(v)})),
+        mnyBar(v,all),el('span',{style:'font-size:12px;color:var(--muted)',text:L.length+(L.length===1?' payment':' payments')+' · '+(all?Math.round(v/all*100):0)+'% of cash out'})));
+      if(on)L.slice().sort((a,b)=>a.txn_date<b.txn_date?1:a.txn_date>b.txn_date?-1:b.id-a.id).forEach(e=>{const c=mnyCat(e.category_id),ac=mnyAcc(e.account_id);
+        p.append(el('button',{type:'button',onclick:()=>mnyEntrySheet(e),style:'all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)'},
+          el('div',{style:'flex:1;min-width:0'},el('div',{style:'font-weight:600;font-size:14px;overflow-wrap:anywhere',text:name(e)}),
+            el('div',{style:'font-size:12px;color:var(--muted)',text:[dm(e.txn_date),c?c.name:'Not tagged',ac?ac.name:'Cash'].join(' · ')}),e.note&&e.party?el('div',{style:'font-size:13px',text:'📝 '+e.note}):''),
+          el('b',{class:'mono',style:'white-space:nowrap;font-size:14px',text:rs(e.amount)})))});
+      return p}));
+    if(!keys.length)box.append(el('div',{class:'empty',text:q?'Nothing found.':'No money went out in these dates.'}));
+  };
+  const s=el('input',{type:'search',value:MOUT.q,placeholder:'Search name, note or amount',style:'flex:1;min-width:170px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
+  s.oninput=()=>{MOUT.q=s.value;draw()};
+  out.push(el('nav',{class:'tabs'},...[['cat','By tag'],['day','By day'],['who','Paid to'],['acc','By account']].map(([k,x])=>btn(MOUT.by===k,x,()=>{MOUT.by=k;mnyDraw()}))),
+    el('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},s,el('button',{class:'btn',type:'button',text:'🖨 Print',onclick:()=>mnyPrint('',shown,'Couplo cash out · '+dm(MOUT.from)+' to '+dm(MOUT.to))})),box);
+  draw();
   return out;
 }
 function mnyList(){
@@ -416,10 +467,10 @@ function mnyDays(){
   return out;
 }
 /* Printable statement: every row with what it was for (tag + note), per account, for the accounts check */
-function mnyPrint(accFilter){
-  const E=MNY.data.entries.filter(e=>!accFilter||String(e.account_id)===accFilter).slice().sort((a,b)=>a.txn_date<b.txn_date?-1:a.txn_date>b.txn_date?1:a.id-b.id);
+function mnyPrint(accFilter,only,heading){
+  const E=(only||MNY.data.entries).filter(e=>!accFilter||String(e.account_id)===accFilter).slice().sort((a,b)=>a.txn_date<b.txn_date?-1:a.txn_date>b.txn_date?1:a.id-b.id);
   const esc=t=>String(t==null?'':t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-  const [y,m]=MNY.ym.split('-').map(Number),title='Couplo money · '+MON[m-1]+' '+y;
+  const [y,m]=MNY.ym.split('-').map(Number),title=heading||'Couplo money · '+MON[m-1]+' '+y;
   const groups={};E.forEach(e=>(groups[e.account_id||0]=groups[e.account_id||0]||[]).push(e));
   let html='<!doctype html><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font:12px Arial,sans-serif;margin:18px;color:#222}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee}td.n{text-align:right;white-space:nowrap}.s{color:#666;font-size:11px}tfoot td{font-weight:bold;background:#f6f6f6}@media print{button{display:none}}</style>';
   html+='<button onclick="print()" style="float:right;padding:8px 14px">Print</button><h1>'+esc(title)+'</h1><div class="s">Printed '+new Date().toLocaleString('en-IN')+'</div>';
