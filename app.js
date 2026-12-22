@@ -1006,6 +1006,11 @@ const DISTRICTS=['MALAPPURAM','KOZHIKODE','PALAKKAD','THRISSUR','ERNAKULAM','KAN
 let products=[['FULL ROMBER','premium',1350],['HALF ROMBER','premium',899],['PANT TYPE ROMBER','premium',1050],['SKIRTS','premium',1500],['CODSET','premium',800],['T SHIRT','premium',650],
   ['FULL ROMBER','affordable',810],['HALF ROMBER','affordable',650],['CODSET','affordable',0]].map(([name,type,price],i)=>({id:(type[0])+'-'+i,name,type,price,active:true,order:i+1}));
 const pkey=v=>String(v||'').trim().toUpperCase();
+/* COD: since 18 Dec 2026 the order amount is the product price only and ₹100 COD charge is added on top.
+   Older COD orders already have the ₹100 inside the amount staff typed, so nothing is added to them. */
+const codFee=o=>o&&o.payment==='cod'&&String(o.createdAt||o.date||'9').slice(0,10)>='2026-12-18'?100:0;
+/* what India Post collects from the customer = the amount on the COD slip */
+const codCollect=o=>Math.max(0,(+o.amount||0)-(+o.discount||0)+codFee(o)-(+o.advance||0));
 const payTxt=o=>o.payment==='cod'?'COD':o.payment==='prepaid'?'Prepaid':'—';
 /* one order can hold several products (e.g. HALF + FULL + PANT). They are kept in o.items as JSON;
    old orders have only product/qty/amount. linesOf gives one entry per product so product reports count each piece. */
@@ -1111,7 +1116,7 @@ function orderForm(o,onSave,extra){
       const net=()=>Math.max(0,total()-(discOk()?(Number(disc.value)||0):0));
       window.__payBox={draw:()=>{
         discRow.hidden=!discOk()||!discOpen;discLink.hidden=!discOk()||discOpen;
-        const cod=pay==='cod',n=net()+(cod?100:0),half=Math.ceil(n/2/10)*10;
+        const cod=pay==='cod',fee=codFee({payment:pay,createdAt:o.createdAt,date:o.id?o.date:''}),n=net()+fee,half=Math.ceil(n/2/10)*10;
         if(cod&&(!advMode||advMode==='half'||advMode==='full'))advMode='none';if(!cod&&(advMode==='cod'||advMode==='none'))advMode='';
         if(advMode==='half')advI.value=half;if(advMode==='full')advI.value=n;if(advMode==='cod')advI.value=200;if(advMode==='none')advI.value=0;
         const b=(m,t)=>el('button',{type:'button',class:'segbtn'+(advMode===m?' on':''),style:'flex:0 0 auto',text:t,onclick:()=>{advMode=m;__payBox.draw();if(m==='other')advI.focus()}});
@@ -1119,7 +1124,7 @@ function orderForm(o,onSave,extra){
         [...advBtns.children].forEach(c=>{if(c!==advI)c.remove()});if(!advI.parentNode)advBtns.append(advI);
         advI.before(...(cod?[b('none','No advance'),b('cod','₹200')]:[b('half','Usual 50% · '+rs(half)),b('full','Full · '+rs(n))]),el('span',{style:'font-size:13px;color:var(--muted)',text:'or type:'}));advI.hidden=false;
         const adv=Number(advI.value)||0,bal=Math.max(0,n-adv);
-        sumBox.replaceChildren(cod?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
+        sumBox.replaceChildren(fee?el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'COD charge'}),el('b',{class:'mono',text:'+ ₹100'})):'',
           el('div',{style:'display:flex;justify-content:space-between'},el('span',{text:'Customer pays in all'}),el('b',{class:'mono',text:rs(n)})),
           el('div',{style:'display:flex;justify-content:space-between;color:'+(bal?'#b3261e':'#1e7e4a')},el('span',{text:cod?'Balance (India Post collects)':'Balance before dispatch'}),el('b',{class:'mono',text:rs(bal)})));
       }};
@@ -1683,7 +1688,7 @@ function viewCod(){
       el('label',{class:'f',for:'cod-t'},'To',el('input',{id:'cod-t',type:'date',value:codF.to,max:todayStr,onchange:e=>{codF.to=e.target.value;renderAdmin()}}))):null);
   if(R0.tooLong)return[head,el('div',{class:'empty',text:'Pick up to 12 months at a time.'})];
   if(R0.loading)return[head,el('div',{class:'empty',text:'Loading…'})];
-  const all=(R0.orders||[]).filter(o=>o.payment==='cod'), amt=o=>+o.amount||0, sum=a=>a.reduce((t,o)=>t+amt(o),0);
+  const all=(R0.orders||[]).filter(o=>o.payment==='cod'), amt=codCollect, sum=a=>a.reduce((t,o)=>t+amt(o),0);
   const by=st=>all.filter(o=>codSt(o)===st);
   const nm=id=>(staff.find(s=>s.id===id)||{name:id||'—'}).name;
   const stat=(v,l,sub,cls)=>el('div',{class:'kpi'+(cls?' '+cls:'')},el('span',{text:l}),el('b',{class:'mono',text:String(v)}),sub?el('small',{text:sub}):null);
@@ -1702,12 +1707,12 @@ function viewCod(){
       stat(by('paid').length,'✅ Cash with us',rs(P))),
     !all.length?el('p',{class:'hint',text:'Orders show here once staff pick "COD" in the order form.'}):null);
   /* COD share of sales + week by week */
-  const os=R0.orders||[],sumA=a=>a.reduce((t,o)=>t+amt(o),0),pct=(x,y)=>y?Math.round(x*100/y)+'%':'—';
+  const os=R0.orders||[],sumA=a=>a.reduce((t,o)=>t+(+o.amount||0),0),pct=(x,y)=>y?Math.round(x*100/y)+'%':'—';
   const share=el('div',{class:'panel'},el('h3',{text:'How much of our sales is COD'}),el('div',{class:'kpis'},
     stat(pct(all.length,os.length),'COD share (orders)',all.length+' of '+os.length+' orders'),
-    stat(pct(T,sumA(os)),'COD share (amount)',rs(T)+' of '+rs(sumA(os))),
+    stat(pct(sumA(all),sumA(os)),'COD share (amount)',rs(sumA(all))+' of '+rs(sumA(os))),
     stat(pct(by('returned').length,all.length),'COD return rate',by('returned').length+' returned',by('returned').length?'warnk':''),
-    stat(all.length?rs(T/all.length):'—','Average COD order')));
+    stat(all.length?rs(sumA(all)/all.length):'—','Average COD order')));
   const wkOf=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-((x.getDay()+6)%7));return ymd(x)};
   const wk={};os.forEach(o=>{const k=wkOf(o.date);const w=wk[k]=wk[k]||{n:0,c:0,ca:0,dl:0,pd:0,rt:0};w.n++;if(o.payment==='cod'){w.c++;w.ca+=amt(o);const st=codSt(o);if(st==='delivered'||st==='paid')w.dl++;if(st==='paid')w.pd++;if(st==='returned')w.rt++}});
   const wks=Object.keys(wk).sort().reverse(),maxP=Math.max(1,...wks.map(k=>wk[k].n?wk[k].c/wk[k].n:0));
@@ -1761,7 +1766,7 @@ function viewCod(){
       const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=aoa[0].map(()=>({wch:16}));XLSX.utils.book_append_sheet(wb,ws,'COD');
       saveFile('COUPLO_COD_'+R0.f+'_to_'+R0.t+'.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}),XLSXT)}});
     const tbl=rows.length?scrollBox(el('table',{class:'disptbl'},
-      el('thead',{},el('tr',{},...['Date','No.','Customer','Phone','Place','Staff','Amount','Courier','Tracking no.','① Delivered','② Cash received',''].map(t=>el('th',{text:t})))),
+      el('thead',{},el('tr',{},...['Date','No.','Customer','Phone','Place','Staff','COD to collect','Courier','Tracking no.','① Delivered','② Cash received',''].map(t=>el('th',{text:t})))),
       el('tbody',{},...rows.slice(0,400).map(o=>{
         const cr=el('input',{type:'text',value:COD_COURIER,readonly:true,title:'COD orders always go by India Post','aria-label':'Courier '+(o.orderNo||''),style:'min-width:110px;background:#f3f0f7'});
         const aw=el('input',{type:'text',value:o.awb||'',placeholder:'Tracking no.','aria-label':'Tracking '+(o.orderNo||''),style:'min-width:120px;text-transform:uppercase'});
@@ -1784,7 +1789,7 @@ function viewCod(){
     const cours=[...new Set(COURIERS.concat(all.map(o=>o.courier).filter(Boolean)))];
     box.replaceChildren(...[el('datalist',{id:'dl-cour'},...cours.map(c=>el('option',{value:c}))),chips,el('div',{class:'row'},qI,xl),tbl,rows.length>400?el('p',{class:'hint',text:'Showing first 400. Search to narrow.'}):null].filter(Boolean))};
   draw();
-  const list=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'COD orders'}),el('div',{class:'row'},ipSyncBtn(),el('button',{class:'btn',type:'button',text:'📮 Shipping charge',onclick:()=>ipTariffSheet()}),el('button',{class:'btn primary',type:'button',text:'📄 Read slip photos',onclick:slipReader}))),el('p',{class:'hint',text:'All COD orders go by India Post. Scan or type the tracking no. and Save. Then tick ① Delivered when the customer gets the parcel (cash is now with the post office), and ② Cash received when the post office pays the money to us.'}),box);
+  const list=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'COD orders'}),el('div',{class:'row'},ipSyncBtn(),el('button',{class:'btn',type:'button',text:'📮 Shipping charge',onclick:()=>ipTariffSheet()}),el('button',{class:'btn primary',type:'button',text:'📄 Read slip photos',onclick:slipReader}))),el('p',{class:'hint',text:'"COD to collect" is the amount on the slip: product price + ₹100 COD charge − advance. All COD orders go by India Post. Scan or type the tracking no. and Save. Then tick ① Delivered when the customer gets the parcel (cash is now with the post office), and ② Cash received when the post office pays the money to us.'}),box);
   return[head,kpis,courP,list].filter(Boolean);
 }
 /* Daily sold — which products were sold on a day and by whom (for Mashida's daily count; admin sees it too) */
@@ -2739,7 +2744,7 @@ function ipShow(o,j){
 function ipTariffSheet(o){o=o||{};
   const f=(id,l,a)=>{const i=el('input',{id,...a});return[i,el('label',{class:'f',for:id},l,i)]};
   const [pc,lpc]=f('ipt-pc','To pincode',{inputmode:'numeric',maxlength:'6',value:o.pincode||''}),[g,lg]=f('ipt-g','Weight (grams)',{inputmode:'numeric',value:'500'}),
-    [ca,lca]=f('ipt-c','COD amount (₹, empty = prepaid)',{inputmode:'numeric',value:o.payment==='cod'?String(+o.amount||''):''});
+    [ca,lca]=f('ipt-c','COD amount (₹, empty = prepaid)',{inputmode:'numeric',value:o.payment==='cod'?String(codCollect(o)||''):''});
   const sv=el('select',{id:'ipt-s'},el('option',{value:'bp',text:'Business Parcel'}),el('option',{value:'speed',text:'Speed Post'}));
   const outB=el('div',{style:'margin-top:10px'});
   const go=el('button',{class:'btn primary',type:'button',text:'Get charge',onclick:async()=>{go.disabled=true;outB.textContent='Asking India Post…';
@@ -2855,7 +2860,7 @@ function slipReader(){
       st.textContent='Tracking: '+(f.awb||'not found')+' · Phones: '+(f.phones.join(', ')||'—')+(f.cod?' · COD amount ₹'+f.cod:'');
       const aw=el('input',{type:'text',value:f.awb,placeholder:'Tracking no.',style:'text-transform:uppercase;min-width:150px'});
       const cs=el('select',{'aria-label':'Courier'},...COURIERS.map(c=>el('option',{value:c,text:c,selected:/IN$/i.test(f.awb)?c==='India Post':(hits[0]&&hits[0].courier===c)})));
-      const sel=el('select',{},...hits.map(o=>el('option',{value:o.id,text:(o.orderNo||'')+' · '+dm(o.date)+' · '+(o.customer||'')+' · '+rs(+o.amount||0)+(o.payment==='cod'?' · COD':'')+(o.awb?' · has '+o.awb:'')})),el('option',{value:'',text:'— Type order no. instead —'}));
+      const sel=el('select',{},...hits.map(o=>el('option',{value:o.id,text:(o.orderNo||'')+' · '+dm(o.date)+' · '+(o.customer||'')+' · '+rs(o.payment==='cod'?codCollect(o):+o.amount||0)+(o.payment==='cod'?' · COD':'')+(o.awb?' · has '+o.awb:'')})),el('option',{value:'',text:'— Type order no. instead —'}));
       const on=el('input',{type:'text',placeholder:'Order no.',style:'text-transform:uppercase;width:110px;display:'+(hits.length?'none':'')});sel.onchange=()=>{on.style.display=sel.value?'none':''};
       const sv=el('button',{class:'btn primary',type:'button',text:'Save',onclick:async()=>{
         const awb=awbFrom(aw.value);if(!awb){toast('Type the tracking no.');aw.focus();return}
@@ -4570,7 +4575,7 @@ function invLoadImg(src){return new Promise(ok=>{const i=new Image();i.onload=()
 async function invoicePng(o){
   const items=(itemsOf(o).length?itemsOf(o):[{product:o.product,qty:+o.qty||1,amount:+o.amount||0,type:o.type}]).map(x=>({product:x.product,qty:+x.qty||1,amount:+x.amount||0,type:x.type||o.type}));
   const premium=items.some(x=>x.type!=='affordable');
-  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc+(cod?100:0),adv=Math.max(0,+o.advance||0);
+  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),fee=codFee(o),tot=sub-disc+fee,adv=Math.max(0,+o.advance||0);
   const bal=Math.max(0,tot-adv);
   const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?120:0);
   const c=document.createElement('canvas');c.width=INV_W;c.height=H;const g=c.getContext('2d');
@@ -4599,7 +4604,7 @@ async function invoicePng(o){
   const line2=(l,v,bold,col)=>{y+=56;g.fillStyle=col||ink;g.font=(bold?'700 ':'')+'32px system-ui,sans-serif';g.fillText(l,520,y);g.textAlign='right';g.fillText(v,INV_W-60,y);g.textAlign='left'};
   y+=10;line2('Subtotal',rs(sub));
   if(disc)line2('Discount','− '+rs(disc),false,'#1e7e4a');
-  if(cod)line2('COD charge','+ ₹100');
+  if(fee)line2('COD charge','+ ₹100');
   line2('Total',rs(tot),true);
   line2('Advance paid',rs(adv),false,'#1e7e4a');
   line2(cod?'Balance (COD)':'Balance to pay',rs(bal),true,bal?'#b3261e':'#1e7e4a');

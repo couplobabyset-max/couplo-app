@@ -6,7 +6,7 @@ function invLoadImg(src){return new Promise(ok=>{const i=new Image();i.onload=()
 async function invoicePng(o){
   const items=(itemsOf(o).length?itemsOf(o):[{product:o.product,qty:+o.qty||1,amount:+o.amount||0,type:o.type}]).map(x=>({product:x.product,qty:+x.qty||1,amount:+x.amount||0,type:x.type||o.type}));
   const premium=items.some(x=>x.type!=='affordable');
-  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),tot=sub-disc+(cod?100:0),adv=Math.max(0,+o.advance||0);
+  const cod=o.payment==='cod',sub=items.reduce((a,x)=>a+x.amount,0),disc=Math.max(0,+o.discount||0),fee=codFee(o),tot=sub-disc+fee,adv=Math.max(0,+o.advance||0);
   const bal=Math.max(0,tot-adv);
   const rows=items.length,H=820+rows*70+(disc?60:0)+(cod?120:0);
   const c=document.createElement('canvas');c.width=INV_W;c.height=H;const g=c.getContext('2d');
@@ -35,7 +35,7 @@ async function invoicePng(o){
   const line2=(l,v,bold,col)=>{y+=56;g.fillStyle=col||ink;g.font=(bold?'700 ':'')+'32px system-ui,sans-serif';g.fillText(l,520,y);g.textAlign='right';g.fillText(v,INV_W-60,y);g.textAlign='left'};
   y+=10;line2('Subtotal',rs(sub));
   if(disc)line2('Discount','− '+rs(disc),false,'#1e7e4a');
-  if(cod)line2('COD charge','+ ₹100');
+  if(fee)line2('COD charge','+ ₹100');
   line2('Total',rs(tot),true);
   line2('Advance paid',rs(adv),false,'#1e7e4a');
   line2(cod?'Balance (COD)':'Balance to pay',rs(bal),true,bal?'#b3261e':'#1e7e4a');
