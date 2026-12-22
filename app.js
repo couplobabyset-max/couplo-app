@@ -5093,37 +5093,36 @@ function tpStaff(ms,A){
 const TP_COST={cost:469,del:45};
 const TP_FIX=[['salary','Staff salary (sales, design, video, accounts, printing)',120000],['me','Your own salary',0],['rent','Rent',8000],['power','Electricity',6000],['water','Water',1000],['wifi','WiFi and phone',500],['soft','CRM, Canva and other software',4797],['editor','Video editor (monthly contract)',0],['food','Tea and food',0],['travel','Travel and allowances',0],['office','Books, A4 paper, ink',0],['repair','Maintenance',2000],['wear','Machines and tables (price ÷ months they last)',0],['interest','Loan interest (only the interest part)',0],['other','Everything else',12500]];
 const tpFix=c=>{const f=c.fx||{};return TP_FIX.reduce((t,[k,,d])=>t+(+(f[k]??d)||0),0)};
-/* one product, ready to send. Sheet = 20 × 39 inch */
-const TP_PART=[['buy','Plain product (what the supplier takes)',''],['bring','Bringing it to the shop, for one piece',''],['work','Stitching / hand work / bow for one piece',''],['box','Box',13],['cover','Courier cover',''],['tag','Tag inside',''],['stick','Sticker and padding',10],['paper','A4 slip and ink',10],['waste','Damaged product, for one piece','']];
-/* print cost: DTF or vinyl depends on the customer, so it is counted by area with wastage. A 20 × 39 inch sheet = 5.42 sq ft */
-const TP_SQFT=20*39/144,tpArea=x=>x.sqft==null?(x.type==='No print'?0:2):+x.sqft||0,tpPrint=x=>tpArea(x)*(+(x.sheet||250)||0)/TP_SQFT;
-const tpMake=x=>TP_PART.reduce((t,[k,,d])=>t+(+(x[k]??d)||0),0)+tpPrint(x);
-/* env: price now, courier, ads an order, fixed share an order */
+/* same for every product, set once. A piece: print + tag. A parcel: box (premium sets), cover, small things, courier */
+const TP_COM=[['print','Printing, for one piece (DTF or vinyl, with wastage)',90],['tag','Tag inside (₹30 sheet ÷ 20)',1.5],['box','Box (premium sets)',15],['cover','Courier cover',6],['del','Courier: Speed and Safe / India Post',45],['small','Small things: sticker, padding, slip, damage',20]];
+const tpCom=c=>{const o={},v=c.com||{};TP_COM.forEach(([k,,d])=>o[k]=+(v[k]??(k==='del'&&+c.pfDel||d))||0);return o};
+const tpBoxed=(k,x)=>x&&x.boxed!=null?!!x.boxed:!/^Affordable |T SHIRT|CODSET|TURKEY|CAP/.test(k);
+const tpPiece=(x,K)=>(+x.buy||0)+(+x.bring||0)+(+x.work||0)+(x.noprint?0:K.print)+K.tag;
+const tpPack=(boxed,K)=>(boxed?K.box:0)+K.cover+K.small;
+const r0=v=>(v<0?'−':'')+'₹'+(Math.round(Math.abs(v)*10)/10).toLocaleString('en-IN');
+/* env: price now, ads an order, fixed share an order */
 function tpCostSheet(k,env){
-  const x=(o=>({...o,sheet:+o.sheet||250,sqft:tpArea(o)}))((tpCfg().pmake||{})[k]||{}),out=el('div'),res=el('div',{class:'hint',style:'margin:0'});
-  const num=(id,lbl,v,ph)=>{const i=el('input',{id:'pc-'+id,type:'number',min:'0',step:'any',inputmode:'decimal',value:v===''||v==null?'':String(v),placeholder:ph||'₹'});i.oninput=()=>{x[id]=i.value===''?0:+i.value;draw()};return el('label',{class:'f',for:'pc-'+id},lbl,i)};
-  const seg=el('div',{class:'seg'}),drawSeg=()=>seg.replaceChildren(...[[0,'None'],[1.5,'1.5'],[2,'2'],[3,'3']].map(([v,t])=>el('button',{type:'button',class:'segbtn'+(+x.sqft===v?' on':''),'aria-pressed':String(+x.sqft===v),text:t,onclick:()=>{x.sqft=v;$('#pc-sqft').value=v;draw()}})));
-  const draw=()=>{drawSeg();const pr=tpPrint(x),mk=tpMake(x),send=mk+env.del,ad=send+env.ads,all=ad+env.fix,left=env.price-all,line=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:(v<0?'−':'')+rs(Math.abs(v))}));
-    res.textContent=+x.sqft>0?x.sqft+' sq ft × '+rs(x.sheet/TP_SQFT)+' = '+rs(pr)+' for printing one piece, wastage included.':'No printing on this product.';
-    out.replaceChildren(line('Ready to send (product + print + packing)',mk,1),line('+ Courier to the customer',env.del),line('+ Ads for one order',env.ads),line('= Never sell below this',ad,1),line('+ Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price now',env.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
-  openOv(el('h2',{text:'🧮 '+k}),el('p',{text:'What does ONE piece cost, from the plain product to the customer? Leave a box at 0 if it does not apply.'}),
-    el('div',{class:'form2'},num('buy',TP_PART[0][1],x.buy),num('bring',TP_PART[1][1],x.bring)),
-    el('b',{text:'Printing: sq ft used for one piece, with wastage'}),seg,el('div',{class:'form2'},num('sqft','Or type the sq ft',x.sqft),num('sheet','Price of one 20 × 39 inch sheet',x.sheet)),res,
-    el('p',{class:'hint',style:'margin:0',text:'DTF or vinyl, it is counted the same way. ₹250 is the DTF price, the higher of the two, so the cost is on the safe side.'}),
-    el('b',{text:'Work and packing'}),el('div',{class:'form2'},...TP_PART.slice(2).map(([id,t,d])=>num(id,t,x[id]??d))),
-    el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),
-    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save this cost',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}const c=tpCfg();tpPut({pmake:Object.assign({},c.pmake,{[k]:x}),pcost:Object.assign({},c.pcost,{[k]:Math.round(tpMake(x))})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+  const c=tpCfg(),K=tpCom(c),old=(c.pmake||{})[k]||{},x={buy:old.buy||'',bring:old.bring||'',work:old.work||'',boxed:tpBoxed(k,old),noprint:!!old.noprint},out=el('div');
+  const num=(id,lbl)=>{const i=el('input',{id:'pc-'+id,type:'number',min:'0',step:'any',inputmode:'decimal',value:String(x[id]||''),placeholder:'₹'});i.oninput=()=>{x[id]=+i.value||0;draw()};return el('label',{class:'f',for:'pc-'+id},lbl,i)};
+  const tick=(id,lbl,on,set)=>{const i=el('input',{type:'checkbox',id:'pc-'+id,style:'width:22px;height:22px;margin:0'});i.checked=on;i.onchange=()=>{set(i.checked);draw()};return el('label',{for:'pc-'+id,style:'display:flex;gap:10px;align-items:center;font-size:15px'},i,lbl)};
+  const line=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:r0(v)}));
+  const draw=()=>{const mk=tpPiece(x,K)+tpPack(x.boxed,K),ad=mk+K.del+env.ads,all=ad+env.fix,left=env.price-all;
+    out.replaceChildren(line('Plain product',(+x.buy||0)+(+x.bring||0)),...(+x.work?[line('Extra work',+x.work)]:[]),...(x.noprint?[]:[line('Printing',K.print)]),line('Tag',K.tag),...(x.boxed?[line('Box',K.box)]:[]),line('Courier cover',K.cover),line('Small things',K.small),line('= Ready to send',mk,1),line('Courier',K.del),line('Ads for one order',env.ads),line('= Never sell below this',ad,1),line('Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price now',env.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
+  openOv(el('h2',{text:'🧮 '+k}),el('div',{class:'form2'},num('buy','Plain product: what the supplier takes'),num('bring','Bringing it to the shop, for one piece'),num('work','Stitching or hand work, for one piece')),
+    tick('box','Goes in a box',x.boxed,v=>x.boxed=v),tick('print','Has printing',!x.noprint,v=>x.noprint=!v),
+    el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),el('p',{class:'hint',style:'margin:0',text:'Printing, tag, box, cover, courier and small things are the common costs. Change them once in "Common costs", for all products.'}),
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}const n=tpCfg();tpPut({pmake:Object.assign({},n.pmake,{[k]:x})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
   draw();
 }
 const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 function tpProfit(){
-  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=Object.assign({},cfg.pcost,Object.fromEntries(Object.entries(cfg.pmake||{}).filter(([,x])=>x.sqft==null).map(([k,x])=>[k,Math.round(tpMake(x))]))),C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
+  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),K=tpCom(cfg),PM=cfg.pmake||{},has=k=>+(PM[k]||{}).buy>0,C={cost:+cfg.pfCost||TP_COST.cost,del:K.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
   const save=o=>{tpPut(o);renderAdmin()};
   const days=monthDates(m).map(ymd),past=now?days.filter(d=>d<td):days,O=(adminOrders||[]).filter(o=>!now||o.date<td),back=o=>o.codStatus==='returned',n=O.length;
   const sp=sum(past,d=>adminAd[d]),ads=sp*(1+GST_RATE);
   if(!n)return[el('div',{class:'panel'},el('h3',{text:'💰 Profit · '+monFull(m)}),el('div',{class:'empty',text:'No orders to count yet for this month (counted till yesterday).'}))];
-  /* product cost: each product's own cost when all products of the order have one, else the usual cost of an order */
-  const costOf=o=>{const L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);return L.length&&L.every(x=>+pc[x.k])?sum(L,x=>pc[x.k]*x.q):C.cost};
+  /* product cost: plain price + common costs when all products of the order have a plain price, else the usual cost of an order */
+  const costOf=o=>{const L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);return L.length&&L.every(x=>has(x.k))?sum(L,x=>tpPiece(PM[x.k],K)*x.q)+tpPack(L.some(x=>tpBoxed(x.k,PM[x.k])),K):C.cost};
   const S=sum(O.filter(o=>!back(o)),o=>(+o.amount||0)-(+o.discount||0)),P=sum(O,costOf),D=sum(O,o=>back(o)?C.del*2:C.del),G=S-P-D,A=G-ads,fix=C.fix*past.length/days.length,R=A-fix,rt=O.filter(back).length;
   const aov=S/n,g1=G/n,a1=ads/n,be=G>0?S/G:0,roas=ads?S/ads:0,needO=A>0?Math.ceil(C.fix/(A/n)):0,wd=days.filter(d=>!isHoliday(d)).length,pace=Math.round(n/Math.max(1,past.filter(d=>!isHoliday(d)).length)*wd),pct=x=>f1(x*100)+'%',mny=x=>(x<0?'−':'')+rs(Math.abs(x));
   const row=(t,v,w,c,b)=>el('div',{style:'margin:7px 0'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:mny(v)})),
@@ -5139,22 +5138,26 @@ function tpProfit(){
   out.push(el('div',{class:'panel'},el('h3',{text:'📝 4 numbers before raising the budget'}),el('div',{},li('1️⃣','Selling price: '+rs(aov)+' an order',''),li('2️⃣','Product cost: '+rs(P/n),'Left after it: '+rs(aov-P/n)),li('3️⃣','Delivery and returns: '+rs(D/n),rt?rt+' COD orders came back ('+pct(rt/n)+' of orders)':'No returned COD order marked this month'),
       li('4️⃣','Most an order can take for ads: '+mny(g1),'Now it takes '+rs(a1)+' ('+(g1>0?pct(lim):'—')+' of that). Above '+rs(Math.max(0,g1))+' every order is a loss.')),
     el('p',{style:'margin:0;font-weight:600',text:!ads?'No ad spend is recorded for these days.':room?'👉 There is room: raise the budget about 25%, wait 3 days, and go on only if ad cost an order stays under '+rs(g1/2)+'.':'👉 Keep the budget. First improve conversion, price or product cost.'})));
+  const cm=TP_COM.map(([k,t])=>{const i=el('input',{id:'tp-com-'+k,type:'number',min:'0',step:'any',inputmode:'decimal',value:String(K[k])});return[k,i,el('label',{class:'f',for:'tp-com-'+k},t,i)]});
+  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'📦 Common costs: '+r0(K.print+K.tag+K.box+K.cover+K.small+K.del)+' on a boxed product'}),
+    el('p',{class:'hint',text:'The same for every product. Set them once. ₹90 for printing is about 2 sq ft of a ₹250 sheet. If the customer pays for the courier (DTDC, Professional), it is not your cost. If you often send those free, raise the small things a little.'}),
+    el('div',{class:'form2'},...cm.map(x=>x[2])),el('button',{class:'btn primary',type:'button',style:'margin-top:10px',text:'Save common costs',onclick:()=>{const o={};cm.forEach(([k,i])=>o[k]=+i.value||0);save({com:o});toast('Saved')}})));
   /* product by product */
   const by={};O.filter(o=>!back(o)).forEach(o=>linesOf(o).forEach(l=>{const k=tpProd(l);if(!k||!(+l.amount>0))return;if(!itemsOf(o).length&&/\+/.test(l.product))return;const x=by[k]=by[k]||{q:0,a:0};x.q+=+l.qty||1;x.a+=+l.amount}));
-  const inp={},pr=Object.keys(by).sort((a,b)=>by[b].a-by[a].a).map(k=>{const x=by[k],p=x.a/x.q,c=+pc[k]||0,l=p-c-C.del,st=!c?['Set the cost','--muted']:l<=a1?['⛔ No ads','--warn']:l/p<.3?['🟡 Thin','--warn']:['✅ Good for ads','--ok'];
-    inp[k]=el('input',{type:'number',min:'0',inputmode:'numeric',value:c||'',placeholder:'₹','aria-label':'Cost of '+k,style:'width:76px;padding:8px'});
-    return el('tr',{},el('th',{style:'white-space:normal;min-width:98px;max-width:118px;font-size:12px'},el('div',{text:k}),el('button',{class:'btn',type:'button',style:'padding:6px 9px;font-size:12px;margin-top:4px',text:'🧮 Work out',onclick:()=>tpCostSheet(k,{price:p,del:C.del,ads:a1,fix:C.fix/Math.max(1,pace)})})),el('td',{class:'mono',text:rs(p)}),el('td',{},inp[k]),el('td',{class:'mono',text:c?mny(l):'—'}),el('td',{style:'white-space:nowrap;font-weight:600;color:var('+st[1]+')',text:st[0]}),el('td',{class:'mono',text:String(x.q)}))});
-  if(pr.length)out.push(el('div',{class:'panel'},el('h3',{text:'👕 Product by product'}),el('p',{class:'hint',style:'margin:0',text:'Tap 🧮 Work out: plain product, print, packing and everything else add up to the full cost. Or type the cost if you know it.'}),
-    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Product','Price','Your cost','Left','Ads?','Sold'].map(t=>el('th',{text:t})))),el('tbody',{},...pr))),
-    el('button',{class:'btn primary',type:'button',text:'Save costs',onclick:()=>{const o=Object.assign({},pc);Object.keys(inp).forEach(k=>o[k]=+inp[k].value>0?+inp[k].value:'');save({pcost:o});toast('Saved')}}),
-    el('p',{class:'hint',style:'margin:0',text:'Left = price − cost − delivery, before ads. "No ads" = less is left than an order now costs in ads.'})));
+  const inp={},pr=Object.keys(by).sort((a,b)=>by[b].a-by[a].a).map(k=>{const x=by[k],p=x.a/x.q,c=has(k)?tpPiece(PM[k],K)+tpPack(tpBoxed(k,PM[k]),K):0,l=p-c-C.del,st=!c?['Type plain price','--muted']:l<=a1?['⛔ No ads','--warn']:l/p<.3?['🟡 Thin','--warn']:['✅ Good for ads','--ok'];
+    inp[k]=el('input',{type:'number',min:'0',inputmode:'numeric',value:has(k)?PM[k].buy:'',placeholder:'₹','aria-label':'Plain price of '+k,style:'width:76px;padding:8px'});
+    return el('tr',{},el('th',{style:'white-space:normal;min-width:98px;max-width:118px;font-size:12px'},el('div',{text:k}),el('button',{class:'btn',type:'button',style:'padding:6px 9px;font-size:12px;margin-top:4px',text:'🧮 Details',onclick:()=>tpCostSheet(k,{price:p,ads:a1,fix:C.fix/Math.max(1,pace)})})),el('td',{class:'mono',text:rs(p)}),el('td',{},inp[k]),el('td',{class:'mono',text:c?rs(c+C.del):'—'}),el('td',{class:'mono',text:c?mny(l):'—'}),el('td',{style:'white-space:nowrap;font-weight:600;color:var('+st[1]+')',text:st[0]}),el('td',{class:'mono',text:String(x.q)}))});
+  if(pr.length)out.push(el('div',{class:'panel'},el('h3',{text:'👕 Product by product'}),el('p',{class:'hint',style:'margin:0',text:'Type only the plain price: what the supplier takes for one piece. Print, tag, box, cover, courier and small things are added by themselves.'}),
+    el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Product','Sells at','Plain price','With all + courier','Left','Ads?','Sold'].map(t=>el('th',{text:t})))),el('tbody',{},...pr))),
+    el('button',{class:'btn primary',type:'button',text:'Save plain prices',onclick:()=>{const o=Object.assign({},PM);Object.keys(inp).forEach(k=>{const v=+inp[k].value;if(v>0)o[k]=Object.assign({},o[k],{buy:v});else if(o[k])o[k]=Object.assign({},o[k],{buy:0})});save({pmake:o});toast('Saved')}}),
+    el('p',{class:'hint',style:'margin:0',text:'With all + courier = plain price, print, packing and courier together. Left = selling price minus that, before ads, salary and rent. "No ads" = less is left than an order now costs in ads.'})));
   const box=(id,t,v)=>{const i=el('input',{id:'tp-'+id,type:'number',min:'0',inputmode:'numeric',value:String(v)});return[id,i,el('label',{class:'f',for:'tp-'+id},t,i)]},fx=cfg.fx||{};
   const X=TP_FIX.map(([k,t,d])=>box('fx-'+k,t,fx[k]??d)),tot=el('b',{class:'mono'}),drawT=()=>tot.textContent=rs(sum(X,x=>x[1].value));X.forEach(x=>x[1].oninput=drawT);drawT();const ln=box('loan','EMI and loan payments a month (cash you pay, not a cost)',loan);
   out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'🏠 Monthly costs: '+rs(C.fix)+' ('+rs(C.fix/Math.max(1,pace))+' on every order)'}),
     el('p',{class:'hint',text:'These come every month, with or without orders. More orders make the share of each order smaller. Meta ads, product, print, packing and courier are not here: they are counted by order.'}),el('div',{class:'form2'},...X.map(x=>x[2])),el('p',{},'Total a month: ',tot),ln[2],
     el('p',{class:'hint',text:'Paying back a loan is not a cost, only its interest is. But the money still has to come from the profit, so it is counted apart. A machine bought once is spread: ₹24,000 for 24 months = ₹1,000 a month.'}),
     el('button',{class:'btn primary',type:'button',text:'Save monthly costs',onclick:()=>{const o={};X.forEach(([k,i])=>o[k.slice(3)]=+i.value||0);save({fx:o,loan:+ln[1].value||0});toast('Saved')}})));
-  const F=[box('pfCost','Usual product cost of an order ₹ (used until the product costs are set)',C.cost),box('pfDel','Courier for one parcel ₹',C.del)];
+  const F=[box('pfCost','Usual product cost of an order ₹ (used until the plain prices are typed)',C.cost)];
   out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Other numbers used'}),el('div',{style:'display:grid;gap:10px;margin-top:10px'},...F.map(x=>x[2])),el('button',{class:'btn primary',type:'button',style:'margin-top:10px',text:'Save',onclick:()=>{const o={};F.forEach(([k,i])=>o[k]=+i.value||0);save(o);toast('Saved')}})));
   return out;
 }
