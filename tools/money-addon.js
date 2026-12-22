@@ -160,6 +160,31 @@ function mnyList(){
   });
   return out;
 }
+/* add / rename / hide a category (owner only): saved by the small money-cat function, which checks the PIN through stock-api */
+async function mnyCatSave(category){
+  const r=await fetch(STOCK_API.replace('stock-api','money-cat'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({adminPin:stkToken(),category})});
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'Could not save');MNY.data.categories=j.categories;return j.id;
+}
+function mnyCatForm(c,dir,onDone,onClose){
+  let grp=c?c.grp:null;const groups=dir==='in'?['A']:dir==='out'?['B','C','D','E','F','X']:['B','C','D','E','F','X','A'];if(groups.length===1)grp=groups[0];
+  const n=el('input',{value:c?c.name:'',maxlength:'60',placeholder:'Category name, e.g. Packing tape','aria-label':'Category name',style:'width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);font:16px var(--f-body);background:var(--surface);color:var(--ink)'});
+  const act=el('input',{type:'checkbox',style:'width:20px;height:20px;margin:0'});act.checked=!c||c.active;
+  const gBox=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'});
+  const drawG=()=>gBox.replaceChildren(...groups.map(g=>el('button',{type:'button','aria-pressed':String(g===grp),text:MON_GRP[g],onclick:()=>{grp=g;drawG()},
+    style:`font:600 13px var(--f-body);padding:8px 12px;border-radius:10px;cursor:pointer;border:1px solid ${g===grp?'var(--accent)':'var(--line)'};background:${g===grp?'var(--accent)':'var(--surface)'};color:${g===grp?'var(--accent-ink)':'var(--ink)'}`})));drawG();
+  const save=el('button',{class:'btn primary',type:'button',text:c?'Save':'Add category',onclick:async()=>{
+    if(!n.value.trim()){toast('Type a category name');n.focus();return}
+    if(!grp){toast('Pick a group');return}
+    save.disabled=true;
+    try{const id=await mnyCatSave({id:c&&c.id,name:n.value,grp,active:act.checked});toast(c?'Saved':'Category added');onDone(id)}
+    catch(e){toast(e.message);save.disabled=false}}});
+  setTimeout(()=>n.focus(),50);
+  return el('div',{style:'display:flex;flex-direction:column;gap:10px'},n,
+    c?el('span',{class:'hint',style:'font-size:13px;margin:0',text:'Group: '+(MON_GRP[c.grp]||c.grp)}):groups.length>1?el('div',{style:'display:flex;flex-direction:column;gap:6px'},el('b',{style:'font-size:13px;color:var(--muted)',text:'Which group?'}),gBox):'',
+    c?el('label',{style:'display:flex;gap:10px;align-items:center;font-size:14px'},act,'In use (untick to hide it from new entries)'):'',
+    el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Cancel',onclick:onClose}),save));
+}
+const mnyCatSheet=c=>openOv(el('h2',{text:c?'Edit category':'New category'}),mnyCatForm(c,'',()=>{closeOv();mnyDraw()},closeOv));
 /* category buttons, grouped like Cash split */
 function mnyCatPicker(dir,cur,onPick){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:8px'});
@@ -169,6 +194,8 @@ function mnyCatPicker(dir,cur,onPick){
     el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'},...cats.filter(c=>c.grp===g).map(c=>el('button',{type:'button',text:c.name,
       style:`font:600 13px var(--f-body);padding:8px 12px;border-radius:999px;cursor:pointer;border:1px solid ${c.id===cur?'var(--accent)':'var(--line)'};background:${c.id===cur?'var(--accent)':'var(--surface)'};color:${c.id===cur?'var(--accent-ink)':'var(--ink)'}`,
       onclick:()=>onPick(c.id)}))))});
+  if(!mgrAccess){const w=el('div'),add=()=>w.replaceChildren(el('button',{type:'button',class:'btn',style:'border-style:dashed;padding:8px 14px;font-size:13px',text:'+ New category',onclick:()=>
+    w.replaceChildren(el('div',{style:'border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--ink)'},mnyCatForm(null,dir,id=>onPick(id),add)))}));add();box.append(w)}
   return box;
 }
 function mnyEntrySheet(e){
@@ -197,7 +224,7 @@ function mnyEntrySheet(e){
       el('span',{text:new Date(e.txn_date+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+' · '+(ac?ac.name:'')}),
       el('span',{style:'color:var(--muted);word-break:break-all',text:e.bank_text||''})))}
   else{drawDir();drawAcc();kids.push(dirBox,lab('Amount',amt),lab('Date',dt),lab('Paid from',accBox))}
-  kids.push(lab('What was it for?',el('div',{style:'display:flex;flex-direction:column;gap:6px'},note,recent.length?noteChips:'')),lab('Tag',catBox),lab('Name',party));
+  kids.push(lab('What was it for?',el('div',{style:'display:flex;flex-direction:column;gap:6px'},note,recent.length?noteChips:'')),el('div',{style:'display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--muted)'},'Category',catBox),lab('Name',party));
   const supWrap=lab('Supplier',sup);kids.push(supWrap);
   if(bank&&e.party)kids.push(el('label',{style:'display:flex;gap:10px;align-items:center;font-size:14px'},same,'Same tag for other untagged rows from "'+e.party+'" (and next uploads)'));
   const save=el('button',{class:'btn primary',type:'button',text:'Save',onclick:async()=>{
@@ -510,8 +537,11 @@ function mnySettings(){
     try{const j=await mnyApi('moneySaveRule',{pattern:rw.value,category_id:rc.value});j._ym=MNY.ym;MNY.data=j;toast('Rule saved');mnyDraw()}catch(e){toast(e.message)}}})));
   out.push(rp);
   if(mgrAccess)return out;
+  out.push(el('div',{class:'panel',style:'gap:8px'},el('h3',{text:'Categories (owner only)'}),el('button',{class:'btn primary',type:'button',text:'+ New category',onclick:()=>mnyCatSheet(null)}),
+    ...['B','C','D','E','F','X','A'].map(g=>{const cs=MNY.data.categories.filter(c=>c.grp===g);return cs.length?el('div',{style:'display:flex;flex-direction:column'},el('b',{style:'font-size:13px;color:var(--muted);padding:6px 0',text:MON_GRP[g]}),
+      ...cs.map(c=>el('button',{type:'button',onclick:()=>mnyCatSheet(c),style:'all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:14px'},el('span',{text:c.name}),el('span',{class:'hint',style:'margin:0',text:c.active?'Edit':'Hidden'})))):''})));
   const p=el('div',{class:'panel',style:'gap:8px'},el('h3',{text:'Monthly budget (owner only)'}),el('p',{class:'hint',style:'font-size:13px',text:'Set a limit per tag. The Summary turns red when a tag goes over.'}));
-  MNY.data.categories.filter(c=>c.kind==='out'&&!['X','T'].includes(c.grp)).forEach(c=>{
+  MNY.data.categories.filter(c=>c.kind==='out'&&c.active&&!['X','T'].includes(c.grp)).forEach(c=>{
     const i=el('input',{type:'number',value:Number(c.budget)||'',placeholder:'₹ 0',style:'width:110px;padding:8px;border-radius:10px;border:1px solid var(--line);font:15px var(--f-body);background:var(--surface);color:var(--ink)'});i.inputMode='numeric';
     i.onchange=async()=>{try{const j=await mnyApi('moneySaveCategory',{category:{id:c.id,budget:Number(i.value)||0}});j._ym=MNY.ym;MNY.data=j;toast('Budget saved')}catch(e){toast(e.message)}};
     p.append(el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px'},el('span',{text:c.grp+' · '+c.name}),i))});

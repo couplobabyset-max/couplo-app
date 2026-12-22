@@ -115,7 +115,9 @@ button{cursor:pointer}
 const API='https://ikogfuvgtsxqaqhveujo.supabase.co/functions/v1/stock-api';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const CATS=['Premium','Hand work','Affordable','T-shirt','Codset','Skirt','Accessory','Packing'];
+const BASE_CATS=['Premium','Hand work','Affordable','T-shirt','Codset','Skirt','Accessory','Packing'];
+let CATS=BASE_CATS.slice();   /* plus any category typed on an item */
+const fixCats=()=>{CATS=[...BASE_CATS,...[...new Set(items.map(i=>i.category).filter(c=>c&&!BASE_CATS.includes(c)))].sort()]};
 let token=sessionStorage.getItem('stk_t')||'', me=null, items=[], suppliers=[], view='home', supFilter='', catFilter='', q='', edits={}, mode='owner', idleT;
 
 async function call(action,data){
@@ -162,11 +164,11 @@ const pkI=(i,n)=>i&&i.unit==='g'?((n||0)/1000).toFixed(2).replace(/\.?0+$/,'')+'
 const pk=n=>{n=n||0;const p=Math.floor(n/PK),r=n%PK;return p?`${p} packet${p>1?'s':''}${r?' + '+r+' loose':''}`:`${n} loose`};
 function lowState(i){const t=avail(i);if(t<=0)return 'zero';if((i.min_storage||0)+(i.min_production||0)>0&&t<=(i.min_storage||0)+(i.min_production||0))return 'low';return ''}
 function filtered(){const s=q.toLowerCase();return items.filter(i=>i.active&&(!supFilter||i.supplier_id===supFilter)&&(!catFilter||i.category===catFilter)&&(!s||label(i).toLowerCase().includes(s)||(i.supplier||'').toLowerCase().includes(s)||(i.box||'').toLowerCase()===s||(i.prod_box||'').toLowerCase()===s))}
-function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on':''}" data-c="">All</button>${CATS.map(c=>`<button class="chip ${catFilter===c?'on':''}" data-c="${c}">${c}</button>`).join('')}</div>`}
+function chips(){return `<div class="chips"><button class="chip ${!catFilter?'on':''}" data-c="">All</button>${CATS.map(c=>`<button class="chip ${catFilter===c?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}
 function bindChips(){document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{catFilter=b.dataset.c;render()})}
 
 /* ---------- views ---------- */
-function render(){({home:vHome,count:vCount,items:vItems,buy:vBuy,open:vOpen})[view]();saveBar()}
+function render(){fixCats();({home:vHome,count:vCount,items:vItems,buy:vBuy,open:vOpen})[view]();saveBar()}
 
 function vHome(){
   const act=items.filter(i=>i.active&&i.category!=='Packing');
@@ -212,7 +214,7 @@ async function vOpen(){
   $('#view').innerHTML=`<button class="btn" id="opB">‹ Back</button>
    <h2 style="margin:14px 0 4px">Opening stock</h2>
    <p class="lbl" style="margin:0 0 10px">Type how many you have <b>right now</b>. Orders dispatched after you save are taken off by themselves. If you have none, leave it empty.</p>
-   ${CATS.map(c=>[c,list.filter(i=>i.category===c)]).filter(g=>g[1].length).map(([c,its])=>`<div class="sec">${c}</div><div class="card">${its.map(i=>`<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>${kg(i)?'in kg':esc(i.supplier||'')}${tot(i)<0?` · ${kg(i)?pkI(i,-tot(i)):-tot(i)} already used`:''}</span></div>
+   ${CATS.map(c=>[c,list.filter(i=>i.category===c)]).filter(g=>g[1].length).map(([c,its])=>`<div class="sec">${esc(c)}</div><div class="card">${its.map(i=>`<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>${kg(i)?'in kg':esc(i.supplier||'')}${tot(i)<0?` · ${kg(i)?pkI(i,-tot(i)):-tot(i)} already used`:''}</span></div>
      <div class="numcol">${inp(i,'storage')}<div>Storage</div></div><div class="numcol">${inp(i,'production')}<div>Prod.</div></div></div>`).join('')}</div>`).join('')||'<div class="card">Every item has its opening stock ✓</div>'}
    ${list.length?'<button class="btn pri full" style="margin-top:14px" id="opS">Save opening stock</button>':''}
    ${me.role==='owner'?'<button class="btn full" style="margin-top:10px" id="opA">+ New item</button>':''}
@@ -238,7 +240,7 @@ function vCount(){
    <input class="search" id="q" placeholder="Search item, supplier or box (S-4)" value="${esc(q)}">
    ${chips()}
    <p class="lbl" style="margin:0 0 8px">Type what you counted. Leave a box as it is if it didn't change.</p>
-   ${groups.map(([c,its])=>`<div class="sec">${c}</div><div class="card">${its.map(i=>{const e=edits[i.id]||{};return `<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>
+   ${groups.map(([c,its])=>`<div class="sec">${esc(c)}</div><div class="card">${its.map(i=>{const e=edits[i.id]||{};return `<div class="row"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>
      <div class="numcol"><input class="num ${e.storage!==undefined?'ch':''}" inputmode="numeric" pattern="[0-9]*" data-id="${i.id}" data-l="storage" value="${e.storage??(i.storage||0)}"><div>Storage</div></div>
      <div class="numcol"><input class="num ${e.production!==undefined?'ch':''}" inputmode="numeric" pattern="[0-9]*" data-id="${i.id}" data-l="production" value="${e.production??(i.production||0)}"><div>Prod.</div></div></div>`}).join('')}</div>`).join('')}
    ${list.length?'':'<p class="lbl">Nothing found.</p>'}<div style="height:70px"></div>`;
@@ -304,7 +306,8 @@ function editItem(i){
   sheet(`<h2>${i.id?'Edit item':'New item'}</h2><div style="height:12px"></div>
    <label class="field"><span>Name</span><input id="eN" value="${esc(i.name||'')}"></label>
    <div class="grid2"><label class="field"><span>Size</span><input id="eS" value="${esc(i.size||'')}"></label>
-   <label class="field"><span>Category</span><select id="eC">${CATS.map(c=>`<option ${c===i.category?'selected':''}>${c}</option>`).join('')}</select></label></div>
+   <label class="field"><span>Category</span><select id="eC">${CATS.map(c=>`<option ${c===i.category?'selected':''}>${esc(c)}</option>`).join('')}<option value="__new">+ New category…</option></select></label></div>
+   <label class="field" id="eCNw" hidden><span>New category name</span><input id="eCN" maxlength="30"></label>
    <label class="field"><span>Supplier</span><select id="eSu">${suppliers.map(s=>`<option value="${s.id}" ${s.id===i.supplier_id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
    <div class="grid2"><label class="field"><span>Purchase rate ₹</span><input id="eR" inputmode="decimal" value="${i.purchase_rate??''}"></label>
    <label class="field"><span>Low alert at (pcs)</span><input id="eM" inputmode="numeric" value="${(i.min_storage||0)+(i.min_production||0)||''}"></label></div>
@@ -314,9 +317,12 @@ function editItem(i){
    <label class="field"><span>Note</span><input id="eNo" value="${esc(i.note||'')}"></label>
    ${i.id?`<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" id="eA" ${i.active?'checked':''}> In use</label>`:''}
    <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="eGo">Save</button></div>`);
+  $('#eC').onchange=()=>{const n=$('#eC').value==='__new';$('#eCNw').hidden=!n;if(n)$('#eCN').focus()};
   $('#eGo').onclick=async()=>{
+    let cat=$('#eC').value;
+    if(cat==='__new'){cat=$('#eCN').value.trim().replace(/\s+/g,' ');if(!cat){toast('Type the new category name');return}cat=CATS.find(c=>c.toLowerCase()===cat.toLowerCase())||cat}
     $('#eGo').disabled=true;
-    try{const j=await call('saveItem',{item:{id:i.id,name:$('#eN').value,size:$('#eS').value,category:$('#eC').value,supplier_id:$('#eSu').value,purchase_rate:$('#eR').value,min_storage:+$('#eM').value||0,min_production:0,note:$('#eNo').value,...($('#ePO')?{per_order:$('#ePO').value}:{}),box:$('#eB').value,prod_box:$('#eP').value,sort:i.sort,active:i.id?$('#eA').checked:true}});
+    try{const j=await call('saveItem',{item:{id:i.id,name:$('#eN').value,size:$('#eS').value,category:cat,supplier_id:$('#eSu').value,purchase_rate:$('#eR').value,min_storage:+$('#eM').value||0,min_production:0,note:$('#eNo').value,...($('#ePO')?{per_order:$('#ePO').value}:{}),box:$('#eB').value,prod_box:$('#eP').value,sort:i.sort,active:i.id?$('#eA').checked:true}});
       items=j.items;closeSheet();toast('Saved');render()}
     catch(e){toast(e.message);$('#eGo').disabled=false}
   };
@@ -493,7 +499,7 @@ function labelsSheet(){
    <div class="card" style="margin-bottom:10px"><b>Box labels</b><p class="lbl" style="margin:4px 0 10px">One big label per box, with what goes inside. 2 per A4 page.</p>
    <button class="btn pri full" id="pBox">Print ${boxes.length} box labels</button></div>
    <div class="card"><b>Packet labels</b><p class="lbl" style="margin:4px 0 10px">Small label for each 10-piece packet. For the A4 sticker sheet with 65 labels (5 × 13, 38 × 21 mm).</p>
-   <label class="field"><span>Which items</span><select id="pCat"><option value="">All items</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+   <label class="field"><span>Which items</span><select id="pCat"><option value="">All items</option>${CATS.map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
    <div class="grid2"><label class="field"><span>Copies of each</span><input id="pCopies" inputmode="numeric" value="1"></label>
    <label class="field"><span>Start at label no.</span><input id="pStart" inputmode="numeric" value="1"></label></div>
    <p class="lbl" style="margin:-4px 0 10px">Half-used sheet? Put the number of the first empty label (counting left to right, 1–65).</p>
