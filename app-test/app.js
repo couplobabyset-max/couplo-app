@@ -4815,7 +4815,6 @@ function productPicker(ctx){
   return box;
 }
 /* ===== Couplo Money block END ===== */
-window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,invoicePng,shareInvoice,setProducts:v=>{products=v},setMgr:v=>{mgrAccess=v},setPin:v=>{adminPin=v}};
 /* ===== Couplo Target Plan START (tools/target-addon.js, put in by tools/add-target.py) ===== */
 /* 🎯 Target Plan (owner only): the month's target broken into weeks and days — orders, leads, follow-ups, ad budget, engagement.
    What is left is spread again every morning. Orders over working days (no Sundays / holidays), leads and ads over all days.
@@ -5171,4 +5170,5 @@ function cashOpening(){
   return box;
 }
 /* ===== Couplo Target Plan END ===== */
+window.__stockTest={orderForm,viewStock,stockBanner,viewMoney,parseStatement,invoicePng,shareInvoice,setProducts:v=>{products=v},setMgr:v=>{mgrAccess=v},setPin:v=>{adminPin=v}};
 })();
