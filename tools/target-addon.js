@@ -4,10 +4,12 @@
    Order target: Arena settings. Conversion, order value and cost per lead: the app's own last 30 days, or the owner's own numbers. */
 /* what each ₹100 of ad spend brought: Meta "print and trend", the three WhatsApp campaigns, 28 days till 22 Dec 2026 */
 const TP_META={views:4030,eng:716,clicks:25};
-let tpSpan='day';
+let tpSpan='day',tpView='plan';
 const tpCfg=()=>{let c={};try{c=JSON.parse(LS.get('targetPlan')||'{}')||{}}catch(e){}return c};
 function viewPlan(){
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
+  const tabs=el('div',{class:'seg',role:'group','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
+  if(tpView!=='plan')return[tabs,tpMore(tpView)];
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},H('Target Plan'),el('div',{class:'hint',text:'Working it out…'})));
   const shift=(ds,n)=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
   (async()=>{try{
@@ -15,10 +17,10 @@ function viewPlan(){
     const[A,P,C]=await Promise.all([call('arenaAdmin',{adminPin,day:m===td.slice(0,7)?td:ymd(monthDates(m).slice(-1)[0]),period:'month'}),
       rpCache[pm]||call('month',{adminPin,month:pm}).then(j=>rpCache[pm]=j),
       m===td.slice(0,7)?call('contentMonth',{adminPin,month:m}).catch(()=>null):null]);
-    if(m!==adminMonth||adminView!=='plan')return;
+    if(m!==adminMonth||adminView!=='plan'||tpView!=='plan')return;
     tpDraw(box,m,td,A,P,C,shift);
   }catch(e){box.replaceChildren(el('div',{class:'panel'},H('Target Plan'),el('div',{class:'hint',text:'Could not work it out: '+e.message})))}})();
-  return[box];
+  return[tabs,box];
 }
 function tpDraw(box,m,td,A,P,C,shift){
   const cfg=tpCfg(),save=o=>{LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),o)));tpDraw(box,m,td,A,P,C,shift)};
@@ -128,5 +130,226 @@ function tpDraw(box,m,td,A,P,C,shift){
       el('button',{class:'btn',type:'button',text:'Change order target (Arena)',onclick:()=>{adminView='arena';renderAdmin()}})),
     el('p',{class:'hint',text:'Views, engagements and clicks: every ₹100 on your WhatsApp ads brought about '+num(TP_META.views)+' views, '+TP_META.eng+' engagements and '+TP_META.clicks+' clicks (Meta, 28 days till 22 Dec 2026). They are estimates. Orders with no CRM lead also count in the conversion. A lead often orders 2–3 days later, so bring leads early.'})));
   box.replaceChildren(...parts);
+}
+/* 📖 Last month (what happened, why, what to do now) and 👥 Sales staff (orders against leads, weak spot, next step).
+   Plain rules on the app's own numbers, no AI. Staff: the app shows facts and a next step; the owner decides. */
+function tpMore(kind){
+  const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},el('div',{class:'hint',text:'Reading the last months…'})));
+  const pm=x=>{const d=new Date(x+'-01T12:00:00');d.setMonth(d.getMonth()-1);return ymOf(d)},nowM=todayStr.slice(0,7),ref=adminMonth<nowM?adminMonth:pm(nowM);
+  (async()=>{try{
+    const ms=kind==='past'?[nowM,ref,pm(ref),pm(pm(ref)),pm(pm(pm(ref))),pm(pm(pm(pm(ref))))]:[nowM,pm(nowM),pm(pm(nowM)),pm(pm(pm(nowM)))];
+    const[A]=await Promise.all([call('arenaAdmin',{adminPin,day:todayStr,period:'month'}),...ms.map(x=>rpCache[x]||call('month',{adminPin,month:x}).then(j=>rpCache[x]=j))]);
+    if(adminView!=='plan'||tpView!==kind)return;
+    box.replaceChildren(...(kind==='past'?tpPast(ms,A):tpStaff(ms,A)).filter(Boolean));
+  }catch(e){box.replaceChildren(el('div',{class:'panel'},el('div',{class:'hint',text:'Could not load: '+e.message})))}})();
+  return box;
+}
+const tpU={f1:x=>Math.round(x*10)/10,num:x=>Math.round(x).toLocaleString('en-IN'),sum:(a,f)=>a.reduce((t,x)=>t+(+f(x)||0),0),
+  kpi:(v,l,sub)=>el('div',{class:'kpi'},el('span',{text:l}),el('b',{class:'mono',text:String(v)}),sub?el('small',{text:sub}):null),
+  li:(icon,t,sub)=>el('div',{style:'display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)'},el('span',{style:'font-size:18px;line-height:1.3',text:icon}),el('div',{style:'min-width:0'},el('div',{style:'font-weight:600',text:t}),sub?el('div',{class:'hint',style:'margin:0',text:sub}):null)),
+  tbl:(head,rows)=>el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...head.map(t=>el('th',{text:t})))),el('tbody',{},...rows.map(r=>el('tr',{},...r.map((c,i)=>i?el('td',{class:'mono',text:String(c)}):el('th',{text:String(c)})))))))};
+function tpPast(ms,A){
+  const{f1,num,sum,kpi,li,tbl}=tpU,[nowM,ref,p1]=ms,td=todayStr,nm=id=>unlockReqsName(id);
+  const stat=(x,to)=>{const j=rpCache[x],ok=r=>!to||r.date<=to,ds=monthDates(x).map(ymd).filter(d=>(!to||d<=to)&&d<td),O=(j.orders||[]).filter(ok),L=sum((j.sales||[]).filter(ok),r=>r.leads),Sp=sum((j.adspend||[]).filter(ok),r=>r.amount),Am=sum(O,o=>o.amount),wd=ds.filter(d=>!isHoliday(d));
+    return{x,ds,wd,O,o:O.length,L,Sp,Am,conv:L?O.length/L:0,aov:O.length?Am/O.length:0,cpl:L?Sp/L:0,day:wd.length?O.length/wd.length:0}};
+  const R=stat(ref),Q=stat(p1),hist=ms.slice(1).map(x=>stat(x)).filter(s=>s.o),tgt=A.team.monthTarget,short=Math.max(0,tgt-R.o),pct=x=>f1(x*100)+'%';
+  if(!R.o)return[el('div',{class:'panel'},el('h3',{text:'📖 '+monFull(ref)}),el('div',{class:'empty',text:'No orders of this month are in the app.'}))];
+  const out=[];
+  out.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'📖 '+monFull(ref)+' · what happened'}),
+    el('b',{class:'mono',style:'font-size:22px',text:R.o+' / '+tgt+' orders'}),bar(R.o,tgt,short?'var(--c-aff)':'var(--ok)'),
+    el('p',{style:'margin:0;font-weight:600;color:var('+(short?'--warn':'--ok')+')',text:short?'⚠️ '+short+' orders short of the target.':'🏆 Target reached.'}),
+    el('div',{class:'kpis'},kpi(rs(R.Am),'Sales',rs(R.aov)+' an order'),kpi(num(R.L),'Leads',R.L?pct(R.conv)+' became orders':''),kpi(rs(R.Sp),'Ad spend',R.L?rs(R.cpl)+' a lead':''),kpi(f1(R.day),'Orders a day','working days')),
+    el('p',{class:'hint',style:'margin:0',text:'Measured against the target set in Arena today ('+tgt+'). Old targets are not kept in the app.'})));
+  /* ---- why ---- */
+  const why=[],add=(w,icon,t,sub,fix)=>why.push({w,icon,t,sub,fix});
+  if(short&&R.L){const nl=Math.ceil(tgt/R.conv);add(1e6,'🧮','The target needed '+num(nl)+' leads, '+num(R.L)+' came','Or, with those '+num(R.L)+' leads, '+pct(tgt/R.L)+' had to become orders. It was '+pct(R.conv)+'.')}
+  if(Q.o&&Q.L&&R.L){const dl=Math.round((R.L-Q.L)*Q.conv),dc=Math.round((R.conv-Q.conv)*R.L);
+    if(dl<0)add(-dl,'💬','Fewer leads than '+monFull(p1)+' cost about '+(-dl)+' orders',num(Q.L)+' → '+num(R.L)+' leads','Leads: keep at least '+num(Q.L/Q.ds.length)+' a day, as in '+monFull(p1)+'.');
+    if(dc<0)add(-dc,'📉','Lower conversion than '+monFull(p1)+' cost about '+(-dc)+' orders',pct(Q.conv)+' → '+pct(R.conv),'Conversion: bring it back to '+pct(Q.conv)+'. Check that every lead gets its 1st, 2nd (WhatsApp) and 3rd (call) follow-up.');
+    if(dl>0||dc>0)add(0.5,'👍','What went better than '+monFull(p1),[dl>0?'more leads (about +'+dl+' orders)':'',dc>0?'better conversion (about +'+dc+' orders)':''].filter(Boolean).join(', '))}
+  const cnt=(S,d)=>S.O.filter(o=>o.date===d).length,low=R.wd.filter(d=>cnt(R,d)<R.day/2),lost=Math.round(sum(low,d=>R.day-cnt(R,d)));
+  if(low.length&&lost)add(lost,'🕳️',low.length+' very slow working days, about '+lost+' orders lost',low.map(d=>dm(d)+' ('+cnt(R,d)+')').join(', '),'Slow days: check the count at 3 PM. If it is under half of the day\'s need, the team goes back to old leads the same day.');
+  const noAd=R.ds.filter(d=>!sum((rpCache[ref].adspend||[]).filter(r=>r.date===d),r=>r.amount));
+  if(R.Sp&&noAd.length){const l=Math.round(noAd.length*R.day*R.wd.length/R.ds.length);add(l*.5,'⛔',noAd.length+' days with no ad spend',noAd.slice(0,8).map(dm).join(', ')+(noAd.length>8?'…':''),'Ads: no day without ads. Check the Meta balance every Saturday.')}
+  const mon=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-((x.getDay()+6)%7));return ymd(x)},wk=[...new Set(R.ds.map(mon))].map(w=>{const d=R.ds.filter(z=>mon(z)===w),k=d.filter(z=>!isHoliday(z)).length,n=sum(d,z=>cnt(R,z)),l=sum((rpCache[ref].sales||[]).filter(r=>d.includes(r.date)),r=>r.leads);return{d,k,n,l,a:k?n/k:0}}),fw=wk.filter(w=>w.k>=3),bad=fw.slice().sort((a,b)=>a.a-b.a)[0],good=fw.slice().sort((a,b)=>b.a-a.a)[0],wn=w=>+w.d[0].slice(8)+'–'+(+w.d[w.d.length-1].slice(8));
+  if(bad&&good&&good.a>bad.a*1.3)add(Math.round((R.day-bad.a)*bad.k),'📆','Weakest week: '+wn(bad)+' ('+f1(bad.a)+' orders a day)','Best week: '+wn(good)+' ('+f1(good.a)+' a day). Leads: '+num(bad.l)+' against '+num(good.l)+'.','Best week as the model: see which ad, content and offer ran on '+wn(good)+' '+monFull(ref)+' and use it again.');
+  const per=A.board.filter(r=>r.section==='Sales').map(r=>({n:r.name,g:r.target-R.O.filter(o=>o.staffId===r.id).length,c:R.O.filter(o=>o.staffId===r.id).length,t:r.target})).filter(x=>x.g>0).sort((a,b)=>b.g-a.g);
+  if(per.length)add(2,'👥','Orders short, person by person',per.map(x=>x.n+' '+x.c+'/'+x.t).join(' · ')+'. Someone who joined late or gets few leads will also show here; see 👥 Sales staff.');
+  why.sort((a,b)=>b.w-a.w);
+  out.push(el('div',{class:'panel'},el('h3',{text:short?'❓ Why the target was missed':'🔍 What stood out'}),el('div',{},...(why.length?why.map(x=>li(x.icon,x.t,x.sub)):[li('✅','Nothing unusual in the numbers')]))));
+  /* ---- this month: against the same days, and what to do ---- */
+  if(ref!==nowM&&+td.slice(8)>1&&ms[1]===ref&&adminMonth===nowM){
+    const y=ymd(new Date(new Date(td+'T12:00:00')-864e5)),N=stat(nowM,y),last=monthDates(ref).length,S=stat(ref,ref+'-'+pad2(Math.min(last,+y.slice(8)))),d=N.o-S.o;
+    const wl=monthDates(nowM).map(ymd).filter(z=>z>=td&&!isHoliday(z)).length,beat=Math.max(0,R.o+1-N.o),todo=why.filter(x=>x.fix).slice(0,4);
+    out.push(el('div',{class:'panel'},el('h3',{text:'🚀 This month: how to beat '+monFull(ref)}),
+      tbl(['1–'+(+y.slice(8)),MON[+ref.slice(5)-1],MON[+nowM.slice(5)-1]],[['Orders',S.o,N.o],['Leads',num(S.L),num(N.L)],['Conversion',S.L?pct(S.conv):'—',N.L?pct(N.conv):'—'],['Sales',rs(S.Am),rs(N.Am)],['Ad spend',rs(S.Sp),rs(N.Sp)],['An order',rs(S.aov),rs(N.aov)]]),
+      el('p',{style:'margin:0;font-weight:600;color:var('+(d>=0?'--ok':'--warn')+')',text:d>=0?'▲ '+d+' orders ahead of the same days last month.':'▼ '+(-d)+' orders behind the same days last month.'}),
+      el('div',{},li('🎯',beat?'To beat '+R.o+' orders: '+beat+' more, '+f1(beat/Math.max(1,wl))+' a working day':'Last month is already beaten ('+N.o+' against '+R.o+')',N.conv&&beat?'That is about '+num(beat/N.conv)+' more leads at this month\'s '+pct(N.conv)+' conversion.':''),
+        ...todo.map(x=>li('👉',x.fix,'')))))}
+  /* ---- every month: up or down, and why (each against the month before it) ---- */
+  if(hist.length>1){const rows=hist.slice().reverse(),N=x=>MON[+x.slice(5)-1],real=x=>x.L>=x.o,S=x=>new Set(x.O.map(o=>o.staffId)).size,pr=x=>x.O.filter(o=>o.type!=='affordable').length/x.o;
+    const cause=(s,q)=>{const c=[],p=(w,t)=>c.push({w,t});
+      if(real(s)&&real(q)){const dl=Math.round((s.L-q.L)*q.conv),dc=Math.round((s.conv-q.conv)*s.L);
+        p(dl,'Leads '+num(q.L)+' → '+num(s.L)+' (about '+(dl>=0?'+':'')+dl+' orders)');p(dc,'Conversion '+pct(q.conv)+' → '+pct(s.conv)+' (about '+(dc>=0?'+':'')+dc+' orders)')}
+      if(s.Sp&&q.Sp&&Math.abs(s.Sp/q.Sp-1)>.1)p(Math.sign(s.Sp-q.Sp)*3,'Ad spend '+rs(q.Sp)+' → '+rs(s.Sp));
+      if(s.wd.length!==q.wd.length)p(Math.round((s.wd.length-q.wd.length)*q.day),'Working days '+q.wd.length+' → '+s.wd.length);
+      if(S(s)!==S(q))p(Math.sign(S(s)-S(q))*2,'People taking orders '+S(q)+' → '+S(s));
+      if(Math.abs(s.aov/q.aov-1)>.05)p(Math.sign(s.aov-q.aov),'An order '+rs(q.aov)+' → '+rs(s.aov)+' (changes sales, not the order count)');
+      if(Math.abs(pr(s)-pr(q))>.08)p(Math.sign(pr(s)-pr(q))*.5,'Premium share '+pct(pr(q))+' → '+pct(pr(s)));
+      return c.sort((a,b)=>Math.abs(b.w)-Math.abs(a.w))};
+    const top=hist.slice().sort((a,b)=>b.o-a.o)[0],lo=hist.slice().sort((a,b)=>a.o-b.o)[0];
+    out.push(el('div',{class:'panel'},el('h3',{text:'🏅 Best and weakest month'}),
+      el('div',{class:'kpis'},kpi(monFull(top.x),'Best',top.o+' orders · '+rs(top.Am)),kpi(monFull(lo.x),'Weakest',lo.o+' orders · '+rs(lo.Am))),
+      top!==lo?el('div',{},el('b',{text:'What '+N(top.x)+' had that '+N(lo.x)+' did not'}),el('ul',{style:'margin:6px 0 0;padding-left:20px'},...cause(top,lo).filter(c=>c.w>0).slice(0,5).map(c=>el('li',{text:c.t})))):null));
+    out.push(el('div',{class:'panel'},el('h3',{text:'📚 Month by month: up or down, and why'}),
+      el('div',{class:'scroll chartscroll'},targetChart(rows.map(s=>({label:N(s.x),v:s.o,on:s===top,tip:monFull(s.x)+': '+s.o+' orders'})),tgt)),
+      ...rows.slice(1).map((s,i)=>{const q=rows[i],d=s.o-q.o,c=cause(s,q),same=c.filter(x=>x.w*d>0),other=c.filter(x=>x.w*d<=0);
+        return el('div',{style:'border-top:1px solid var(--line);padding:9px 0'},el('b',{style:'color:var('+(d>=0?'--ok':'--warn')+')',text:monFull(s.x)+': '+s.o+' orders · '+(d>=0?'▲ ':'▼ ')+Math.abs(d)+(d>=0?' more than ':' fewer than ')+N(q.x)}),
+          same.length?el('div',{style:'margin-top:4px;font-size:14px',text:(d>=0?'Why it went up: ':'Why it went down: ')+same.slice(0,3).map(x=>x.t).join(' · ')}):null,
+          other.length?el('div',{class:'hint',style:'margin:2px 0 0',text:(d>=0?'What held it back: ':'What still went well: ')+other.slice(0,3).map(x=>x.t).join(' · ')}):null,
+          !c.length?el('div',{class:'hint',style:'margin:2px 0 0',text:'The numbers in the app do not show a clear reason.'}):null,
+          !(real(s)&&real(q))?el('div',{class:'hint',style:'margin:2px 0 0',text:'Leads were not fully recorded in one of these months, so leads and conversion are left out.'}):null)}),
+      tbl(['Month','Orders','Leads','Conversion','Sales','Ad spend','An order'],rows.map(s=>[N(s.x),s.o,num(s.L),real(s)?pct(s.conv):'—',rs(s.Am),rs(s.Sp),rs(s.aov)]))))}
+  out.push(el('div',{class:'panel'},el('h3',{text:'📆 '+monFull(ref)+' week by week'}),tbl(['Week','Orders','A day','Leads'],wk.map(w=>[wn(w),w.n,f1(w.a),num(w.l)])),
+    el('p',{class:'hint',style:'margin:0',text:'The reasons come from the numbers in this app. Price, product and season reasons are not in the numbers: ask the sales team. "Cost about" figures are estimates and can overlap, so do not add them up.'})));
+  return out;
+}
+function tpStaff(ms,A){
+  const{f1,num,sum,kpi,li}=tpU,td=todayStr,cat=k=>ms.flatMap(x=>rpCache[x][k]||[]),O=cat('orders'),L=cat('sales'),AT=cat('att'),SP=cat('adspend');
+  const sh=(n)=>{const d=new Date(td+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)},w1=[sh(-30),sh(-1)],w0=[sh(-60),sh(-31)],inW=w=>r=>r.date>=w[0]&&r.date<=w[1];
+  const T0=(A.board.find(r=>r.section==='Sales')||{target:100}).target,bd=A.board.filter(r=>r.section==='Sales');
+  /* also sales people who are not on check-in (e.g. work outside) */
+  const list=bd.filter(r=>!staffGone(staff.find(s=>s.id===r.id)||{},td.slice(0,7))).concat(staff.filter(s=>s.sales&&!bd.some(r=>r.id===s.id)&&!staffGone(s,td.slice(0,7))).map(s=>({id:s.id,name:s.name,section:'Sales',target:T0}))),ids=new Set(list.map(r=>r.id)),cfg=tpCfg(),pc=x=>f1(x*100)+'%';
+  const dl={};L.forEach(r=>{if(ids.has(r.staffId))dl[r.date]=(dl[r.date]||0)+(+r.leads||0)});
+  const attDays=new Set(AT.map(r=>r.date));
+  const calc=(id,w,seen)=>{const o=O.filter(x=>x.staffId===id).filter(inW(w)),l=L.filter(x=>x.staffId===id).filter(inW(w)),n=o.length,ld=sum(l,x=>x.leads),am=sum(o,x=>x.amount),od={};o.forEach(x=>od[x.date]=(od[x.date]||0)+1);
+    let work=0,off=0,zero=0;for(let d=w[0];d<=w[1];){if(d>=seen&&!isHoliday(d)&&attDays.has(d)){const a=AT.find(x=>x.staffId===id&&x.date===d),here=od[d]||(a&&(a.in||a.status==='wfh'));if(here){work++;if(!od[d])zero++}else off++}const z=new Date(d+'T12:00:00');z.setDate(z.getDate()+1);d=ymd(z)}
+    const ad=sum(SP.filter(inW(w)),s=>dl[s.date]?(+s.amount||0)*sum(l.filter(x=>x.date===s.date),x=>x.leads)/dl[s.date]:0)*(1+GST_RATE);
+    return{n,ld,am,work,off,zero,ad,conv:ld>=30?n/ld:null,aov:n?am/n:0,prem:n?o.filter(x=>x.type!=='affordable').length/n:0,ret:o.filter(x=>x.codStatus==='returned').length}};
+  const P=list.map(r=>{const s=staff.find(x=>x.id===r.id)||{},seen=O.concat(AT).filter(x=>x.staffId===r.id&&(x.in||x.orderNo!=null)).map(x=>x.date).sort()[0]||td,a=calc(r.id,w1,seen),b=calc(r.id,w0,seen);return{r,s,a,b,seen,days:Math.round((new Date(td)-new Date(seen))/864e5)}});
+  const lp=P.filter(p=>p.a.ld>=30),tL=sum(lp,p=>p.a.ld),tC=tL?sum(lp,p=>p.a.n)/tL:0,aL=lp.length?tL/lp.length:0,tN=sum(P,p=>p.a.n),tAov=tN?sum(P,p=>p.a.am)/tN:0,tPrem=tN?sum(P,p=>p.a.prem*p.a.n)/tN:0,best=lp.slice().sort((x,y)=>y.a.conv-x.a.conv)[0],mg=+cfg.cost||0;
+  const HOW={
+    conv:p=>['Turning leads into orders','Training: sit together with 5 of this person\'s lost chats'+(best&&best!==p?' and 5 good chats of '+best.r.name:'')+'. Practise: ask the baby\'s age and the date needed, send 2 fitting photos, then ask for the order. Check the 3 follow-ups on every lead.'],
+    off:()=>['Days away from work','Talk about the reason first. Training does not fix this.'],
+    leads:()=>['Too few leads given','Not the person\'s fault. Give the same number of leads as the others before judging.'],
+    aov:()=>['Smaller orders than the others','Training: show premium first, then offer bows, hair band and leg socks on every order.'],
+    zero:()=>['Many days with no order','Every day at 3 PM: go back to leads of the last 3 days if there is no order yet.'],
+    ret:()=>['COD parcels coming back','Training: confirm address, amount and date by phone before sending COD.']};
+  const cards=P.map(p=>{const{a,b,r,s}=p,t=r.target||1,g=a.n/t,g0=b.n/t,org=a.ld<30,fair=!org&&a.ld>=aL*.6;
+    const weak=[];
+    if(a.conv!=null&&a.conv<tC*.85)weak.push(['conv',(tC-a.conv)*a.ld,pc(a.conv)+' of leads became orders, team '+pc(tC)]);
+    if(a.off>=4)weak.push(['off',a.off*a.n/Math.max(1,a.work),a.off+' working days away']);
+    if(!org&&a.ld<aL*.6)weak.push(['leads',(aL-a.ld)*(a.conv||tC),num(a.ld)+' leads, others about '+num(aL)]);
+    if(a.n>=5&&a.aov<tAov*.88)weak.push(['aov',(tAov-a.aov)*a.n/Math.max(1,tAov),rs(a.aov)+' an order, team '+rs(tAov)+' · premium '+pc(a.prem)+', team '+pc(tPrem)]);
+    if(a.work>=10&&a.zero/a.work>.25)weak.push(['zero',a.zero*.5,a.zero+' of '+a.work+' days worked had no order']);
+    if(a.ret>=3)weak.push(['ret',a.ret,a.ret+' COD orders returned']);
+    weak.sort((x,y)=>y[1]-x[1]);
+    const st=p.days<45?'new':g>=1?'star':g>=.75?'good':!fair||a.work<12&&attDays.size?'wait':g<.5&&g0<.5&&p.days>=60&&(b.work>=12||!attDays.size)&&b.ld>=30?'review':'train';
+    const S={new:['🆕','New: too early to judge','--c-one',5],star:['⭐','Doing very well','--ok',4],good:['✅','Good','--ok',3],wait:['⏸️','Cannot judge fairly yet','--off',2],train:['🟡','Needs training','--warn',1],review:['🔴','Your decision needed','#b42318',0]}[st],col=S[2][0]==='#'?S[2]:'var('+S[2]+')';
+    const next={new:'Started '+p.days+' days ago in the app. Teach the product, prices and follow-up steps. Judge after 45 days.',
+      star:'Keep this person. '+(a.n>t?(a.n-t)+' orders above the target in 30 days: agree an extra amount for each order above it. ':'')+'Say it in front of the team, and let this person train the others.',
+      good:Math.ceil(t-a.n)+' orders away from the full target. The weekly prize and one clear goal can take this person there.',
+      wait:org?'Works with own customers, without ad leads, so the same target is not a fair measure. Agree a separate order target for this person.':!fair?'Give fair leads for 30 days, then look again.':'Only '+a.work+' days worked in these 30 days. Look again after a full month.',
+      train:(weak.length?'Train on the weak spot below':'Same strengths as the team, only fewer orders: more leads or quicker follow-up')+', set a goal of '+Math.ceil(a.n*1.25)+' orders for the next 30 days, and check every week.',
+      review:'Under half of the target for 60 days with fair leads. First talk and hear the reason. Then give a written 30-day plan: training, fair leads, a goal of '+Math.ceil(t*.6)+' orders, a check every week. If the goal is missed after that, deciding to stop is fair. Check the agreement and notice period before that.'};
+    const sal=+s.salary||0,cost=sal+a.ad,left=mg?a.am*(1-mg/100)-cost:null,d=a.n-b.n;
+    const full=el('details',{},el('summary',{style:'cursor:pointer;font-weight:600;padding:6px 0',text:'All numbers'}),tpU.tbl(['','Last 30 days','30 days before'],[['Orders',a.n,b.n],['Leads',num(a.ld),num(b.ld)],['Conversion',a.conv==null?'—':pc(a.conv),b.conv==null?'—':pc(b.conv)],['Sales',rs(a.am),rs(b.am)],['An order',rs(a.aov),rs(b.aov)],['Premium',pc(a.prem),pc(b.prem)],['Days worked',a.work,b.work],['Days away',a.off,b.off],['Days with no order',a.zero,b.zero],['COD returned',a.ret,b.ret],['Ads used (+GST)',rs(a.ad),rs(b.ad)]]));
+    return{k:S[3],g,name:r.name,S,node:el('div',{class:'panel',style:'border-left:5px solid '+col},el('div',{style:'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline'},el('h3',{text:r.name}),el('b',{style:'color:'+col,text:S[0]+' '+S[1]})),
+      el('div',{class:'kpis'},kpi(a.n+' / '+t,'Orders',(d>=0?'▲ '+d+' more':'▼ '+(-d)+' fewer')+' than 30 days before'),kpi(org?'—':num(a.ld),'Leads',org?'own customers, no CRM leads':a.conv!=null?pc(a.conv)+' became orders':''),
+        kpi(sal&&a.n?rs(cost/a.n):'—','Cost an order',sal?'salary + ads':'salary not set'),left!=null&&sal?kpi(rs(left),'Left for Couplo','in 30 days'):kpi(rs(a.am),'Sales',sal&&a.am?'salary + ads = '+pc(cost/a.am):'')),
+      el('div',{},li('➡️','Next step',next[st]),...weak.slice(0,2).map(w=>{const h=HOW[w[0]](p);return li('🔧',h[0]+': '+w[2],h[1])}),weak.length?null:li('👌','No weak spot against the team','')),full)}}).sort((x,y)=>x.k-y.k||x.g-y.g);
+  const ci=el('input',{id:'tp-cost',type:'number',min:'0',max:'100',inputmode:'decimal',value:cfg.cost||'',placeholder:'e.g. 50'});
+  return[el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'👥 Sales staff · last 30 days'}),el('div',{class:'hint',style:'margin:0',text:dm(w1[0])+' to '+dm(w1[1])+', compared with the 30 days before. Only you see this page.'}),
+      el('div',{},...cards.map(c=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line)'},el('b',{text:c.name}),el('span',{text:c.S[0]+' '+c.S[1]}))))),...cards.map(c=>c.node),
+    tpLeft(ms,O,L),
+    el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ See what is left for Couplo'}),el('label',{class:'f',style:'margin-top:10px',for:'tp-cost'},'Product, printing, packing and courier: % of sales',ci),
+      el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),{cost:v||''})));toast('Saved on this phone');renderAdmin()}})),
+      el('p',{class:'hint',text:'Then each person shows sales − these costs − salary − ads. Rent and other salaries are not in it.'})),
+    el('div',{class:'panel'},el('h3',{text:'How it is judged'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
+}
+/* people who left: what they did, month by month (from the months loaded), to learn from */
+function tpLeft(ms,O,L){
+  const gone=staff.filter(s=>s.sales&&staffGone(s,todayStr.slice(0,7))),mm=ms.slice().reverse();
+  const cards=gone.map(s=>{const rows=mm.map(m=>{const o=O.filter(x=>x.staffId===s.id&&x.date.slice(0,7)===m),l=tpU.sum(L.filter(x=>x.staffId===s.id&&x.date.slice(0,7)===m),x=>x.leads);return[MON[+m.slice(5)-1],o.length,tpU.num(l),l>=o.length&&l?tpU.f1(o.length/l*100)+'%':'—',rs(tpU.sum(o,x=>x.amount))]}).filter(r=>r[1]||r[2]!=='0');
+    return rows.length?el('div',{style:'border-top:1px solid var(--line);padding:10px 0'},el('b',{text:s.name+(s.left?' · last day '+dm(s.left)+'/'+s.left.slice(0,4):'')}),tpU.tbl(['Month','Orders','Leads','Conversion','Sales'],rows)):null}).filter(Boolean);
+  return cards.length?el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'📁 People who left ('+cards.length+')'}),...cards):'';
+}
+/* ---- staff who left: gone from this month's lists, kept in the months they worked ----
+   s.left = last working day (needs the new Code.gs). Without it: a sales person who is not on check-in and has no order,
+   lead or attendance in the shown month. */
+function staffGone(s,m){
+  if(!s||!m)return false;if(s.left)return s.left.slice(0,7)<m;
+  if(s.active!==false||s.id==='fida')return false;
+  const j=rpCache[m];if(!j)return true;
+  return !['orders','att'].some(k=>(j[k]||[]).some(r=>r.staffId===s.id))&&!(j.sales||[]).some(r=>r.staffId===s.id&&+r.leads>0);
+}
+function leaveSheet(s){
+  const back=!!s.left||s.active===false,d=el('input',{id:'lv-d',type:'date',value:s.left||todayStr,max:todayStr});
+  const send=async(left,btn)=>{btn.disabled=true;
+    try{await call('saveStaff',{adminPin,staff:{id:s.id,name:s.name,role:s.role,salary:s.salary,pin:s.pin||'',order:s.order,sales:s.sales,active:!left,left,email:s.email||'',access:left?[]:(s.access||[]),hours:s.hours||0,
+        ...(can('salary')?{payFixed:!!s.payFixed,fixedFrom:s.fixedFrom||'',fixedTo:left&&s.payFixed?left.slice(0,7):(left?s.fixedTo||'':''),allowHist:s.allowHist||[],allowanceName:s.allowanceName||''}:{})}});
+      closeOv();toast(left?s.name+' is marked as left':s.name+' is back');await reload();
+      if(left&&!(staff.find(x=>x.id===s.id)||{}).left)toast('Hidden. The last day and login block need the new Code.gs')}
+    catch(e){toast(e.message);btn.disabled=false}};
+  openOv(el('h2',{text:s.name+' · left Couplo'}),el('p',{text:'After this, '+s.name+' does not show in check-in, this month\'s lists or the login. All old orders, leads, attendance and salary stay for the months worked.'}),
+    el('label',{class:'f',for:'lv-d'},'Last working day',d),
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:s.left?'Save date':'Mark as left',onclick:e=>{if(!d.value){toast('Pick the last working day');return}send(d.value,e.currentTarget)}}),
+      back?el('button',{class:'btn',type:'button',text:'Working again',onclick:e=>send('',e.currentTarget)}):null,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+}
+/* ---- 🧾 Expenses: the same entries as the Money tab, in one simple page. Categories and items (words) are shared:
+   a word added here tags the matching bank rows now and in every later statement upload. ---- */
+let EXPO=new Set();
+function viewExpense(){
+  if(!MNY.ym)MNY.ym=ymOf(new Date());
+  const root=el('div',{style:'display:flex;flex-direction:column;gap:12px;max-width:760px'});MNY.root=root;mnyDraw();
+  if(!MNY.data||MNY.data._ym!==MNY.ym)mnyLoad();return[root];
+}
+function expDraw(){
+  const R=MNY.root,[y,m]=MNY.ym.split('-').map(Number),step=n=>{MNY.ym=ymOf(new Date(y,m-1+n,1));MNY.data=null;mnyDraw();mnyLoad()};
+  const head=el('div',{class:'toolbar'},el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'‹','aria-label':'Month before',disabled:MNY.ym<='2026-12',onclick:()=>step(-1)}),el('b',{style:'font-size:18px',text:MON[m-1]+' '+y}),el('button',{class:'btn',type:'button',text:'›','aria-label':'Next month',disabled:MNY.ym>=ymOf(new Date()),onclick:()=>step(1)})),
+    el('button',{class:'btn primary',type:'button',text:'+ Add expense',onclick:()=>mnyEntrySheet(null)}));
+  if(!MNY.data){R.replaceChildren(head,el('div',{class:'empty',text:MNY.busy?'Loading expenses…':(MNY.err||'Could not load')}));return}
+  const D=MNY.data,E=D.entries.filter(mnyIsExp),sum=L=>L.reduce((a,e)=>a+Number(e.amount),0),un=E.filter(e=>!e.category_id),t=ymd(new Date()),yr=MNY.ym===ymOf(new Date());
+  const kp=(l,v,s)=>el('div',{class:'kpi'},el('span',{text:l}),el('b',{class:'mono',text:v}),s?el('small',{text:s}):null);
+  const out=[head,el('div',{class:'kpis'},kp('Spent this month',rs(sum(E)),E.length+' payments'),...(yr?[kp('Today',rs(sum(E.filter(e=>e.txn_date===t))))]:[]))];
+  /* bank rows to settle: same name together, one choice for all of them */
+  if(un.length){const g={};un.forEach(e=>{const k=(e.party||e.bank_text||'').trim().toLowerCase()||'#'+e.id;(g[k]=g[k]||[]).push(e)});
+    const L=Object.values(g).sort((a,b)=>sum(b)-sum(a));
+    out.push(el('div',{class:'panel',style:'border:2px solid var(--c-aff);gap:0'},el('h3',{text:'🏷️ Pick what these were for ('+un.length+')'}),el('p',{class:'hint',style:'margin:4px 0 8px',text:'From the bank statement. One choice settles every payment to the same name, and the next uploads too.'}),
+      ...L.slice(0,12).map(v=>el('button',{type:'button',onclick:()=>mnyEntrySheet(v[0]),style:'all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)'},el('div',{style:'flex:1;min-width:0'},el('b',{style:'overflow-wrap:anywhere',text:v[0].party||(v[0].bank_text||'—').slice(0,40)}),el('div',{class:'hint',style:'margin:0',text:v.length+(v.length>1?' payments':' payment · '+dm(v[0].txn_date))})),el('b',{class:'mono',text:rs(sum(v))}),el('span',{class:'btn',style:'padding:6px 12px',text:'Pick'}))),
+      L.length>12?el('p',{class:'hint',text:'+ '+(L.length-12)+' more names after these.'}):null))}
+  const catBtn=mgrAccess?null:el('button',{class:'btn',type:'button',text:'+ New category',onclick:()=>mnyCatSheet(null)});
+  out.push(el('div',{class:'toolbar'},el('h3',{style:'margin:0;font:600 19px var(--f-display)',text:'Categories'}),el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'+ New item',onclick:()=>expItem('')}),catBtn)));
+  ['B','C','D','E','F'].forEach(gr=>{const cs=D.categories.filter(c=>c.grp===gr&&c.kind==='out'&&(c.active||E.some(e=>e.category_id===c.id)));if(!cs.length)return;
+    out.push(el('div',{class:'panel',style:'gap:0;padding:10px 14px'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:4px 0 8px'},el('b',{style:'color:var(--muted);font-size:13px',text:MON_GRP[gr]}),el('b',{class:'mono',text:rs(sum(E.filter(e=>cs.some(c=>c.id===e.category_id))))})),
+      ...cs.map(c=>{const L=E.filter(e=>e.category_id===c.id),on=EXPO.has(c.id),words=(D.rules||[]).filter(r=>r.category_id===c.id),notes=[...new Set(L.map(e=>e.note).filter(Boolean))].filter(n=>!words.some(w=>w.pattern.toLowerCase()===n.toLowerCase())).slice(0,8);
+        const chip=(txt,f)=>el('button',{type:'button',text:txt,onclick:f,style:'font:600 13px var(--f-body);padding:9px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer'});
+        return el('div',{style:'border-top:1px solid var(--line)'},el('button',{type:'button','aria-expanded':String(on),onclick:()=>{on?EXPO.delete(c.id):EXPO.add(c.id);mnyDraw()},style:'all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:12px 0;width:100%'},el('b',{text:(on?'▾ ':'▸ ')+c.name}),el('span',{class:'mono',text:L.length?rs(sum(L)):'—'})),
+          on?el('div',{style:'padding-bottom:12px;display:flex;flex-direction:column;gap:8px'},el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'},...words.map(w=>chip(w.pattern,()=>mnyEntrySheet(null,{cat:c.id,note:w.pattern}))),...notes.map(n=>chip(n,()=>mnyEntrySheet(null,{cat:c.id,note:n}))),chip('+ Item',()=>expItem(c.id)),mgrAccess?'':chip('✎ Rename',()=>mnyCatSheet(c))),
+            ...L.slice(0,15).map(e=>el('button',{type:'button',onclick:()=>mnyEntrySheet(e),style:'all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:5px 0'},el('span',{style:'min-width:0;overflow-wrap:anywhere',text:dm(e.txn_date)+' · '+(e.note||e.party||(e.bank_text||'').slice(0,40)||'—')}),el('b',{class:'mono',text:rs(e.amount)}))),L.length>15?el('span',{class:'hint',text:'+ '+(L.length-15)+' more in Money → Cash out'}):''):'')})))});
+  out.push(el('p',{class:'hint',text:'Tap an item to add an expense with it already filled. Transfers between your own accounts and Owner personal are not counted here. To upload a statement, open 💰 Money.'}));
+  R.replaceChildren(...out.filter(Boolean));
+}
+function expItem(cat){
+  const cs=MNY.data.categories.filter(c=>c.active&&c.kind==='out');
+  const n=el('input',{id:'xi-n',maxlength:'60',placeholder:'e.g. KSEB, Airtel, tea shop name'}),c=el('select',{id:'xi-c'},el('option',{value:'',text:'Pick a category'}),...cs.map(x=>el('option',{value:x.id,text:x.name,selected:x.id===cat})));
+  const save=el('button',{class:'btn primary',type:'button',text:'Add item',onclick:async()=>{const v=n.value.trim();if(v.length<4){toast('Type at least 4 letters, so other rows are not tagged by mistake');n.focus();return}if(!c.value){toast('Pick a category');return}
+    save.disabled=true;try{const j=await mnyApi('moneySaveRule',{pattern:v,category_id:c.value});j._ym=MNY.ym;MNY.data=j;EXPO.add(c.value);closeOv();toast('Item added');mnyDraw()}catch(e){toast(e.message);save.disabled=false}}});
+  openOv(el('h2',{text:'New expense item'}),el('p',{text:'Bank rows with this word in the name or details go to the category by themselves, now and in later statements. So type it the way the bank writes it.'}),
+    el('label',{class:'f',for:'xi-n'},'Item, shop or person',n),el('label',{class:'f',for:'xi-c'},'Category',c),el('div',{class:'row'},save,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));setTimeout(()=>n.focus(),60);
+}
+/* ---- 💸 Cash split starts fresh: days before CASH_START are not added, not checked and not shown unless picked ---- */
+const CASH_START='2026-12-21';
+let cashOpen=null;
+function cashOpening(){
+  const box=el('div',{class:'panel'},el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'hint',text:'Reading the bank balance…'}));
+  (async()=>{try{
+    const j=cashOpen||(cashOpen=await mnyApi('moneyOverview',{from:CASH_START,to:ymd(new Date())})),a=(j.accounts||[]).find(x=>x.letter==='A'),op=a&&(j.opening||[]).find(o=>o.account_id===a.id);
+    if(!a||!op)throw new Error('The A · Sales statement for the day before is not uploaded yet.');
+    const E=j.entries.filter(e=>e.account_id===a.id&&e.source==='statement'),s=d=>E.filter(e=>e.dir===d).reduce((t,e)=>t+Number(e.amount),0),last=E.map(e=>e.txn_date).sort().pop(),k=(l,v,n)=>el('div',{class:'kpi'},el('span',{text:l}),el('b',{class:'mono',style:'font-size:20px',text:rs(v)}),n?el('small',{text:n}):null);
+    box.replaceChildren(el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'kpis'},k('Opening in A',op.balance,'bank balance that morning'),k('Came in',s('in')),k('Went out',s('out')),k('Balance now',Number(op.balance)+s('in')-s('out'),last?'statement till '+dm(last):'')),
+      el('p',{class:'hint',style:'margin:0',text:'Counting starts from this day. Older days are not added or checked; they are still in the log if you pick their dates.'}));
+  }catch(e){cashOpen=null;box.replaceChildren(el('h3',{text:'🏦 Started on '+dm(CASH_START)}),el('div',{class:'hint',text:e.message}))}})();
+  return box;
 }
 /* ===== Couplo Target Plan END ===== */

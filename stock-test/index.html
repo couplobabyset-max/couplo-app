@@ -29,6 +29,14 @@ button{cursor:pointer}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .big{font:700 30px/1 var(--fd)}.lbl{color:var(--muted);font-size:13px}
 .sec{margin:18px 2px 8px;font:600 13px var(--fd);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.scard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px;overflow:hidden}
+.scard>header{display:flex;align-items:center;gap:8px;padding:11px 14px;background:var(--accent-soft);border-bottom:1px solid var(--line)}
+.scard>header h2{font-size:18px;flex:1;min-width:0}.scard>header span{font-size:13px;color:var(--muted);white-space:nowrap}
+.pgrp{padding:10px 12px 12px;border-bottom:1px solid var(--line)}.pgrp:last-child{border-bottom:0}.pgrp h3{font-size:14px;margin:0 2px 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;gap:3px;text-align:left;min-height:66px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.tile span{font-size:13px;line-height:1.25;overflow-wrap:anywhere}.tile b{font:700 22px/1 var(--fd);margin-top:auto}.tile small{font-size:11px;font-weight:600}
+.tile.low{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}.tile.zero{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
 .sup{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:8px}
 .sup b{flex:1;font-family:var(--fd);font-size:16px}.sup .n{font:700 20px var(--fd)}
 .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -102,7 +110,7 @@ button{cursor:pointer}
     <button data-v="count"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01"/></svg>Count</button>
     <button id="scanBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg>Scan</button>
     <button data-v="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Items</button>
-    <button data-v="buy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.4 11.2a2 2 0 002 1.6h7.7a2 2 0 002-1.5L21 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg>Buy</button>
+    <button data-v="buy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.4 11.2a2 2 0 002 1.6h7.7a2 2 0 002-1.5L21 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg>Purchase</button>
   </nav>
 </div>
 
@@ -175,23 +183,35 @@ function vHome(){
   const st=act.reduce((a,i)=>a+(i.storage||0),0), pr=act.reduce((a,i)=>a+(i.production||0),0), bk=act.reduce((a,i)=>a+(i.booked||0),0);
   const low=items.filter(i=>i.active&&lowState(i)==='low'), zero=items.filter(i=>i.active&&lowState(i)==='zero');
   const counted=items.some(i=>tot(i)>0);if(me.role==='viewer'&&view==='count')view='home';
-  const bySup=suppliers.map(s=>{const its=items.filter(i=>i.active&&i.supplier_id===s.id);return{...s,n:its.length,q:its.reduce((a,i)=>a+tot(i),0)}}).filter(s=>s.n);
+  const bad=zero.length+low.length;
   $('#view').innerHTML=`
    ${counted||me.role==='viewer'?'':`<div class="note">No stock counted yet. Tap <b>Add opening stock</b> to begin.</div>`}
-   <div class="grid2"><div class="card"><div class="lbl">Storage room</div><div class="big">${st}</div></div><div class="card"><div class="lbl">Production</div><div class="big">${pr}</div></div></div>
-   <div class="grid2" style="margin-top:10px"><div class="card"><div class="lbl">Booked (not dispatched)</div><div class="big">${bk}</div></div><div class="card"><div class="lbl">Available to sell</div><div class="big">${st+pr-bk}</div></div></div>
-   ${counted&&low.length?`<div class="sec">Running low · ${low.length}</div><div class="card">${low.map(rowHtml).join('')}</div>`:''}
-   ${me.role==='viewer'?'':`<button class="btn pri full" style="margin-top:12px" id="opnBtn">+ Add opening stock<span id="opnN"></span></button>`}
-   <div class="sec">Stock by supplier</div>
-   ${bySup.map(s=>`<button class="sup" data-s="${s.id}"><b>${esc(s.name)}</b><span class="lbl">${s.n} items</span><span class="n">${s.q}</span></button>`).join('')}
-   <p class="lbl" style="text-align:center;margin-top:18px">Pieces only · packing material not in the totals</p>`;
-  document.querySelectorAll('.sup').forEach(b=>b.onclick=()=>openSupplier(b.dataset.s));
+   <div class="grid2"><div class="card"><div class="lbl">Can sell now</div><div class="big">${st+pr-bk}</div><div class="lbl" style="margin-top:4px">pieces</div></div><div class="card"><div class="lbl">On the shelf</div><div class="big">${st+pr}</div><div class="lbl" style="margin-top:4px">${bk} booked in orders</div></div></div>
+   ${me.role==='viewer'?'':`<div class="grid2" style="margin:10px 0 4px"><button class="btn pri" id="hPur">📥 Purchase</button><button class="btn" id="hCnt">✏️ Count</button></div>`}
+   ${bad?`<details class="note" style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">⚠ ${bad} items out or low</summary><div style="margin-top:8px">${zero.length?`<b>Out:</b> ${zero.map(i=>esc(label(i))).join(', ')}<br>`:''}${low.length?`<b>Low:</b> ${low.map(i=>esc(label(i))+' '+avail(i)).join(', ')}`:''}</div></details>`:''}
+   <div style="height:8px"></div>${grpSeg()}${cardsHtml(items.filter(i=>i.active))}
+   ${me.role==='viewer'?'':`<button class="btn full" id="opnBtn">+ Add opening stock<span id="opnN"></span></button>`}
+   <p class="lbl" style="text-align:center;margin-top:14px">The number on each box is what you can still sell (shelf − booked). Tap it for details.</p>`;
+  bindCards();if($('#hPur')){$('#hPur').onclick=()=>newPurchase();$('#hCnt').onclick=()=>document.querySelector('.nav button[data-v=count]').click()}
   if($('#opnBtn')){$('#opnBtn').onclick=()=>{view='open';render();scrollTo(0,0)};
     opnCheck().then(()=>{const n=opnList().length;if($('#opnN')&&n)$('#opnN').textContent=' · '+n+' items not added'}).catch(()=>{})}
-  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
 }
 function rowHtml(i){const ls=lowState(i);return `<div class="row" data-i="${i.id}"><div class="nm"><div>${esc(label(i))}</div><span>${esc(i.supplier||'')}</span></div>${ls?`<span class="pill ${ls}">${ls==='zero'?'Out':'Low'}</span>`:''}<div class="qty"><b>${i.unit==='g'?pkI(i,avail(i)):avail(i)}</b><span>${i.booked?`${tot(i)} on shelf · ${i.booked} booked`:`${i.storage||0} · ${i.production||0}`}</span></div></div>`}
 
+/* one box per supplier (or per type): heading, then each product with its sizes as tiles. The number = pieces you can sell */
+let grpBy='sup';
+function tileHtml(i,txt){const ls=lowState(i),n=avail(i);return `<button class="tile ${ls}" data-i="${i.id}"><span>${esc(txt)}</span><b>${i.unit==='g'?pkI(i,n):n}</b>${ls?`<small>${n<0?'Count again':ls==='zero'?'Out':'Low'}</small>`:''}</button>`}
+function cardsHtml(list){
+  const g=new Map();list.forEach(i=>{const k=grpBy==='sup'?(i.supplier||'No supplier'):i.category;if(!g.has(k))g.set(k,[]);g.get(k).push(i)});
+  const keys=grpBy==='sup'?[...g.keys()].sort((a,b)=>g.get(b).some(i=>i.category!=='Packing')-g.get(a).some(i=>i.category!=='Packing')):CATS.filter(c=>g.has(c));
+  return keys.map(k=>{const its=g.get(k),bad=its.filter(i=>lowState(i)).length,byN=new Map();
+    its.forEach(i=>{const n=i.name+(grpBy==='sup'&&i.category==='Affordable'&&!/afford/i.test(i.name)?' (affordable)':'');if(!byN.has(n))byN.set(n,[]);byN.get(n).push(i)});
+    const one=[...byN].filter(([,v])=>v.length===1),many=[...byN].filter(([,v])=>v.length>1),pcs=its.filter(i=>i.unit!=='g').reduce((a,i)=>a+Math.max(0,avail(i)),0);
+    return `<section class="scard"><header><h2>${esc(k)}</h2><span>${pcs} pcs</span>${bad?`<span class="pill low">${bad} low / out</span>`:''}</header>
+      ${one.length?`<div class="pgrp"><div class="tiles">${one.map(([n,v])=>tileHtml(v[0],n+(v[0].size?' '+v[0].size:''))).join('')}</div></div>`:''}
+      ${many.map(([n,v])=>`<div class="pgrp"><h3>${esc(n)}</h3><div class="tiles">${v.map(i=>tileHtml(i,i.size||'No size')).join('')}</div></div>`).join('')}</section>`}).join('')}
+const grpSeg=()=>`<div class="seg"><button class="${grpBy==='sup'?'on':''}" data-g="sup">By supplier</button><button class="${grpBy==='cat'?'on':''}" data-g="cat">By type</button></div>`;
+function bindCards(){document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{grpBy=b.dataset.g;render()});document.querySelectorAll('#view [data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i))}
 function openSupplier(id){
   const s=suppliers.find(x=>x.id===id), its=items.filter(i=>i.active&&i.supplier_id===id);
   sheet(`<h2>${esc(s.name)}</h2><p class="lbl" style="margin:4px 0 10px">Storage · Production</p>${its.map(rowHtml).join('')}<button class="btn full" style="margin-top:14px" onclick="closeSheet()">Close</button>`);
@@ -273,12 +293,11 @@ $('#saveCount').onclick=()=>{
 function vItems(){
   const list=filtered();
   $('#view').innerHTML=`<input class="search" id="q" placeholder="Search item or supplier" value="${esc(q)}">${chips()}
-   <div class="card">${list.map(rowHtml).join('')||'<p class="lbl">Nothing found.</p>'}</div>
+   ${grpSeg()}${cardsHtml(list)||'<p class="lbl">Nothing found.</p>'}
    <button class="btn full" style="margin-top:14px" id="labBtn">🏷 Print labels</button>
    ${me.role==='owner'?'<button class="btn full" style="margin-top:10px" id="addIt">+ Add item</button><button class="btn full" style="margin-top:10px" id="supBtn">Suppliers · edit names</button>':''}`;
   const qi=$('#q');qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;vItems();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
-  bindChips();
-  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(b.dataset.i));
+  bindChips();bindCards();
   if($('#addIt'))$('#addIt').onclick=()=>editItem({category:catFilter||'Premium',active:true});
   $('#labBtn').onclick=labelsSheet;
   if($('#supBtn'))$('#supBtn').onclick=suppliersSheet;
@@ -338,10 +357,11 @@ function vBuy(){
   if(!POS){$('#view').innerHTML='<p class="lbl">Loading orders…</p>';loadPOs().then(()=>view==='buy'&&vBuy()).catch(e=>toast(e.message));return}
   const open=POS.filter(p=>p.status==='open'),old=POS.filter(p=>p.status!=='open');
   const card=p=>{const st=poState(p);return `<button class="sup" data-po="${p.id}"><b>${esc(p.po_no)} · ${esc(p.supplier)}<br><span class="lbl" style="font-weight:400">${new Date(p.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} · ${st.r} of ${st.o} received</span></b><span class="pill ${st.label==='Waiting'?'low':''}">${st.label}</span></button>`};
-  $('#view').innerHTML=`<button class="btn pri full" id="newPO">+ New order to supplier</button>
+  $('#view').innerHTML=`<button class="btn pri full" id="newPur">📥 Items came · enter purchase</button>
+   <button class="btn full" style="margin-top:10px" id="newPO">+ New order to supplier</button>
    <div class="sec">Waiting to come · ${open.length}</div>${open.map(card).join('')||'<p class="lbl">No open orders.</p>'}
    ${old.length?`<div class="sec">Last 45 days</div>${old.map(card).join('')}`:''}`;
-  $('#newPO').onclick=()=>newPO();
+  $('#newPO').onclick=()=>newPO();$('#newPur').onclick=()=>newPurchase();
   document.querySelectorAll('[data-po]').forEach(b=>b.onclick=()=>openPO(POS.find(p=>String(p.id)===b.dataset.po)));
 }
 const onOrder=id=>(POS||[]).filter(p=>p.status==='open').flatMap(p=>p.lines).filter(l=>l.item_id===id).reduce((a,l)=>a+Math.max(0,l.qty_ordered-l.qty_received),0);
@@ -362,6 +382,43 @@ function newPO(sup){
     try{const j=await call('savePO',{supplier_id:sup,lines,note:$('#poNote').value});toast(j.po_no+' saved');await loadPOs();render();
       const p=POS.find(x=>x.po_no===j.po_no);if(p)openPO(p)}
     catch(e){toast(e.message);$('#poGo').disabled=false}};
+}
+/* ---------- purchase entry: many items from one supplier bill at once. Each line is saved as "received", so it also fills open orders ---------- */
+function newPurchase(sup,keep){
+  const sups=suppliers.filter(x=>x.active!==false&&items.some(i=>i.active&&i.supplier_id===x.id));
+  sup=sup||sups[0]?.id;keep=keep||{};const ext=sup==='__x',its=items.filter(i=>i.active&&(ext||i.supplier_id===sup));
+  const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  sheet(`<h2>Items came · purchase</h2><p class="lbl" style="margin:6px 0 0">Pick the supplier, type how many came. Leave the others empty.</p>
+   <div class="chips" style="margin-top:10px"><button class="chip ${ext?'on':''}" data-s="__x" style="border-style:dashed">+ Someone else</button>${sups.map(x=>`<button class="chip ${x.id===sup?'on':''}" data-s="${x.id}">${esc(x.name)}</button>`).join('')}</div>
+   ${ext?`<label class="field"><span>Who did you buy from? (shop or person)</span><input id="puN" maxlength="60" placeholder="e.g. Kottakkal textile shop"></label>
+    <input class="search" id="puQ" placeholder="Search item">`:''}
+   <div class="grid2"><label class="field"><span>Bill date</span><input id="puD" type="date" max="${today}" value="${esc(keep.d||today)}"></label>
+   <label class="field"><span>Bill no. (optional)</span><input id="puB" maxlength="30" value="${esc(keep.b||'')}"></label></div>
+   <label class="field"><span>Bill amount ₹ (optional)</span><input id="puA" inputmode="decimal" value="${esc(keep.a||'')}"></label>
+   ${its.map(i=>`<div class="row" data-pr="${esc((label(i)+' '+i.category+' '+(i.supplier||'')).toLowerCase())}"><div class="nm"><div>${esc(label(i))}</div><span>${ext?esc(i.category)+' · ':''}Have ${i.unit==='g'?pkI(i,tot(i)):tot(i)}${onOrder(i.id)?' · '+onOrder(i.id)+' on order':''}${i.unit==='g'?' · type in kg':''}</span></div><input class="num" inputmode="${i.unit==='g'?'decimal':'numeric'}" data-pu="${i.id}" aria-label="${esc(label(i))} came" placeholder="0"></div>`).join('')}
+   <div class="seg" style="margin-top:12px"><button class="on" data-w="storage">To storage</button><button data-w="production">To production</button></div>
+   <p class="lbl" id="puT" style="text-align:center;margin:10px 0"></p>
+   <div class="grid2"><button class="btn" onclick="closeSheet()">Cancel</button><button class="btn pri" id="puGo">Save purchase</button></div>`);
+  if(ext)$('#puQ').oninput=()=>{const t=$('#puQ').value.trim().toLowerCase();document.querySelectorAll('[data-pr]').forEach(x=>x.hidden=!!t&&!x.dataset.pr.includes(t))};
+  let w='storage';const inp=[...document.querySelectorAll('[data-pu]')];
+  const val=x=>{const i=items.find(y=>y.id===x.dataset.pu);return Math.round((+x.value||0)*(i&&i.unit==='g'?1000:1))};
+  const total=()=>{const f=inp.filter(x=>val(x)>0),pc=f.filter(x=>(items.find(y=>y.id===x.dataset.pu)||{}).unit!=='g').reduce((a,x)=>a+val(x),0);$('#puT').textContent=f.length?`${f.length} item${f.length>1?'s':''} · ${pc} pieces`:''};
+  inp.forEach(x=>x.oninput=total);
+  document.querySelectorAll('#sheet .seg [data-w]').forEach(b=>b.onclick=()=>{w=b.dataset.w;document.querySelectorAll('#sheet .seg [data-w]').forEach(x=>x.classList.toggle('on',x===b))});
+  document.querySelectorAll('#sheet [data-s]').forEach(b=>b.onclick=()=>{if(inp.some(x=>val(x)>0)&&!window.confirm('The numbers typed here are not saved yet. Change the supplier anyway?'))return;newPurchase(b.dataset.s)});
+  $('#puGo').onclick=async()=>{
+    const got=inp.filter(x=>val(x)>0);if(!got.length){toast('Type how many came');return}
+    if(inp.some(x=>x.value.trim()&&!(val(x)>0))){toast('Check the numbers typed');return}
+    const from=ext?$('#puN').value.trim().replace(/\s+/g,' '):'';if(ext&&!from){toast('Type who you bought from');$('#puN').focus();return}
+    const d=$('#puD').value||today,note=[from&&'From '+from,'Purchase '+d.split('-').reverse().join('/'),$('#puB').value.trim()&&'Bill '+$('#puB').value.trim(),+$('#puA').value>0&&'Bill total ₹'+(+$('#puA').value)].filter(Boolean).join(' · ');
+    $('#puGo').disabled=true;const done=[];
+    try{for(const x of got){const q=val(x);$('#puT').textContent=`Saving ${done.length+1} of ${got.length}…`;const j=await call('receive',{item_id:x.dataset.pu,qty:q,to:w,note});items=j.items;done.push({id:x.dataset.pu,q});x.value='';x.disabled=true}}
+    catch(e){toast(e.message);total();$('#puT').textContent=`${done.length} saved, ${got.length-done.length} not sure. Check the last item's History before saving again.`;$('#puGo').disabled=false;POS=null;return}
+    POS=null;render();const lb=done.map(g=>({it:items.find(y=>y.id===g.id),q:g.q})).filter(g=>g.it&&g.it.unit!=='g'),n=lb.reduce((a,g)=>a+Math.ceil(g.q/PK),0);
+    sheet(`<h2>✓ Purchase saved</h2><p class="lbl" style="margin:6px 0 10px">${ext?'':esc(suppliers.find(x=>x.id===sup)?.name||'')+' · '}${esc(note)}</p>${done.map(g=>{const i=items.find(y=>y.id===g.id);return `<div class="row"><div class="nm"><div>${esc(i?label(i):g.id)}</div></div><b>+${i&&i.unit==='g'?pkI(i,g.q):g.q}</b></div>`}).join('')}
+      <div class="grid2" style="margin-top:14px"><button class="btn" onclick="closeSheet()">Close</button>${n?`<button class="btn pri" id="puL">Print ${n} labels</button>`:'<span></span>'}</div>`);
+    if($('#puL'))$('#puL').onclick=()=>printLabels('item',lb.flatMap(g=>Array(Math.ceil(g.q/PK)).fill(g.it)),1,1);
+  };
 }
 function poText(p){return `Couplo order ${p.po_no}\n${p.lines.map(l=>`${l.name}${l.size?' '+l.size:''}: ${l.qty_ordered}`).join('\n')}${p.note?'\n'+p.note:''}`}
 function openPO(p){

@@ -291,11 +291,21 @@ function unlockReq_(id, n) { var v = setting_('unlockReq_' + id); if (!v) return
 function unlockReqs_(n) { var o = {}; staffList_().filter(function (s) { return s.sales; }).forEach(function (s) { var r = unlockReq_(s.id, n); if (r && !unlocked_(s.id, n)) o[s.id] = { name: s.name, time: r.time, note: r.note || '' }; }); return o; }
 function unlocked_(id, n) { return setting_('unlock_' + id) === n.date; } // admin unlock lasts only for the day it was given
 function bool_(v) { return String(v).toUpperCase() === 'TRUE'; }
+/* staff who left (Dec 2026): Settings "staffLeft" = {"staffId": "yyyy-MM-dd"} (last working day). Their data stays; they cannot log in after that day. */
+function staffLeft_() { try { return JSON.parse(setting_('staffLeft') || '{}') || {}; } catch (e) { return {}; } }
+function hasLeft_(s, today) { return !!(s && s.left && s.left < today); }
+/* a request with a staff ID + PIN (check-in, own page, orders) from someone who has left */
+function leftGuard_(b, n) {
+  if (b.adminPin || b.pin == null || !b.staffId) return null;
+  var k = String(b.staffId).trim().toLowerCase();
+  var s = staffList_().filter(function (x) { return x.id.toLowerCase() === k || String(x.name).trim().toLowerCase() === k; })[0];
+  return hasLeft_(s, n.date) ? { ok: false, error: 'This login is closed. Only current staff can log in.' } : null;
+}
 function staffList_() {
-  var hm = staffHours_(), pc = staffPay_();
+  var hm = staffHours_(), pc = staffPay_(), lf = staffLeft_();
   return rows_('Staff').map(function (s) {
     return { id: s.id, name: s.name, role: s.role, salary: Number(s.salary) || 0, pin: s.pin,
-             sales: bool_(s.sales), active: s.active === '' ? true : bool_(s.active), order: s.order === '' ? null : Number(s.order), email: s.email || '',
+             sales: bool_(s.sales), active: s.active === '' ? true : bool_(s.active), left: lf[s.id] || '', order: s.order === '' ? null : Number(s.order), email: s.email || '',
              access: String(s.access || '').split(',').map(function (x) { return x.trim(); }).filter(String), hours: Number(hm[s.id]) || 0,
              payFixed: !!(pc[s.id] && pc[s.id].fixed), fixedFrom: (pc[s.id] && pc[s.id].from) || '', fixedTo: (pc[s.id] && pc[s.id].to) || '', allowanceName: (pc[s.id] && pc[s.id].allowanceName) || '', allowHist: allowHist_(pc[s.id]) };
   });
@@ -510,6 +520,7 @@ function handle_(b) {
   hoursSetup_();
   ordersColsFix_();
   var n = now_();
+  var lg = leftGuard_(b, n); if (lg) return lg;
   switch (b.action) {
     case 'kiosk': {
       var att = {};
@@ -557,7 +568,7 @@ function handle_(b) {
         designDone: !!o.designDoneAt, dispatched: o.dispatched === 'TRUE', dispatchedAt: String(o.dispatchedAt || '').slice(0, 10), courier: o.payment === 'cod' ? 'India Post' : (o.courier || ''), awb: o.awb || '', codStatus: o.codStatus || '', ipStatus: o.ipStatus || '' }; }) };
     }
     case 'portalStaff':
-      return { ok: true, staff: staffList_().filter(function (s) { return s.active || s.sales; })
+      return { ok: true, staff: staffList_().filter(function (s) { return (s.active || s.sales) && !hasLeft_(s, n.date); })
         .map(function (s) { return { id: s.id, name: s.name, order: s.order, hasPin: !!s.pin, sales: s.sales }; }) };
     case 'setMyPin': case 'changeMyPin': {
       var q = staffList_().filter(function (x) { return x.id === b.staffId; })[0];
@@ -613,7 +624,7 @@ function handle_(b) {
     }
     case 'ipPincode': return ipPincodeAction_(b);   // India Post: pincode check in the order form (sales staff or admin)
     case 'salesStaff':
-      return { ok: true, staff: staffList_().filter(function (s) { return s.sales; })
+      return { ok: true, staff: staffList_().filter(function (s) { return s.sales && !hasLeft_(s, n.date); })
         .map(function (s) { return { id: s.id, name: s.name, order: s.order, hasPin: !!s.pin }; }) };
     case 'staffLogin': case 'addOrder': case 'myOrders': case 'editOrder': case 'askUnlock': case 'myCustomers': case 'editCustomer': case 'setFirstMsg': case 'myCallList': case 'logCall': {
       var me = staffList_().filter(function (x) { return x.id === b.staffId && x.sales; })[0];
@@ -869,6 +880,11 @@ function handle_(b) {
         var hh = staffHours_(), hv = Number(st.hours) || 0;
         if (hv > 0 && hv <= 16) hh[st.id] = hv; else delete hh[st.id];
         upsert_('Settings', { key: 'staffHours', value: JSON.stringify(hh) }); forget_('Staff');
+      }
+      if (st.left !== undefined) { // last working day (empty = still working)
+        var lf = staffLeft_(), lv = String(st.left || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(lv)) lf[st.id] = lv; else delete lf[st.id];
+        upsert_('Settings', { key: 'staffLeft', value: JSON.stringify(lf) }); forget_('Staff');
       }
       if ((!mgr || can('salary')) && st.payFixed !== undefined) { // fixed monthly salary / fixed allowance
         var pp = staffPay_(), ah = allowHist_({ allow: st.allowHist || [] });
@@ -1741,7 +1757,7 @@ function mgrOf_(tok) {
   var p = String(tok || '').split(':');
   if (p[0] !== 'm' || p.length !== 3) return null;
   var s = staffList_().filter(function (x) { return x.id === p[1]; })[0];
-  if (!s || !s.pin || String(s.pin) !== p[2] || !s.access.length) return null;
+  if (!s || !s.pin || String(s.pin) !== p[2] || !s.access.length || hasLeft_(s, now_().date)) return null;
   return s;
 }
 /* adds the "access" column to the Staff sheet once, and gives Mashida her tabs (orders + dispatch, attendance, staff, reports, products, work) */
