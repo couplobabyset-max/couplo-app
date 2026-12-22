@@ -5094,29 +5094,30 @@ const TP_COST={cost:469,del:45};
 const TP_FIX=[['salary','Staff salary (sales, design, video, accounts, printing)',120000],['me','Your own salary',0],['rent','Rent',8000],['power','Electricity',6000],['water','Water',1000],['wifi','WiFi and phone',500],['soft','CRM, Canva and other software',4797],['editor','Video editor (monthly contract)',0],['food','Tea and food',0],['travel','Travel and allowances',0],['office','Books, A4 paper, ink',0],['repair','Maintenance',2000],['wear','Machines and tables (price ÷ months they last)',0],['interest','Loan interest (only the interest part)',0],['other','Everything else',12500]];
 const tpFix=c=>{const f=c.fx||{};return TP_FIX.reduce((t,[k,,d])=>t+(+(f[k]??d)||0),0)};
 /* one product, ready to send. Sheet = 20 × 39 inch */
-const TP_PART=[['buy','Plain product (what the supplier takes)',''],['bring','Bringing it to the shop, for one piece',''],['work','Stitching / hand work / bow for one piece',''],['box','Box',13],['cover','Courier cover',''],['tag','Tag inside',''],['stick','Sticker and padding',10],['paper','A4 slip and ink',10],['waste','Damage and reprint, for one piece','']];
-const tpFit=(w,h)=>w>0&&h>0?Math.max(Math.floor(20/w)*Math.floor(39/h),Math.floor(20/h)*Math.floor(39/w)):0;
-const tpPrint=x=>{const n=+x.fit||tpFit(+x.w,+x.h);return n>0&&+x.sheet>0?+x.sheet/n:0};
+const TP_PART=[['buy','Plain product (what the supplier takes)',''],['bring','Bringing it to the shop, for one piece',''],['work','Stitching / hand work / bow for one piece',''],['box','Box',13],['cover','Courier cover',''],['tag','Tag inside',''],['stick','Sticker and padding',10],['paper','A4 slip and ink',10],['waste','Damaged product, for one piece','']];
+/* print cost: DTF or vinyl depends on the customer, so it is counted by area with wastage. A 20 × 39 inch sheet = 5.42 sq ft */
+const TP_SQFT=20*39/144,tpArea=x=>x.sqft==null?(x.type==='No print'?0:2):+x.sqft||0,tpPrint=x=>tpArea(x)*(+(x.sheet||250)||0)/TP_SQFT;
 const tpMake=x=>TP_PART.reduce((t,[k,,d])=>t+(+(x[k]??d)||0),0)+tpPrint(x);
 /* env: price now, courier, ads an order, fixed share an order */
 function tpCostSheet(k,env){
-  const x=Object.assign({sheet:250,type:'DTF'},(tpCfg().pmake||{})[k]||{}),out=el('div'),res=el('div',{class:'hint',style:'margin:0'});
+  const x=(o=>({...o,sheet:+o.sheet||250,sqft:tpArea(o)}))((tpCfg().pmake||{})[k]||{}),out=el('div'),res=el('div',{class:'hint',style:'margin:0'});
   const num=(id,lbl,v,ph)=>{const i=el('input',{id:'pc-'+id,type:'number',min:'0',step:'any',inputmode:'decimal',value:v===''||v==null?'':String(v),placeholder:ph||'₹'});i.oninput=()=>{x[id]=i.value===''?0:+i.value;draw()};return el('label',{class:'f',for:'pc-'+id},lbl,i)};
-  const seg=el('div',{class:'seg'}),drawSeg=()=>seg.replaceChildren(...[['DTF',250],['Vinyl',230],['No print',0]].map(([t,p])=>el('button',{type:'button',class:'segbtn'+(x.type===t?' on':''),text:t,onclick:()=>{x.type=t;x.sheet=p;$('#pc-sheet').value=p;drawSeg();draw()}})));
-  const draw=()=>{const fit=tpFit(+x.w,+x.h),n=+x.fit||fit,pr=tpPrint(x),mk=tpMake(x),send=mk+env.del,ad=send+env.ads,all=ad+env.fix,left=env.price-all,line=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:(v<0?'−':'')+rs(Math.abs(v))}));
-    res.textContent=x.type==='No print'?'':n?n+' print'+(n>1?'s':'')+' from one sheet → '+rs(pr)+' for one piece'+(fit&&!+x.fit?' (most that can fit; leave space for cutting)':''):'Type the print size, or how many you get from one sheet.';
+  const seg=el('div',{class:'seg'}),drawSeg=()=>seg.replaceChildren(...[[0,'None'],[1.5,'1.5'],[2,'2'],[3,'3']].map(([v,t])=>el('button',{type:'button',class:'segbtn'+(+x.sqft===v?' on':''),'aria-pressed':String(+x.sqft===v),text:t,onclick:()=>{x.sqft=v;$('#pc-sqft').value=v;draw()}})));
+  const draw=()=>{drawSeg();const pr=tpPrint(x),mk=tpMake(x),send=mk+env.del,ad=send+env.ads,all=ad+env.fix,left=env.price-all,line=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:(v<0?'−':'')+rs(Math.abs(v))}));
+    res.textContent=+x.sqft>0?x.sqft+' sq ft × '+rs(x.sheet/TP_SQFT)+' = '+rs(pr)+' for printing one piece, wastage included.':'No printing on this product.';
     out.replaceChildren(line('Ready to send (product + print + packing)',mk,1),line('+ Courier to the customer',env.del),line('+ Ads for one order',env.ads),line('= Never sell below this',ad,1),line('+ Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price now',env.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
   openOv(el('h2',{text:'🧮 '+k}),el('p',{text:'What does ONE piece cost, from the plain product to the customer? Leave a box at 0 if it does not apply.'}),
     el('div',{class:'form2'},num('buy',TP_PART[0][1],x.buy),num('bring',TP_PART[1][1],x.bring)),
-    el('b',{text:'Printing'}),seg,el('div',{class:'form2'},num('sheet','Price of one 20 × 39 inch sheet',x.sheet),num('fit','Prints from one sheet (if you know)',x.fit||'','auto'),num('w','Print width (inch)',x.w,'e.g. 8'),num('h','Print height (inch)',x.h,'e.g. 10')),res,
+    el('b',{text:'Printing: sq ft used for one piece, with wastage'}),seg,el('div',{class:'form2'},num('sqft','Or type the sq ft',x.sqft),num('sheet','Price of one 20 × 39 inch sheet',x.sheet)),res,
+    el('p',{class:'hint',style:'margin:0',text:'DTF or vinyl, it is counted the same way. ₹250 is the DTF price, the higher of the two, so the cost is on the safe side.'}),
     el('b',{text:'Work and packing'}),el('div',{class:'form2'},...TP_PART.slice(2).map(([id,t,d])=>num(id,t,x[id]??d))),
     el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save this cost',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}const c=tpCfg();tpPut({pmake:Object.assign({},c.pmake,{[k]:x}),pcost:Object.assign({},c.pcost,{[k]:Math.round(tpMake(x))})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
-  drawSeg();draw();
+  draw();
 }
 const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 function tpProfit(){
-  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=cfg.pcost||{},C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
+  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=Object.assign({},cfg.pcost,Object.fromEntries(Object.entries(cfg.pmake||{}).filter(([,x])=>x.sqft==null).map(([k,x])=>[k,Math.round(tpMake(x))]))),C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
   const save=o=>{tpPut(o);renderAdmin()};
   const days=monthDates(m).map(ymd),past=now?days.filter(d=>d<td):days,O=(adminOrders||[]).filter(o=>!now||o.date<td),back=o=>o.codStatus==='returned',n=O.length;
   const sp=sum(past,d=>adminAd[d]),ads=sp*(1+GST_RATE);
