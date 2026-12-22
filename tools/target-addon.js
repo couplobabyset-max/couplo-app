@@ -6,7 +6,12 @@
 const TP_META={views:4030,eng:716,clicks:25};
 let tpSpan='day',tpView='plan',tpMoreOpen=false;
 const tpCfg=()=>{let c={};try{c=JSON.parse(LS.get('targetPlan')||'{}')||{}}catch(e){}return c};
+/* settings live on this phone and, once the new Code.gs is in, in the sheet too (same on every phone; the newest save wins) */
+let tpSync='';
+function tpPut(o){const c=Object.assign(tpCfg(),o,{at:Date.now()});LS.set('targetPlan',JSON.stringify(c));call('planCfg',{adminPin,set:c}).then(()=>{tpSync='sheet'}).catch(()=>{tpSync='phone'});return c}
+function tpPull(){if(tpSync)return;tpSync='…';call('planCfg',{adminPin}).then(j=>{tpSync='sheet';const a=j.cfg||{},b=tpCfg();if((a.at||0)>(b.at||0)){LS.set('targetPlan',JSON.stringify(a));if(adminView==='plan')renderAdmin()}else if(b.at||Object.keys(b).length)tpPut({})}).catch(()=>{tpSync='phone'})}
 function viewPlan(){
+  tpPull();
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
   const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['profit','💰 Profit'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
   if(tpView==='profit')return[tabs,...tpProfit()];
@@ -24,7 +29,7 @@ function viewPlan(){
   return[tabs,box];
 }
 function tpDraw(box,m,td,A,P,C,shift){
-  const cfg=tpCfg(),save=o=>{LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),o)));tpDraw(box,m,td,A,P,C,shift)};
+  const cfg=tpCfg(),save=o=>{tpPut(o);tpDraw(box,m,td,A,P,C,shift)};
   const cur=rpCache[m]||{sales:[],adspend:[],orders:adminOrders};
   const f1=x=>Math.round(x*10)/10,num=x=>Math.round(x).toLocaleString('en-IN'),sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
   const now=m===td.slice(0,7),orders=cur.orders||[],days=monthDates(m).map(ymd);
@@ -122,9 +127,9 @@ function tpDraw(box,m,td,A,P,C,shift){
   const inp=(k,lbl,a,unit)=>{const i=el('input',{id:'tp-'+k,type:'number',min:'0',step:'any',inputmode:'decimal',placeholder:'Auto: '+a,value:cfg[k]||''});return[i,el('label',{class:'f',for:'tp-'+k},lbl,i),k]};
   const F=[inp('conv','Conversion % (leads → orders)',f1(auto.conv)),inp('aov','Average order value ₹',Math.round(auto.aov)),inp('cpl','Cost per lead ₹ (without GST)',f1(auto.cpl)),inp('rev','Monthly sales target ₹',rev)];
   more.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Numbers used'}),
-    el('p',{class:'hint',text:'Last 30 days: '+num(R.L)+' leads, '+R.O+' orders, '+rs(R.Am)+' sales, '+rs(R.Sp)+' ad spend. Leave a box empty to use these by itself. Your own numbers are kept on this phone only.'}),
+    el('p',{class:'hint',text:'Last 30 days: '+num(R.L)+' leads, '+R.O+' orders, '+rs(R.Am)+' sales, '+rs(R.Sp)+' ad spend. Leave a box empty to use these by itself. '}),
     el('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px'},...F.map(x=>x[1])),
-    el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const o={};F.forEach(([i,,k])=>o[k]=+i.value>0?+i.value:'');if(o.conv>100){toast('Conversion is a % up to 100');return}save(o);toast('Saved on this phone')}}),
+    el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const o={};F.forEach(([i,,k])=>o[k]=+i.value>0?+i.value:'');if(o.conv>100){toast('Conversion is a % up to 100');return}save(o);toast('Saved')}}),
       el('button',{class:'btn',type:'button',text:'Change order target (Arena)',onclick:()=>{adminView='arena';renderAdmin()}})),
     el('p',{class:'hint',text:'Views, engagements and clicks: every ₹100 on your WhatsApp ads brought about '+num(TP_META.views)+' views, '+TP_META.eng+' engagements and '+TP_META.clicks+' clicks (Meta, 28 days till 22 Dec 2026). They are estimates. Orders with no CRM lead also count in the conversion. A lead often orders 2–3 days later, so bring leads early.'})));
   parts.push(el('details',{open:tpMoreOpen,ontoggle:ev=>{tpMoreOpen=ev.currentTarget.open}},el('summary',{class:'btn',style:'cursor:pointer;display:flex;justify-content:center;font-weight:600',text:'More details: weeks, days, each person, settings'}),el('div',{style:'display:flex;flex-direction:column;gap:12px;margin-top:12px'},...more)));
@@ -262,17 +267,40 @@ function tpStaff(ms,A){
       el('div',{},...cards.map(c=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line)'},el('b',{text:c.name}),el('span',{text:c.S[0]+' '+c.S[1]}))))),...cards.map(c=>c.node),
     tpLeft(ms,O,L),
     el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ See what is left for Couplo'}),el('label',{class:'f',style:'margin-top:10px',for:'tp-cost'},'Product, printing, packing and courier: % of sales',ci),
-      el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),{cost:v||''})));toast('Saved on this phone');renderAdmin()}})),
+      el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}tpPut({cost:v||''});toast('Saved');renderAdmin()}})),
       el('p',{class:'hint',text:'Then each person shows sales − these costs − salary − ads. Rent and other salaries are not in it.'})),
     el('div',{class:'panel'},el('h3',{text:'How it is judged'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
 }
 /* 💰 Profit: is there money left after product, delivery and ads, and does it cover the fixed costs? (month picked at the top)
    Costs: the owner's own figures (Dec 2026: ₹469 product an order, ₹45 courier, ₹1,50,000 fixed a month), changeable in ⚙️. */
-const TP_COST={cost:469,del:45,fix:150000};
+const TP_COST={cost:469,del:45};
+const TP_FIX=[['salary','Staff salary (sales, design, video, accounts, printing)',120000],['me','Your own salary',0],['rent','Rent',8000],['power','Electricity',6000],['water','Water',1000],['wifi','WiFi and phone',500],['soft','CRM, Canva and other software',4797],['editor','Video editor (monthly contract)',0],['food','Tea and food',0],['travel','Travel and allowances',0],['office','Books, A4 paper, ink',0],['repair','Maintenance',2000],['wear','Machines and tables (price ÷ months they last)',0],['interest','Loan interest (only the interest part)',0],['other','Everything else',12500]];
+const tpFix=c=>{const f=c.fx||{};return TP_FIX.reduce((t,[k,,d])=>t+(+(f[k]??d)||0),0)};
+/* one product, ready to send. Sheet = 20 × 39 inch */
+const TP_PART=[['buy','Plain product (what the supplier takes)',''],['bring','Bringing it to the shop, for one piece',''],['work','Stitching / hand work / bow for one piece',''],['box','Box',13],['cover','Courier cover',''],['tag','Tag inside',''],['stick','Sticker and padding',10],['paper','A4 slip and ink',10],['waste','Damage and reprint, for one piece','']];
+const tpFit=(w,h)=>w>0&&h>0?Math.max(Math.floor(20/w)*Math.floor(39/h),Math.floor(20/h)*Math.floor(39/w)):0;
+const tpPrint=x=>{const n=+x.fit||tpFit(+x.w,+x.h);return n>0&&+x.sheet>0?+x.sheet/n:0};
+const tpMake=x=>TP_PART.reduce((t,[k,,d])=>t+(+(x[k]??d)||0),0)+tpPrint(x);
+/* env: price now, courier, ads an order, fixed share an order */
+function tpCostSheet(k,env){
+  const x=Object.assign({sheet:250,type:'DTF'},(tpCfg().pmake||{})[k]||{}),out=el('div'),res=el('div',{class:'hint',style:'margin:0'});
+  const num=(id,lbl,v,ph)=>{const i=el('input',{id:'pc-'+id,type:'number',min:'0',step:'any',inputmode:'decimal',value:v===''||v==null?'':String(v),placeholder:ph||'₹'});i.oninput=()=>{x[id]=i.value===''?0:+i.value;draw()};return el('label',{class:'f',for:'pc-'+id},lbl,i)};
+  const seg=el('div',{class:'seg'}),drawSeg=()=>seg.replaceChildren(...[['DTF',250],['Vinyl',230],['No print',0]].map(([t,p])=>el('button',{type:'button',class:'segbtn'+(x.type===t?' on':''),text:t,onclick:()=>{x.type=t;x.sheet=p;$('#pc-sheet').value=p;drawSeg();draw()}})));
+  const draw=()=>{const fit=tpFit(+x.w,+x.h),n=+x.fit||fit,pr=tpPrint(x),mk=tpMake(x),send=mk+env.del,ad=send+env.ads,all=ad+env.fix,left=env.price-all,line=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:(v<0?'−':'')+rs(Math.abs(v))}));
+    res.textContent=x.type==='No print'?'':n?n+' print'+(n>1?'s':'')+' from one sheet → '+rs(pr)+' for one piece'+(fit&&!+x.fit?' (most that can fit; leave space for cutting)':''):'Type the print size, or how many you get from one sheet.';
+    out.replaceChildren(line('Ready to send (product + print + packing)',mk,1),line('+ Courier to the customer',env.del),line('+ Ads for one order',env.ads),line('= Never sell below this',ad,1),line('+ Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price now',env.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
+  openOv(el('h2',{text:'🧮 '+k}),el('p',{text:'What does ONE piece cost, from the plain product to the customer? Leave a box at 0 if it does not apply.'}),
+    el('div',{class:'form2'},num('buy',TP_PART[0][1],x.buy),num('bring',TP_PART[1][1],x.bring)),
+    el('b',{text:'Printing'}),seg,el('div',{class:'form2'},num('sheet','Price of one 20 × 39 inch sheet',x.sheet),num('fit','Prints from one sheet (if you know)',x.fit||'','auto'),num('w','Print width (inch)',x.w,'e.g. 8'),num('h','Print height (inch)',x.h,'e.g. 10')),res,
+    el('b',{text:'Work and packing'}),el('div',{class:'form2'},...TP_PART.slice(2).map(([id,t,d])=>num(id,t,x[id]??d))),
+    el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save this cost',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}const c=tpCfg();tpPut({pmake:Object.assign({},c.pmake,{[k]:x}),pcost:Object.assign({},c.pcost,{[k]:Math.round(tpMake(x))})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+  drawSeg();draw();
+}
 const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 function tpProfit(){
-  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=cfg.pcost||{},C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:cfg.pfFix===0||+cfg.pfFix?+cfg.pfFix:TP_COST.fix};
-  const save=o=>{LS.set('targetPlan',JSON.stringify(Object.assign(tpCfg(),o)));renderAdmin()};
+  const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),pc=cfg.pcost||{},C={cost:+cfg.pfCost||TP_COST.cost,del:+cfg.pfDel||TP_COST.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
+  const save=o=>{tpPut(o);renderAdmin()};
   const days=monthDates(m).map(ymd),past=now?days.filter(d=>d<td):days,O=(adminOrders||[]).filter(o=>!now||o.date<td),back=o=>o.codStatus==='returned',n=O.length;
   const sp=sum(past,d=>adminAd[d]),ads=sp*(1+GST_RATE);
   if(!n)return[el('div',{class:'panel'},el('h3',{text:'💰 Profit · '+monFull(m)}),el('div',{class:'empty',text:'No orders to count yet for this month (counted till yesterday).'}))];
@@ -286,7 +314,7 @@ function tpProfit(){
   out.push(el('div',{class:'panel',style:'border:2px solid var('+(R>=0?'--ok':'--warn')+')'},el('h3',{text:'💰 Real profit · '+monFull(m)}),now?el('div',{class:'hint',style:'margin:0',text:'1 to '+past.length+' '+MON[+m.slice(5)-1]+' · '+n+' orders'}):el('div',{class:'hint',style:'margin:0',text:n+' orders'}),
     el('div',{},row('Sales',S,S,'var(--c-prem)',1),row('− Product cost',-P,P,'var(--c-aff)'),row('− Delivery'+(rt?' + '+rt+' returned':''),-D,D,'var(--c-aff)'),row('− Meta ads (+GST)',-ads,ads,'var(--c-one)'),row('= Left after ads',A,Math.abs(A),A>=0?'var(--ok)':'#b42318',1),row('− Fixed costs ('+past.length+' days)',-fix,fix,'var(--muted)'),row('= Real profit',R,Math.abs(R),R>=0?'var(--ok)':'#b42318',1)),
     el('p',{style:'margin:0;font-weight:600;color:var('+(R>=0?'--ok':'--warn')+')',text:G<=0?'⛔ Orders lose money even before ads. Fix the price or cost first.':A<0?'⛔ Ads take more than the orders leave. Do not raise the budget.':R<0?'⚠️ Ads pay for themselves, but the orders do not cover the fixed costs yet.':'✅ Ads and fixed costs are both covered.'})));
-  out.push(el('div',{class:'panel'},el('h3',{text:'⚖️ Break-even'}),el('div',{class:'kpis'},kpi(needO||'—','Orders a month to cover all','at this speed: '+pace),kpi(needO?f1(needO/wd):'—','Orders a day',wd+' working days'),
+  out.push(el('div',{class:'panel'},el('h3',{text:'⚖️ Break-even'}),el('div',{class:'kpis'},kpi(needO||'—','Orders a month to cover all','at this speed: '+pace),...(loan&&A>0?[kpi(Math.ceil((C.fix+loan)/(A/n)),'To pay EMI and loans too',rs(loan)+' a month')]:[]),kpi(needO?f1(needO/wd):'—','Orders a day',wd+' working days'),
       kpi(roas?f1(roas)+'x':'—','Your ROAS','with GST, all sales'),kpi(be?f1(be)+'x':'—','Break-even ROAS','before fixed costs')),
     el('p',{class:'hint',style:'margin:0',text:'ROAS here divides all sales by ad spend, also orders from old customers and Instagram. So the ads alone do less than this number.'})));
   const lim=g1>0?a1/g1:9,room=G>0&&lim<.5;
@@ -297,14 +325,19 @@ function tpProfit(){
   const by={};O.filter(o=>!back(o)).forEach(o=>linesOf(o).forEach(l=>{const k=tpProd(l);if(!k||!(+l.amount>0))return;if(!itemsOf(o).length&&/\+/.test(l.product))return;const x=by[k]=by[k]||{q:0,a:0};x.q+=+l.qty||1;x.a+=+l.amount}));
   const inp={},pr=Object.keys(by).sort((a,b)=>by[b].a-by[a].a).map(k=>{const x=by[k],p=x.a/x.q,c=+pc[k]||0,l=p-c-C.del,st=!c?['Set the cost','--muted']:l<=a1?['⛔ No ads','--warn']:l/p<.3?['🟡 Thin','--warn']:['✅ Good for ads','--ok'];
     inp[k]=el('input',{type:'number',min:'0',inputmode:'numeric',value:c||'',placeholder:'₹','aria-label':'Cost of '+k,style:'width:76px;padding:8px'});
-    return el('tr',{},el('th',{style:'white-space:normal;min-width:92px;max-width:112px;font-size:12px',text:k}),el('td',{class:'mono',text:rs(p)}),el('td',{},inp[k]),el('td',{class:'mono',text:c?mny(l):'—'}),el('td',{style:'white-space:nowrap;font-weight:600;color:var('+st[1]+')',text:st[0]}),el('td',{class:'mono',text:String(x.q)}))});
-  if(pr.length)out.push(el('div',{class:'panel'},el('h3',{text:'👕 Product by product'}),el('p',{class:'hint',style:'margin:0',text:'Type what one piece costs you, ready to send. Then you see which products are worth advertising.'}),
+    return el('tr',{},el('th',{style:'white-space:normal;min-width:98px;max-width:118px;font-size:12px'},el('div',{text:k}),el('button',{class:'btn',type:'button',style:'padding:6px 9px;font-size:12px;margin-top:4px',text:'🧮 Work out',onclick:()=>tpCostSheet(k,{price:p,del:C.del,ads:a1,fix:C.fix/Math.max(1,pace)})})),el('td',{class:'mono',text:rs(p)}),el('td',{},inp[k]),el('td',{class:'mono',text:c?mny(l):'—'}),el('td',{style:'white-space:nowrap;font-weight:600;color:var('+st[1]+')',text:st[0]}),el('td',{class:'mono',text:String(x.q)}))});
+  if(pr.length)out.push(el('div',{class:'panel'},el('h3',{text:'👕 Product by product'}),el('p',{class:'hint',style:'margin:0',text:'Tap 🧮 Work out: plain product, print, packing and everything else add up to the full cost. Or type the cost if you know it.'}),
     el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Product','Price','Your cost','Left','Ads?','Sold'].map(t=>el('th',{text:t})))),el('tbody',{},...pr))),
-    el('button',{class:'btn primary',type:'button',text:'Save costs',onclick:()=>{const o=Object.assign({},pc);Object.keys(inp).forEach(k=>o[k]=+inp[k].value>0?+inp[k].value:'');save({pcost:o});toast('Saved on this phone')}}),
+    el('button',{class:'btn primary',type:'button',text:'Save costs',onclick:()=>{const o=Object.assign({},pc);Object.keys(inp).forEach(k=>o[k]=+inp[k].value>0?+inp[k].value:'');save({pcost:o});toast('Saved')}}),
     el('p',{class:'hint',style:'margin:0',text:'Left = price − cost − delivery, before ads. "No ads" = less is left than an order now costs in ads.'})));
-  const F=[['pfCost','Usual product cost of an order ₹ (used until product costs are set)',C.cost],['pfDel','Courier for one parcel ₹',C.del],['pfFix','Fixed costs a month ₹ (salary, rent, power…)',C.fix]].map(([k,t,v])=>{const i=el('input',{id:'tp-'+k,type:'number',min:'0',inputmode:'numeric',value:String(v)});return[k,i,el('label',{class:'f',for:'tp-'+k},t,i)]});
-  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Costs used'}),el('div',{style:'display:grid;gap:10px;margin-top:10px'},...F.map(x=>x[2])),el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const o={};F.forEach(([k,i])=>o[k]=+i.value||0);save(o);toast('Saved on this phone')}})),
-    el('p',{class:'hint',text:'EMI, loan payments and your own salary count only if you add them to the fixed costs. Costs are kept on this phone only.'})));
+  const box=(id,t,v)=>{const i=el('input',{id:'tp-'+id,type:'number',min:'0',inputmode:'numeric',value:String(v)});return[id,i,el('label',{class:'f',for:'tp-'+id},t,i)]},fx=cfg.fx||{};
+  const X=TP_FIX.map(([k,t,d])=>box('fx-'+k,t,fx[k]??d)),tot=el('b',{class:'mono'}),drawT=()=>tot.textContent=rs(sum(X,x=>x[1].value));X.forEach(x=>x[1].oninput=drawT);drawT();const ln=box('loan','EMI and loan payments a month (cash you pay, not a cost)',loan);
+  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'🏠 Monthly costs: '+rs(C.fix)+' ('+rs(C.fix/Math.max(1,pace))+' on every order)'}),
+    el('p',{class:'hint',text:'These come every month, with or without orders. More orders make the share of each order smaller. Meta ads, product, print, packing and courier are not here: they are counted by order.'}),el('div',{class:'form2'},...X.map(x=>x[2])),el('p',{},'Total a month: ',tot),ln[2],
+    el('p',{class:'hint',text:'Paying back a loan is not a cost, only its interest is. But the money still has to come from the profit, so it is counted apart. A machine bought once is spread: ₹24,000 for 24 months = ₹1,000 a month.'}),
+    el('button',{class:'btn primary',type:'button',text:'Save monthly costs',onclick:()=>{const o={};X.forEach(([k,i])=>o[k.slice(3)]=+i.value||0);save({fx:o,loan:+ln[1].value||0});toast('Saved')}})));
+  const F=[box('pfCost','Usual product cost of an order ₹ (used until the product costs are set)',C.cost),box('pfDel','Courier for one parcel ₹',C.del)];
+  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Other numbers used'}),el('div',{style:'display:grid;gap:10px;margin-top:10px'},...F.map(x=>x[2])),el('button',{class:'btn primary',type:'button',style:'margin-top:10px',text:'Save',onclick:()=>{const o={};F.forEach(([k,i])=>o[k]=+i.value||0);save(o);toast('Saved')}})));
   return out;
 }
 /* people who left: what they did, month by month (from the months loaded), to learn from */

@@ -767,6 +767,11 @@ function handle_(b) {
     case 'saveFirstMsg': return fmSave_(b.phone, b.date, 'admin', n);
     case 'adSpendByAd': return adSpendByAd_(String(b.from || ''), String(b.to || ''));
     case 'crmCenter': return crmCenter_(mgr, n);
+    case 'planCfg': { // owner only (not in ACTION_TAB): Target Plan costs and settings, same on every phone. b.set saves them
+      if (b.set) { var pj = JSON.stringify(b.set); if (pj.length > 40000) return { ok: false, error: 'Too much to save' }; upsert_('Settings', { key: 'planCfg', value: pj }); }
+      var pv = {}; try { pv = JSON.parse(setting_('planCfg') || '{}') || {}; } catch (e) { pv = {}; }
+      return { ok: true, cfg: pv };
+    }
     case 'crmSettings': { // owner only (not in ACTION_TAB): which CRM Center parts show, and the monthly sales target in rupees
       var cc = crmCfg_(), inp = b.cfg || {};
       CRM_MODS.forEach(function (k) { if (inp.mods && k in inp.mods) cc.mods[k] = !!inp.mods[k]; });
