@@ -3251,7 +3251,7 @@ const leadsOf=ph=>{if(!leadCache||!leadCache.leads)return[];let d=String(ph||'')
 const adKeyOf=L=>!L?'~none':L.ad||'~noad';
 const campOk=k=>!cu.camp||(k&&k[0]!=='~'&&(adCamp(k)||'~nocamp')===cu.camp);
 /* where the customer came from: the CRM lead (by phone) behind the order — Meta ad / CRM without ad / number not in the CRM */
-const SRC_NAMES={ad:'Meta ad',crm:'CRM, no ad',direct:'Not in CRM (direct / staff number)'};
+const SRC_NAMES={ad:'Meta ad',crm:'CRM, no ad',direct:'Organic (Instagram / staff number / old customer)'};
 const srcOfKey=k=>k==='~none'?'direct':k==='~noad'?'crm':'ad';
 const adLabel=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a)return a.name;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.name)return x.name}return'Ad '+id};
 const adCamp=id=>{if(!id)return'';const a=leadCache&&leadCache.ads&&leadCache.ads[id];if(a&&a.campaign)return a.campaign;for(const k in adSpendCache){const x=adSpendCache[k][id];if(x&&x.campaign)return x.campaign}return''};
@@ -3335,7 +3335,7 @@ function custData(){
   /* ad list follows the chosen campaign */
   const adOpts=adKeys.filter(k=>campOk(k)).map(k=>[k,adLabel(k)+(adCamp(k)&&!cu.camp?' · '+adCamp(k):'')]).sort((a,b)=>a[1].localeCompare(b[1]));
   /* ad × product, ad × district (orders in these dates) and ad × staff (leads in these dates) */
-  const adName=k=>k==='~none'?'Not in CRM':k==='~noad'?'No ad ID':adLabel(k);
+  const adName=k=>k==='~none'?'Organic (not in CRM)':k==='~noad'?'No ad ID':adLabel(k);
   const mix={};pOrders.forEach(({o})=>{const k=adKeyOf(o._lead);const r=mix[k]=mix[k]||{k,o:0,p:0,af:0,prod:{},dist:{}};r.o++;o.type==='affordable'?r.af++:r.p++;
     linesOf(o).forEach(l=>{const c=prodCode(l)||'NOT WRITTEN';r.prod[c]=(r.prod[c]||0)+(+l.qty||1)});const d=o.district||'Not written';r.dist[d]=(r.dist[d]||0)+1});
   const topOf=(m,n)=>Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([c,q])=>(CODE_NAMES[c]||c).toLowerCase()+' '+q).join(', ');
@@ -3382,18 +3382,18 @@ function viewCustomers(){
       cu.preset==='custom'?el('label',{class:'f',for:'cu-t'},'To',el('input',{id:'cu-t',type:'date',value:cu.to,max:todayStr,onchange:e=>set('to',e.target.value)})):null,
       el('label',{class:'f',for:'cu-q'},'Search name / phone',el('input',{id:'cu-q',type:'search',value:cu.q,placeholder:'Name or number',onchange:e=>set('q',e.target.value)})),
       sel('cu-d','District','district',dists.map(v=>[v,v]),'All'),
-      sel('cu-src','Came from','src',[['ad','📢 Meta ad'],['crm','💬 CRM, no ad (status / direct to bot / old lead)'],['direct','📞 Not in CRM (staff number / old customer)']],'All sources'),
+      sel('cu-src','Came from','src',[['ad','📢 Meta ad'],['crm','💬 CRM, no ad (status / direct to bot / old lead)'],['direct','🌱 Organic (Instagram / staff number / old customer)']],'All sources'),
       sel('cu-s','Customer of (staff who took the first order)','staff',stOpts,'All'),
       sel('cu-ab','Order added by (in these dates)','addby',stOpts,'All'),
       sel('cu-c','Campaign','camp',R.campOpts,'All campaigns'),
-      sel('cu-a','Ad','ad',[...R.adOpts].concat(cu.camp?[]:[['~noad','In CRM, no ad ID'],['~none','Number not in CRM']]),'All ads'),
+      sel('cu-a','Ad','ad',[...R.adOpts].concat(cu.camp?[]:[['~noad','In CRM, no ad ID'],['~none','Organic (not in CRM)']]),'All ads'),
       sel('cu-k','Customer','kind',[['new','Not repeat'],['repeat','Repeat (came back another day)']],'All'),
       sel('cu-pt','Bought','ptype',[['anyP','Premium (any)'],['anyA','Affordable (any)'],['premium','Premium only'],['affordable','Affordable only'],['both','Both Premium + Affordable']],'All'),
       sel('cu-o','Sort','sort',[['new','Newest customer first'],['last','Last order first'],['sales','Most spent'],['orders','Most orders'],['name','Name A–Z']])),
     active?el('div',{class:'row'},el('button',{class:'btn',type:'button',text:'Clear filters',onclick:()=>{Object.assign(cu,{q:'',district:'',staff:'',addby:'',src:'',kind:'',ad:'',camp:'',ptype:''});renderAdmin()}})):null);
   const stat=(v,l)=>el('div',{},el('b',{class:'mono',text:String(v)}),el('span',{text:l}));
   const S=R.sum;
-  const summary=el('div',{class:'panel'},el('div',{class:'stats'},stat(S.n,'Customers'),stat(S.isNew,'New'),stat(S.repeat,'Repeat (came back)'),stat(S.orders,'Orders in dates'),stat(rs(S.sales),'Sales in dates'),stat(S.n?rs(S.sales/S.n):'—','Per customer'),stat(leadCache?S.ad:'…','📢 From Meta ads'),stat(leadCache?S.crm:'…','💬 CRM, no ad'),stat(leadCache?S.direct:'…','📞 Not in CRM')),
+  const summary=el('div',{class:'panel'},el('div',{class:'stats'},stat(S.n,'Customers'),stat(S.isNew,'New'),stat(S.repeat,'Repeat (came back)'),stat(S.orders,'Orders in dates'),stat(rs(S.sales),'Sales in dates'),stat(S.n?rs(S.sales/S.n):'—','Per customer'),stat(leadCache?S.ad:'…','📢 From Meta ads'),stat(leadCache?S.crm:'…','💬 CRM, no ad'),stat(leadCache?S.direct:'…','🌱 Organic')),
     el('p',{class:'hint',text:'One row per customer, matched by phone number. "New" = first ever order falls in these dates. "Repeat" = ordered again on another day — several orders on the same day (A / B, Premium + Affordable) count as one purchase.'}));
   const tbl=(cols,rows)=>el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...cols.map(c=>el('th',{text:c})))),
     el('tbody',{},...rows.map(r=>el('tr',{},...r.map((c,i)=>i?el('td',{class:typeof c==='number'?'mono':'',text:String(c)}):el('th',{text:String(c)})))))));
@@ -3406,7 +3406,7 @@ function viewCustomers(){
         fmCell(c),el('td',{text:dm(c.first)+'/'+c.first.slice(2,4)}),el('td',{class:'mono',text:c.lead1?String(c.lead1.days):''}),el('td',{text:leadCache?c.srcName:'…'}),el('td',{text:c.lead1&&c.lead1.ad?adLabel(c.lead1.ad):''}),el('td',{text:c.lead1&&c.lead1.ad?adCamp(c.lead1.ad):''}),el('td',{text:dm(c.last)+'/'+c.last.slice(2,4)}),el('td',{class:'mono',text:String(c.n)}),el('td',{class:'mono',text:c.amt?rs(c.amt):'—'}),el('td',{text:c.staffName}),el('td',{text:c.addedBy})))))):
       el('div',{class:'empty',text:'No customers for these dates and filters.'}),
     R.list.length>cu.show?el('button',{class:'btn',type:'button',text:'Show more ('+(R.list.length-cu.show)+' left)',onclick:()=>{cu.show+=200;renderAdmin()}}):null,
-    R.list.length?el('p',{class:'hint',text:'Tap a customer to see all their orders and messages, call or WhatsApp. ⟳ = repeat customer. First message / Ad / Campaign = the CRM lead (by phone) that led to their first order; Days = days from that message to the order. Came from: Meta ad = the number came in through a click-to-WhatsApp ad; CRM, no ad = in the CRM but without an ad ID; Not in CRM = the order phone is not in the CRM sheet (staff number, old customer, or a different delivery number). Customer of = staff who took the first order; Added by = staff who entered orders in these dates.'}):null);
+    R.list.length?el('p',{class:'hint',text:'Tap a customer to see all their orders and messages, call or WhatsApp. ⟳ = repeat customer. First message / Ad / Campaign = the CRM lead (by phone) that led to their first order; Days = days from that message to the order. Came from: Meta ad = the number came in through a click-to-WhatsApp ad; CRM, no ad = in the CRM but without an ad ID; Organic = the order phone is not in the CRM sheet (Instagram or other customers handled on a staff number, old customers, or a different delivery number). Customer of = staff who took the first order; Added by = staff who entered orders in these dates.'}):null);
   const monthP=el('div',{class:'panel'},el('h3',{text:'New vs repeat customers · by month'}),
     tbl(['Month','New','Came back','Repeat %','Orders','Sales'],R.monthly.slice().reverse().map(r=>[MON[+r.m.slice(5)-1]+' '+r.m.slice(0,4),r.nw,r.ret,r.rate+'%',r.ords,rs(r.sales)])),
     el('p',{class:'hint',text:'"Came back" = ordered that month but their first order was in an earlier month. Not affected by the filters above.'}));
@@ -3446,9 +3446,9 @@ function viewCustomers(){
   const mixP=el('div',{class:'panel'},el('h3',{text:'Ad × product & district'}),R.mixRows.length?tbl(['Ad','Orders','Premium','Affordable','Top products','Top districts'],R.mixRows.map(r=>[r.name,r.o,r.p,r.af,r.prods,r.dists])):el('div',{class:'empty',text:'No orders in these dates.'}));
   const scP=el('div',{class:'panel'},el('h3',{text:'Ad × staff · leads to orders'}),R.staffConv.length?tbl(['Ad','Staff','Leads','Ordered','Conversion'],R.staffConv.map(r=>[r.ad,r.staff,r.l,r.o,r.pct+'%'])):el('div',{class:'empty',text:leadCache?'No new leads in these dates.':'Loading…'}),
     el('p',{class:'hint',text:'Leads assigned to each person in Leadvyne (first message in these dates), and how many have ordered so far.'}));
-  const wkP=el('div',{class:'panel'},el('h3',{text:'Week the customer messaged'}),R.weekRows.length?tbl(['Week (Mon–Sun)','Orders','Sales','Ads (orders)'],R.weekRows.map(r=>[r.k==='~'?'Not in CRM':dm(r.k)+'/'+r.k.slice(2,4)+' – '+dm(addDays(r.k,6)),r.o,rs(r.a),r.topAd])):el('div',{class:'empty',text:'No orders in these dates.'}),
+  const wkP=el('div',{class:'panel'},el('h3',{text:'Week the customer messaged'}),R.weekRows.length?tbl(['Week (Mon–Sun)','Orders','Sales','Ads (orders)'],R.weekRows.map(r=>[r.k==='~'?'Organic (not in CRM)':dm(r.k)+'/'+r.k.slice(2,4)+' – '+dm(addDays(r.k,6)),r.o,rs(r.a),r.topAd])):el('div',{class:'empty',text:'No orders in these dates.'}),
     el('p',{class:'hint',text:'The orders placed in these dates, grouped by the week their message came in — so you can see which week\'s ads are paying off now.'}));
-  const lagP=el('div',{class:'panel'},el('h3',{text:'Days from message to order'}),tbl(['Time taken','Orders','Sales'],R.lagRows.map(r=>[r.l,r.o,rs(r.a)]).concat(R.noLead?[['Number not in CRM',R.noLead,'']]:[])));
+  const lagP=el('div',{class:'panel'},el('h3',{text:'Days from message to order'}),tbl(['Time taken','Orders','Sales'],R.lagRows.map(r=>[r.l,r.o,rs(r.a)]).concat(R.noLead?[['Organic (not in CRM)',R.noLead,'']]:[])));
   return[head,summary,listP,el('h2',{class:'sect',text:'Ads & messages'}),spendP,adP,convP,mixP,scP,wkP,lagP,el('h2',{class:'sect',text:'Customer reports'}),monthP,distP,topP,fpP,stP,quietP];
 }
 /* First message date for customers who are not in the CRM sheet: staff check the WhatsApp chat and type the date.
