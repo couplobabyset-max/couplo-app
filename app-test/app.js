@@ -2673,10 +2673,25 @@ function courApply(list){
 }
 function courLoad(force){
   if((courAsked&&!force)||!adminPin)return;courAsked=true;
-  call('couriers',{adminPin}).then(j=>{courErr='';courApply(j.couriers);if(adminView==='couriers'||adminView==='dispatch')renderAdmin()})
-    .catch(e=>{courErr=/Unknown action/i.test(e.message)?'Update the sheet script (Code.gs) first, then deploy a new version.':e.message;if(adminView==='couriers')renderAdmin()});
+  call('couriers',{adminPin}).then(j=>courJoin(j.couriers)).then(l=>{courErr='';courLocal=false;courApply(l);if(adminView==='couriers'||adminView==='dispatch')renderAdmin()})
+    .catch(e=>{if(courOld(e)){courErr='';courLocal=true;courApply(courMine()||COURIER_START.map(c=>({...c})))}else courErr=e.message;if(adminView==='couriers'||(courLocal&&adminView==='dispatch'))renderAdmin()});
+}
+/* The sheet script on the server is older than the Couriers tab: keep the list on this phone, and send it to the sheet once the script is updated.
+   (An old script answers "Unknown action" to the owner and "No access" to staff.) */
+let courLocal=false;
+const courOld=e=>/Unknown action|No access/i.test(e&&e.message||'');
+const COURIER_START=[['Speed and Safe','https://www.gokulamspeedandsafe.com/speedandsafe-tracking/','main'],['India Post','https://www.indiapost.gov.in/','main'],['ST Courier','https://stcourier.com/','sometimes'],['DTDC','https://www.dtdc.com/track-your-shipment/','sometimes'],['Professional Couriers','https://www.tpcindia.com/','sometimes']].map(([name,link,kind])=>({name,person:'',phone:'',link,kind,active:true}));
+const courMine=()=>{try{const l=JSON.parse(LS.get('courList')||'null');return Array.isArray(l)&&l.length?l:null}catch(e){return null}};
+async function courJoin(srv){
+  const mine=courMine();if(!mine)return srv;
+  const key=c=>[c.name,c.person,c.phone,c.link,c.kind,c.active!==false].join('|'),fresh=srv.map(key).join()===COURIER_START.map(key).join();
+  let l=mine;
+  if(!fresh){l=srv.map(c=>{const m=mine.find(x=>x.name.toLowerCase()===c.name.toLowerCase());return m?{...c,person:c.person||m.person,phone:c.phone||m.phone,link:c.link||m.link}:c});
+    mine.forEach(m=>{if(!l.some(c=>c.name.toLowerCase()===m.name.toLowerCase()))l.push(m)})}
+  try{const j=await call('couriers',{adminPin,set:true,list:l});LS.set('courList','');return j.couriers}catch(e){return l}
 }
 async function courSave(list,msg){
+  if(courLocal){const l=list.map(c=>({...c,link:c.link&&!/^https?:\/\//i.test(c.link)?'https://'+c.link:c.link}));LS.set('courList',JSON.stringify(l));courApply(l);toast((msg||'Saved')+' on this phone');renderAdmin();return}
   const j=await call('couriers',{adminPin,set:true,list});courApply(j.couriers);toast(msg||'Saved');renderAdmin();
 }
 function viewCouriers(){
@@ -2696,6 +2711,7 @@ function viewCouriers(){
   const block=(title,arr)=>el('div',{class:'panel'},el('h3',{text:title+' ('+arr.length+')'}),arr.length?el('div',{},...arr.map(([c,i])=>row(c,i))):el('div',{class:'empty',text:'None.'}));
   return[el('div',{class:'toolbar'},el('p',{class:'hint',style:'margin:0',text:'The couriers shown when you add tracking in Dispatch and COD. Hide a courier you no longer use instead of deleting it. India Post always stays (all COD goes by India Post).'}),
       el('button',{class:'btn primary',type:'button',text:'+ Add courier',onclick:()=>editCourier({kind:'sometimes',active:true},-1)})),
+    ...(courLocal?[el('p',{class:'hint',style:'margin:0',text:'Changes here stay on this phone for now. They go to every phone by themselves after the sheet script (Code.gs) is updated.'})]:[]),
     el('div',{class:'split'},block('Main couriers (free shipping)',main),block('Sometimes',some))];
 }
 function editCourier(c,i){
