@@ -4861,7 +4861,7 @@ function tpPull(){if(tpSync)return;tpSync='…';call('planCfg',{adminPin}).then(
 function viewPlan(){
   tpPull();
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
-  const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['profit','💰 Profit'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
+  const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['goal','🚀 Big goal'],['profit','💰 Profit'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
   if(tpView==='profit')return[tabs,...tpProfit()];
   if(tpView!=='plan')return[tabs,tpMore(tpView)];
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},H('Target Plan'),el('div',{class:'hint',text:'Working it out…'})));
@@ -5039,10 +5039,11 @@ function tpMore(kind){
   let turn=0,A0=null;
   const load=async()=>{const me=++turn;try{
     const ms=kind==='past'?[nowM,ref,pm(ref),pm(pm(ref)),pm(pm(pm(ref))),pm(pm(pm(pm(ref))))]:[nowM,pm(nowM),pm(pm(nowM)),pm(pm(pm(nowM)))];
+    if(kind==='goal')for(let x=pm(tpGoalCfg().from);x<ms[0];x=addDays(x+'-28',7).slice(0,7))if(!ms.includes(x))ms.push(x);
     if(kind==='staff'){const r=tpRange(tpPer.k,tpPer.at);[r.from,r.to,r.p0,r.p1].forEach(d=>{const x=d.slice(0,7);if(!ms.includes(x))ms.push(x)});if(ms.some(x=>!rpCache[x])&&A0)box.style.opacity='.5'}
     const[A]=await Promise.all([A0||call('arenaAdmin',{adminPin,day:todayStr,period:'month'}),...ms.map(x=>rpCache[x]||call('month',{adminPin,month:x}).then(j=>rpCache[x]=j))]);
     if(me!==turn||adminView!=='plan'||tpView!==kind)return;A0=A;box.style.opacity='';
-    box.replaceChildren(...(kind==='past'?tpPast(ms,A):tpStaff(ms,A,load)).filter(Boolean));
+    box.replaceChildren(...(kind==='past'?tpPast(ms,A):kind==='goal'?tpGoal(ms):tpStaff(ms,A,load)).filter(Boolean));
   }catch(e){if(me!==turn)return;box.style.opacity='';box.replaceChildren(el('div',{class:'panel'},el('div',{class:'hint',text:'Could not load: '+e.message}),kind==='staff'?el('button',{class:'btn',type:'button',text:'Try again',onclick:load}):null))}};
   load();
   return box;
@@ -5189,6 +5190,47 @@ function tpStaff(ms,A,redraw){
       el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}tpPut({cost:v||''});toast('Saved');renderAdmin()}})),
       el('p',{class:'hint',text:'Then each person shows sales − these costs − salary − ads. Rent and other salaries are not in it.'})),
     el('div',{class:'panel'},el('h3',{text:'How it is judged'}),d30?null:el('p',{class:'hint',style:'margin:0 0 8px',text:'Target: month = the Arena target of each person, week (Monday to Sunday) = the weekly prize number, day = the month target over the working days. To decide about a person, look at 30 days:'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
+}
+/* 🚀 Big goal (owner, Dec 2026): ₹50,000 average sales a day by June/July 2027. Real orders of the app, all calendar days, counted till yesterday.
+   Steps: every month grows by the same rate from the month before the start (its real average) to the goal in the last month. */
+const tpGoalCfg=()=>{const c=tpCfg();return{day:+c.goalDay||50000,by:/^\d{4}-\d{2}$/.test(c.goalBy||'')?c.goalBy:'2027-07',from:'2027-01'}};
+function tpGoal(ms){
+  const{f1,num,sum,kpi}=tpU,td=todayStr,nowM=td.slice(0,7),G=tpGoalCfg(),y=addDays(td,-1),nx=x=>addDays(x+'-28',7).slice(0,7),base=addDays(G.from+'-01',-1).slice(0,7);
+  const all=k=>ms.flatMap(x=>(rpCache[x]||{})[k]||[]),O=all('orders'),L=all('sales'),SP=all('adspend'),bet=(a,b)=>r=>r.date>=a&&r.date<=b,amt=a=>sum(a,o=>o.amount);
+  const avg=n=>amt(O.filter(bet(addDays(td,-n),y)))/n,a7=avg(7),a30=avg(30),today=amt(O.filter(o=>o.date===td));
+  /* a month: sales a day, counted till yesterday */
+  const mon=x=>{const ds=monthDates(x).map(ymd).filter(d=>d<td),o=O.filter(r=>r.date.slice(0,7)===x&&r.date<td);return{n:ds.length,day:ds.length?amt(o)/ds.length:0,s:amt(o)}};
+  const steps=[];for(let x=G.from;x<=G.by&&steps.length<36;x=nx(x))steps.push(x);
+  const b0=mon(base).day||a30,want={};steps.forEach((x,i)=>want[x]=b0>0&&b0<G.day?b0*Math.pow(G.day/b0,(i+1)/steps.length):G.day);
+  const w30=bet(addDays(td,-30),y),o30=O.filter(w30),aov=o30.length?amt(o30)/o30.length:0,l30=sum(L.filter(w30),r=>r.leads),s30=sum(SP.filter(w30),r=>r.amount),conv=l30?o30.length/l30:0,cpl=l30?s30/l30*(1+GST_RATE):0;
+  const need=d=>{const o=aov?d/aov:0,l=conv?o/conv:0;return{o,l,ad:l*cpl}},r10=v=>rs(Math.round(v/10)*10),pct=Math.round(a7/G.day*100),p=t=>el('p',{style:'margin:0;font-size:15px;line-height:1.5',text:t}),hint=t=>el('p',{class:'hint',style:'margin:0',text:t});
+  const done=a30>=G.day,cur=nowM<G.from?G.from:nowM>G.by?G.by:nowM,C=need(want[cur]||G.day),Z=need(G.day),out=[];
+  out.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'🚀 '+rs(G.day)+' sales every day · by '+monFull(G.by)}),
+    el('div',{},el('b',{class:'mono',style:'font-size:30px;line-height:1.2',text:r10(a7)}),el('span',{class:'hint',text:' a day now (last 7 days)'})),bar(a7,G.day,done?'var(--ok)':'var(--accent)'),
+    p(done?'🏆 Goal reached: '+r10(a30)+' a day over the last 30 days.':pct+'% of the goal. '+(a7>0?'We need '+f1(G.day/a7)+' times the present sales.':'')),
+    el('div',{class:'kpis'},kpi(rs(today),'Today so far','orders are often typed in the evening'),kpi(r10(a30),'Last 30 days, a day',''),kpi(num(O.filter(w30).length/30*10)/10,'Orders a day','last 30 days'))));
+  /* this month's step */
+  if(!done){const m0=mon(cur),on=nowM>=G.from&&m0.n,ds=monthDates(cur).length,t=want[cur],left=ds-m0.n,rest=Math.max(0,t*ds-m0.s);
+    out.push(el('div',{class:'panel'},el('h3',{text:'👉 '+(nowM<G.from?'First step':'This month')+' · '+monFull(cur)}),el('b',{class:'mono',style:'font-size:24px',text:r10(t)+' a day'}),
+      p('That is '+num(Math.ceil(C.o))+' orders a day'+(C.l?', from about '+num(C.l)+' enquiries':'')+'. '+rs(Math.round(t*ds/1000)*1000)+' in the month.'),
+      on?p((m0.day>=t?'✅ ':'⚠️ ')+'So far '+r10(m0.day)+' a day.'+(m0.day<t&&left>0?' The '+left+' days left need '+r10(rest/left)+' a day.':'')):null))}
+  /* the road: past months and steps */
+  const past=[];for(let x=addDays(nowM+'-01',-1).slice(0,7),i=0;i<3;i++,x=addDays(x+'-01',-1).slice(0,7))past.unshift(x);
+  const road=[...new Set([...past,nowM,...steps])].sort(),top=Math.max(G.day,...road.map(x=>x<=nowM?mon(x).day:0));
+  out.push(el('div',{class:'panel'},el('h3',{text:'🪜 Month by month, sales a day'}),el('div',{},...road.map(x=>{const real=x<=nowM&&mon(x).n>0,v=real?mon(x).day:0,t=want[x],ok=real&&t&&v>=t;
+    return el('div',{style:'padding:8px 0;border-top:1px solid var(--line)'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:15px'+(x===nowM?';font-weight:700':'')},el('span',{text:monFull(x)+(x===nowM?' (now)':'')}),
+      el('span',{class:'mono',text:(real?r10(v):'')+(t?(real?' / ':'step ')+r10(t)+(real&&x<nowM?(ok?' ✅':' ⚠️'):''):'')||'—'})),
+      el('div',{style:'height:10px;border-radius:6px;background:var(--sunk);margin-top:5px;position:relative;overflow:hidden'},t?el('div',{style:'position:absolute;inset:0 auto 0 0;border-radius:6px;opacity:.3;background:var(--accent);width:'+t/top*100+'%'}):null,real?el('div',{style:'position:absolute;inset:0 auto 0 0;border-radius:6px;background:'+(t&&!ok?'var(--warn)':'var(--accent)')+';width:'+v/top*100+'%'}):null))})),
+    hint('Full colour = what really came. Light colour = the step to reach. The steps grow at the same rate each month, starting from the average of '+monFull(base)+(nowM<=base?' (not finished, so they can still move a little)':'')+'.')));
+  /* what the goal needs */
+  if(aov&&!done){const N=need(a30),row=(t,a,b)=>[t,a,b];
+    out.push(el('div',{class:'panel'},el('h3',{text:'🔎 What '+rs(G.day)+' a day needs'}),tpU.tbl(['A day','Now','Goal'],[row('Orders',f1(N.o),num(Math.ceil(Z.o))),...(conv?[row('Enquiries',num(l30/30),num(Z.l)),row('Ads with GST',rs(s30/30*(1+GST_RATE)),rs(Z.ad))]:[]),row('One order',rs(aov),rs(aov))]),
+      p('Bigger orders make it easier: at '+rs(Math.round(aov*1.3/10)*10)+' an order (a bow, leg socks or a second set) '+num(Math.ceil(G.day/(aov*1.3)))+' orders a day are enough.'),
+      hint('Uses the last 30 days: '+rs(aov)+' an order'+(conv?', '+f1(conv*100)+'% of enquiries became orders':'')+'. Orders without a CRM enquiry are counted too. Do not raise ads in one jump: about 25% every 3 days. Printing and packing must also be able to handle this many orders.')))}
+  const gi=el('input',{id:'tp-gday',type:'number',min:'1',inputmode:'numeric',value:G.day}),bi=el('input',{id:'tp-gby',type:'month',min:G.from,value:G.by});
+  out.push(el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ Change the goal'}),el('div',{class:'form2',style:'margin-top:10px'},el('label',{class:'f',for:'tp-gday'},'Sales a day ₹',gi),el('label',{class:'f',for:'tp-gby'},'Reach it in',bi)),
+    el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const d=+gi.value,b=bi.value;if(!(d>0)){toast('Type the sales a day');return}if(!/^\d{4}-\d{2}$/.test(b)||b<G.from){toast('Pick a month from '+monFull(G.from));return}tpPut({goalDay:d,goalBy:b});toast('Saved');renderAdmin()}}))));
+  return out;
 }
 /* 💰 Profit: is there money left after product, delivery and ads, and does it cover the fixed costs? (month picked at the top)
    Costs: the owner's own figures (Dec 2026: ₹469 product an order, ₹45 courier, ₹1,50,000 fixed a month), changeable in ⚙️. */
