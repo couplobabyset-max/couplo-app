@@ -5,6 +5,21 @@
 /* what each ₹100 of ad spend brought: Meta "print and trend", the three WhatsApp campaigns, 28 days till 22 Dec 2026 */
 const TP_META={views:4030,eng:716,clicks:25};
 let tpSpan='day',tpView='plan',tpMoreOpen=false;
+/* 👥 Sales staff: which days are shown. k: 'd30' (till yesterday), 'month', 'week' (Mon–Sun, like the weekly prize) or 'day'; at = any day inside it ('' = now); m = the month picked at the top */
+let tpPer={k:'d30',at:'',m:''};
+const tpVs=d=>d>0?'▲ '+d+' more than ':d<0?'▼ '+(-d)+' fewer than ':'Same as ';
+function tpRange(k,at){
+  const td=todayStr,sh=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return ymd(x)},len=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5)+1,wd=d=>DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3);
+  if(k==='d30')return{k,from:sh(td,-30),to:sh(td,-1),p0:sh(td,-60),p1:sh(td,-31),than:'30 days before',name:'last 30 days',now:true,days:30,end:sh(td,-1)};
+  at=!at||at>td?td:at;let from,end,p0,pe,than,name;
+  if(k==='month'){const m=at.slice(0,7),q=sh(m+'-01',-1).slice(0,7);from=m+'-01';end=ymd(monthDates(m).slice(-1)[0]);p0=q+'-01';pe=ymd(monthDates(q).slice(-1)[0]);name=monFull(m)}
+  else if(k==='week'){from=sh(at,-((new Date(at+'T12:00:00').getDay()+6)%7));end=sh(from,6);p0=sh(from,-7);pe=sh(from,-1);name='week '+dm(from)+' to '+dm(end)}
+  else{from=end=at;p0=sh(at,-1);for(let i=0;i<10&&isHoliday(p0);i++)p0=sh(p0,-1);pe=p0;name=(at===td?'today, ':'')+wd(at)+' '+dm(at)}
+  /* not finished yet: compare with the same number of days before, not with the full month or week */
+  const now=end>=td,to=now?td:end,n=len(from,to);let p1=now?sh(p0,n-1):pe;if(p1>pe)p1=pe;
+  than=k==='day'?wd(p0)+' '+dm(p0):dm(p0)+' to '+dm(p1);
+  return{k,from,to,end,p0,p1,than,name,now,days:n,prev:sh(from,-1),next:now?'':sh(end,1)};
+}
 const tpCfg=()=>{let c={};try{c=JSON.parse(LS.get('targetPlan')||'{}')||{}}catch(e){}return c};
 /* settings live on this phone and, once the new Code.gs is in, in the sheet too (same on every phone; the newest save wins) */
 let tpSync='';
@@ -186,12 +201,17 @@ function tpCatch(z){
 function tpMore(kind){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},el('div',{class:'hint',text:'Reading the last months…'})));
   const pm=x=>{const d=new Date(x+'-01T12:00:00');d.setMonth(d.getMonth()-1);return ymOf(d)},nowM=todayStr.slice(0,7),ref=adminMonth<nowM?adminMonth:pm(nowM);
-  (async()=>{try{
+  /* the month picker at the top also works here: another month there shows that month */
+  if(kind==='staff'&&tpPer.m!==adminMonth){if(tpPer.m||adminMonth!==nowM)tpPer=adminMonth===nowM?{k:tpPer.k==='d30'?'d30':'month',at:'',m:adminMonth}:{k:'month',at:adminMonth+'-01',m:adminMonth};else tpPer.m=adminMonth}
+  let turn=0,A0=null;
+  const load=async()=>{const me=++turn;try{
     const ms=kind==='past'?[nowM,ref,pm(ref),pm(pm(ref)),pm(pm(pm(ref))),pm(pm(pm(pm(ref))))]:[nowM,pm(nowM),pm(pm(nowM)),pm(pm(pm(nowM)))];
-    const[A]=await Promise.all([call('arenaAdmin',{adminPin,day:todayStr,period:'month'}),...ms.map(x=>rpCache[x]||call('month',{adminPin,month:x}).then(j=>rpCache[x]=j))]);
-    if(adminView!=='plan'||tpView!==kind)return;
-    box.replaceChildren(...(kind==='past'?tpPast(ms,A):tpStaff(ms,A)).filter(Boolean));
-  }catch(e){box.replaceChildren(el('div',{class:'panel'},el('div',{class:'hint',text:'Could not load: '+e.message})))}})();
+    if(kind==='staff'){const r=tpRange(tpPer.k,tpPer.at);[r.from,r.to,r.p0,r.p1].forEach(d=>{const x=d.slice(0,7);if(!ms.includes(x))ms.push(x)});if(ms.some(x=>!rpCache[x])&&A0)box.style.opacity='.5'}
+    const[A]=await Promise.all([A0||call('arenaAdmin',{adminPin,day:todayStr,period:'month'}),...ms.map(x=>rpCache[x]||call('month',{adminPin,month:x}).then(j=>rpCache[x]=j))]);
+    if(me!==turn||adminView!=='plan'||tpView!==kind)return;A0=A;box.style.opacity='';
+    box.replaceChildren(...(kind==='past'?tpPast(ms,A):tpStaff(ms,A,load)).filter(Boolean));
+  }catch(e){if(me!==turn)return;box.style.opacity='';box.replaceChildren(el('div',{class:'panel'},el('div',{class:'hint',text:'Could not load: '+e.message}),kind==='staff'?el('button',{class:'btn',type:'button',text:'Try again',onclick:load}):null))}};
+  load();
   return box;
 }
 const tpU={f1:x=>Math.round(x*10)/10,num:x=>Math.round(x).toLocaleString('en-IN'),sum:(a,f)=>a.reduce((t,x)=>t+(+f(x)||0),0),
@@ -264,19 +284,19 @@ function tpPast(ms,A){
     el('p',{class:'hint',style:'margin:0',text:'The reasons come from the numbers in this app. Price, product and season reasons are not in the numbers: ask the sales team. "Cost about" figures are estimates and can overlap, so do not add them up.'})));
   return out;
 }
-function tpStaff(ms,A){
+function tpStaff(ms,A,redraw){
   const{f1,num,sum,kpi,li}=tpU,td=todayStr,cat=k=>ms.flatMap(x=>rpCache[x][k]||[]),O=cat('orders'),L=cat('sales'),AT=cat('att'),SP=cat('adspend');
-  const sh=(n)=>{const d=new Date(td+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)},w1=[sh(-30),sh(-1)],w0=[sh(-60),sh(-31)],inW=w=>r=>r.date>=w[0]&&r.date<=w[1];
+  const V=tpRange(tpPer.k,tpPer.at),d30=V.k==='d30',gm=d30?td.slice(0,7):V.to.slice(0,7),w1=[V.from,V.to],w0=[V.p0,V.p1],inW=w=>r=>r.date>=w[0]&&r.date<=w[1];
   const T0=(A.board.find(r=>r.section==='Sales')||{target:100}).target,bd=A.board.filter(r=>r.section==='Sales');
   /* also sales people who are not on check-in (e.g. work outside) */
-  const list=bd.filter(r=>!staffGone(staff.find(s=>s.id===r.id)||{},td.slice(0,7))).concat(staff.filter(s=>s.sales&&!bd.some(r=>r.id===s.id)&&!staffGone(s,td.slice(0,7))).map(s=>({id:s.id,name:s.name,section:'Sales',target:T0}))),ids=new Set(list.map(r=>r.id)),cfg=tpCfg(),pc=x=>f1(x*100)+'%';
+  const list=bd.filter(r=>!staffGone(staff.find(s=>s.id===r.id)||{},gm)).concat(staff.filter(s=>s.sales&&!bd.some(r=>r.id===s.id)&&!staffGone(s,gm)).map(s=>({id:s.id,name:s.name,section:'Sales',target:T0}))),ids=new Set(list.map(r=>r.id)),cfg=tpCfg(),pc=x=>f1(x*100)+'%';
   const dl={};L.forEach(r=>{if(ids.has(r.staffId))dl[r.date]=(dl[r.date]||0)+(+r.leads||0)});
   const attDays=new Set(AT.map(r=>r.date));
   const calc=(id,w,seen)=>{const o=O.filter(x=>x.staffId===id).filter(inW(w)),l=L.filter(x=>x.staffId===id).filter(inW(w)),n=o.length,ld=sum(l,x=>x.leads),am=sum(o,x=>x.amount),od={};o.forEach(x=>od[x.date]=(od[x.date]||0)+1);
-    let work=0,off=0,zero=0;for(let d=w[0];d<=w[1];){if(d>=seen&&!isHoliday(d)&&attDays.has(d)){const a=AT.find(x=>x.staffId===id&&x.date===d),here=od[d]||(a&&(a.in||a.status==='wfh'));if(here){work++;if(!od[d])zero++}else off++}const z=new Date(d+'T12:00:00');z.setDate(z.getDate()+1);d=ymd(z)}
+    let work=0,off=0,zero=0;for(let d=w[0];d<=w[1];){if(d>=seen&&!isHoliday(d)&&attDays.has(d)&&(d<td||od[d])){const a=AT.find(x=>x.staffId===id&&x.date===d),here=od[d]||(a&&(a.in||a.status==='wfh'));if(here){work++;if(!od[d])zero++}else off++}const z=new Date(d+'T12:00:00');z.setDate(z.getDate()+1);d=ymd(z)}
     const ad=sum(SP.filter(inW(w)),s=>dl[s.date]?(+s.amount||0)*sum(l.filter(x=>x.date===s.date),x=>x.leads)/dl[s.date]:0)*(1+GST_RATE);
     return{n,ld,am,work,off,zero,ad,conv:ld>=30?n/ld:null,aov:n?am/n:0,prem:n?o.filter(x=>x.type!=='affordable').length/n:0,ret:o.filter(x=>x.codStatus==='returned').length}};
-  const P=list.map(r=>{const s=staff.find(x=>x.id===r.id)||{},seen=O.concat(AT).filter(x=>x.staffId===r.id&&(x.in||x.orderNo!=null)).map(x=>x.date).sort()[0]||td,a=calc(r.id,w1,seen),b=calc(r.id,w0,seen);return{r,s,a,b,seen,days:Math.round((new Date(td)-new Date(seen))/864e5)}});
+  const P=list.map(r=>{const s=staff.find(x=>x.id===r.id)||{},seen=O.concat(AT).filter(x=>x.staffId===r.id&&(x.in||x.orderNo!=null)).map(x=>x.date).sort()[0]||td,a=calc(r.id,w1,seen),b=calc(r.id,w0,seen);return{r,s,a,b,seen,days:Math.round((new Date(td)-new Date(seen))/864e5)}}).filter(p=>d30||p.seen<=V.to);
   const lp=P.filter(p=>p.a.ld>=30),tL=sum(lp,p=>p.a.ld),tC=tL?sum(lp,p=>p.a.n)/tL:0,aL=lp.length?tL/lp.length:0,tN=sum(P,p=>p.a.n),tAov=tN?sum(P,p=>p.a.am)/tN:0,tPrem=tN?sum(P,p=>p.a.prem*p.a.n)/tN:0,best=lp.slice().sort((x,y)=>y.a.conv-x.a.conv)[0],mg=+cfg.cost||0;
   const HOW={
     conv:p=>['Turning leads into orders','Training: sit together with 5 of this person\'s lost chats'+(best&&best!==p?' and 5 good chats of '+best.r.name:'')+'. Practise: ask the baby\'s age and the date needed, send 2 fitting photos, then ask for the order. Check the 3 follow-ups on every lead.'],
@@ -285,37 +305,57 @@ function tpStaff(ms,A){
     aov:()=>['Smaller orders than the others','Training: show premium first, then offer bows, hair band and leg socks on every order.'],
     zero:()=>['Many days with no order','Every day at 3 PM: go back to leads of the last 3 days if there is no order yet.'],
     ret:()=>['COD parcels coming back','Training: confirm address, amount and date by phone before sending COD.']};
-  const cards=P.map(p=>{const{a,b,r,s}=p,t=r.target||1,g=a.n/t,g0=b.n/t,org=a.ld<30,fair=!org&&a.ld>=aL*.6;
+  /* target of the shown days: a month = Arena target, a week (Mon–Sun) = the weekly prize number, a day = month target over its working days */
+  const wDays=(x,y)=>{let n=0;for(let d=x;d<=y;){if(!isHoliday(d))n++;const z=new Date(d+'T12:00:00');z.setDate(z.getDate()+1);d=ymd(z)}return n},yest=(z=>{z.setDate(z.getDate()-1);return ymd(z)})(new Date(td+'T12:00:00'));
+  const goalOf=r=>{const t=+r.target||T0;if(V.k==='week')return +r.prizeMin||+(bd.find(x=>+x.prizeMin)||{}).prizeMin||30;if(V.k==='day')return isHoliday(V.from)?0:Math.ceil(t/Math.max(1,monthDates(gm).filter(d=>!isHoliday(ymd(d))).length));return t};
+  const wAll=wDays(V.from,V.end),wGone=V.now?wDays(V.from,yest):wAll,wLeft=V.now&&!d30?wDays(td,V.end):0,payPart=V.k==='month'&&!V.now?1:Math.min(1,V.days/30);
+  const cards=P.map(p=>{const{a,b,r,s}=p,t=d30?r.target||1:goalOf(r),g=a.n/t,g0=b.n/t,org=d30?a.ld<30:!a.ld,fair=!org&&a.ld>=aL*.6;
     const weak=[];
     if(a.conv!=null&&a.conv<tC*.85)weak.push(['conv',(tC-a.conv)*a.ld,pc(a.conv)+' of leads became orders, team '+pc(tC)]);
-    if(a.off>=4)weak.push(['off',a.off*a.n/Math.max(1,a.work),a.off+' working days away']);
+    if(a.off>=(V.k==='week'?2:4))weak.push(['off',a.off*a.n/Math.max(1,a.work),a.off+' working days away']);
     if(!org&&a.ld<aL*.6)weak.push(['leads',(aL-a.ld)*(a.conv||tC),num(a.ld)+' leads, others about '+num(aL)]);
     if(a.n>=5&&a.aov<tAov*.88)weak.push(['aov',(tAov-a.aov)*a.n/Math.max(1,tAov),rs(a.aov)+' an order, team '+rs(tAov)+' · premium '+pc(a.prem)+', team '+pc(tPrem)]);
     if(a.work>=10&&a.zero/a.work>.25)weak.push(['zero',a.zero*.5,a.zero+' of '+a.work+' days worked had no order']);
     if(a.ret>=3)weak.push(['ret',a.ret,a.ret+' COD orders returned']);
     weak.sort((x,y)=>y[1]-x[1]);
+    if(V.k==='day')weak.length=0;
     const st=p.days<45?'new':g>=1?'star':g>=.75?'good':!fair||a.work<12&&attDays.size?'wait':g<.5&&g0<.5&&p.days>=60&&(b.work>=12||!attDays.size)&&b.ld>=30?'review':'train';
-    const S={new:['🆕','New: too early to judge','--c-one',5],star:['⭐','Doing very well','--ok',4],good:['✅','Good','--ok',3],wait:['⏸️','Cannot judge fairly yet','--off',2],train:['🟡','Needs training','--warn',1],review:['🔴','Your decision needed','#b42318',0]}[st],col=S[2][0]==='#'?S[2]:'var('+S[2]+')';
+    const S={new:['🆕','New: too early to judge','--c-one',5],star:['⭐','Doing very well','--ok',4],good:['✅','Good','--ok',3],wait:['⏸️','Cannot judge fairly yet','--off',2],train:['🟡','Needs training','--warn',1],review:['🔴','Your decision needed','#b42318',0]}[st],col0=S[2][0]==='#'?S[2]:'var('+S[2]+')';
+    /* month, week, day: only how far the target is. Keep / train / let go is judged on 30 days, never on a few days */
+    const lf=Math.max(0,t-a.n),paceOk=a.n>=t*wGone/Math.max(1,wAll),away=V.k==='day'&&a.off>0;
+    const F=d30?null:!t?['🌙','Office closed','var(--off)',a.n+' orders on a day without a target.']:lf<=0?['🏆','Target reached','var(--ok)',a.n>t?(a.n-t)+' orders above the target of '+t+'.':'Exactly the target of '+t+'.']
+      :away?['⏸️','Not at work','var(--off)','No check-in and no order on this day.']
+      :V.now?(wLeft?[paceOk?'🟢':'🟡',V.k==='day'?lf+' more to go':paceOk?'On the way':'Behind the plan',paceOk?'var(--ok)':'var(--warn)',V.k==='day'?lf+' more order'+(lf===1?'':'s')+' today for the target of '+t+'.':lf+' more orders in '+wLeft+' working day'+(wLeft===1?'':'s')+' (today counted): '+Math.ceil(lf/wLeft)+' a day.']:['🟡',lf+' short','var(--warn)','No working days left. '+lf+' short of the target of '+t+'.'])
+      :[g>=.75?'🟡':'🔴',lf+' short',g>=.75?'var(--warn)':'#b42318',lf+' orders short of the target of '+t+'.'];
+    const col=F?F[2]:col0;
     const next={new:'Started '+p.days+' days ago in the app. Teach the product, prices and follow-up steps. Judge after 45 days.',
       star:'Keep this person. '+(a.n>t?(a.n-t)+' orders above the target in 30 days: agree an extra amount for each order above it. ':'')+'Say it in front of the team, and let this person train the others.',
       good:Math.ceil(t-a.n)+' orders away from the full target. The weekly prize and one clear goal can take this person there.',
       wait:org?'Works with own customers, without ad leads, so the same target is not a fair measure. Agree a separate order target for this person.':!fair?'Give fair leads for 30 days, then look again.':'Only '+a.work+' days worked in these 30 days. Look again after a full month.',
       train:(weak.length?'Train on the weak spot below':'Same strengths as the team, only fewer orders: more leads or quicker follow-up')+', set a goal of '+Math.ceil(a.n*1.25)+' orders for the next 30 days, and check every week.',
       review:'Under half of the target for 60 days with fair leads. First talk and hear the reason. Then give a written 30-day plan: training, fair leads, a goal of '+Math.ceil(t*.6)+' orders, a check every week. If the goal is missed after that, deciding to stop is fair. Check the agreement and notice period before that.'};
-    const sal=+s.salary||0,cost=sal+a.ad,left=mg?a.am*(1-mg/100)-cost:null,d=a.n-b.n;
-    const full=el('details',{},el('summary',{style:'cursor:pointer;font-weight:600;padding:6px 0',text:'All numbers'}),tpU.tbl(['','Last 30 days','30 days before'],[['Orders',a.n,b.n],['Leads',num(a.ld),num(b.ld)],['Conversion',a.conv==null?'—':pc(a.conv),b.conv==null?'—':pc(b.conv)],['Sales',rs(a.am),rs(b.am)],['An order',rs(a.aov),rs(b.aov)],['Premium',pc(a.prem),pc(b.prem)],['Days worked',a.work,b.work],['Days away',a.off,b.off],['Days with no order',a.zero,b.zero],['COD returned',a.ret,b.ret],['Ads used (+GST)',rs(a.ad),rs(b.ad)]]));
-    return{k:S[3],g,name:r.name,S,node:el('div',{class:'panel',style:'border-left:5px solid '+col},el('div',{style:'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline'},el('h3',{text:r.name}),el('b',{style:'color:'+col,text:S[0]+' '+S[1]})),
-      el('div',{class:'kpis'},kpi(a.n+' / '+t,'Orders',(d>=0?'▲ '+d+' more':'▼ '+(-d)+' fewer')+' than 30 days before'),kpi(org?'—':num(a.ld),'Leads',org?'own customers, no CRM leads':a.conv!=null?pc(a.conv)+' became orders':''),
-        kpi(sal&&a.n?rs(cost/a.n):'—','Cost an order',sal?'salary + ads':'salary not set'),left!=null&&sal?kpi(rs(left),'Left for Couplo','in 30 days'):kpi(rs(a.am),'Sales',sal&&a.am?'salary + ads = '+pc(cost/a.am):'')),
-      el('div',{},li('➡️','Next step',next[st]),...weak.slice(0,2).map(w=>{const h=HOW[w[0]](p);return li('🔧',h[0]+': '+w[2],h[1])}),weak.length?null:li('👌','No weak spot against the team','')),full)}}).sort((x,y)=>x.k-y.k||x.g-y.g);
+    const sal=+s.salary||0,cost=sal*payPart+a.ad,left=mg?a.am*(1-mg/100)-cost:null,d=a.n-b.n;
+    const full=el('details',{},el('summary',{style:'cursor:pointer;font-weight:600;padding:6px 0',text:'All numbers'}),tpU.tbl(['',d30?'Last 30 days':V.k==='day'?dm(V.from):dm(V.from)+' to '+dm(V.to),d30?'30 days before':V.than],[['Orders',a.n,b.n],['Leads',num(a.ld),num(b.ld)],['Conversion',a.conv==null?'—':pc(a.conv),b.conv==null?'—':pc(b.conv)],['Sales',rs(a.am),rs(b.am)],['An order',rs(a.aov),rs(b.aov)],['Premium',pc(a.prem),pc(b.prem)],['Days worked',a.work,b.work],['Days away',a.off,b.off],['Days with no order',a.zero,b.zero],['COD returned',a.ret,b.ret],['Ads used (+GST)',rs(a.ad),rs(b.ad)]]));
+    return{k:F?0:S[3],g:F?-a.n:g,name:r.name,S:F||S,o:a.n,t,node:el('div',{class:'panel',style:'border-left:5px solid '+col},el('div',{style:'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline'},el('h3',{text:r.name}),el('b',{style:'color:'+col,text:F?F[0]+' '+F[1]:S[0]+' '+S[1]})),
+      el('div',{class:'kpis'},kpi(t?a.n+' / '+t:a.n,'Orders',tpVs(d)+V.than),kpi(org?'—':num(a.ld),'Leads',org?(d30?'own customers, no CRM leads':'no CRM leads in these days'):a.conv!=null?pc(a.conv)+' became orders':''),
+        kpi(sal&&a.n?rs(cost/a.n):'—','Cost an order',sal?'salary + ads':'salary not set'),left!=null&&sal?kpi(rs(left),'Left for Couplo',d30?'in 30 days':'in these days'):kpi(rs(a.am),'Sales',sal&&a.am?'salary + ads = '+pc(cost/a.am):'')),
+      el('div',{},F?li(F[0],F[1],F[3]):li('➡️','Next step',next[st]),...weak.slice(0,2).map(w=>{const h=HOW[w[0]](p);return li('🔧',h[0]+': '+w[2],h[1])}),weak.length||V.k==='day'||V.k==='week'?null:li('👌','No weak spot against the team','')),full)}}).sort((x,y)=>x.k-y.k||x.g-y.g);
   const ci=el('input',{id:'tp-cost',type:'number',min:'0',max:'100',inputmode:'decimal',value:cfg.cost||'',placeholder:'e.g. 50'});
-  return[el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'👥 Sales staff · last 30 days'}),el('div',{class:'hint',style:'margin:0',text:dm(w1[0])+' to '+dm(w1[1])+', compared with the 30 days before. Only you see this page.'}),
-      el('div',{},...cards.map(c=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line)'},el('b',{text:c.name}),el('span',{text:c.S[0]+' '+c.S[1]}))))),...cards.map(c=>c.node),
-    tpLeft(ms,O,L),
+  const go=o=>{tpPer=Object.assign({},tpPer,o);redraw()},cap=x=>x[0].toUpperCase()+x.slice(1),dayI=V.k==='day'?el('input',{type:'date',id:'tp-day','aria-label':'Day',value:V.from,max:td,style:'flex:1;min-width:0;text-align:center',onchange:e=>{if(e.target.value)go({at:e.target.value})}}):null;
+  const arrow=(t,l,to)=>el('button',{class:'btn',type:'button',style:'min-width:48px;min-height:44px',text:t,'aria-label':l,disabled:!to,onclick:()=>go({at:to})});
+  const pick=el('div',{},el('div',{class:'seg',role:'group','aria-label':'Show'},...[['day','Day'],['week','Week'],['month','Month'],['d30','30 days']].map(([k,t])=>el('button',{type:'button',class:'segbtn'+(V.k===k?' on':''),'aria-pressed':String(V.k===k),text:t,onclick:()=>go({k,at:k==='d30'||V.now?'':V.to})}))),
+    d30?null:el('div',{style:'display:flex;gap:8px;align-items:center;margin-top:8px'},arrow('◀','Before',V.prev),dayI||el('b',{style:'flex:1;text-align:center','aria-live':'polite',text:(V.now?'This '+V.k+': ':'')+(V.k==='week'?dm(V.from)+' to '+dm(V.end):cap(V.name))}),arrow('▶','Next',V.next)));
+  const tO=sum(P,p=>p.a.n),tG=sum(cards,c=>c.t),tO0=sum(P,p=>p.b.n);
+  return[el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'👥 Sales staff · '+V.name}),pick,
+      el('div',{class:'hint',style:'margin:0',text:(d30?dm(w1[0])+' to '+dm(w1[1])+', compared with the 30 days before.':'Compared with '+V.than+'.')+(V.now&&!d30?' Today is not finished: orders are often typed in the evening.':'')+' Only you see this page.'}),
+      d30?null:el('div',{class:'kpis'},kpi(tG?tO+' / '+tG:tO,'Orders, all together',tpVs(tO-tO0)+V.than),kpi(num(sum(P,p=>p.a.ld)),'Leads',''),kpi(rs(sum(P,p=>p.a.am)),'Sales','')),
+      cards.length?null:el('div',{class:'empty',text:'No sales staff in these days.'}),
+      el('div',{},...cards.map(c=>el('div',{style:'display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line)'},el('b',{text:c.name}),el('span',{text:(d30?'':c.o+(c.t?' / '+c.t:'')+' · ')+c.S[0]+' '+c.S[1]}))))),...cards.map(c=>c.node),
+    tpLeft(ms.slice().sort().reverse(),O,L),
     el('details',{class:'panel'},el('summary',{style:'cursor:pointer;font-weight:600',text:'⚙️ See what is left for Couplo'}),el('label',{class:'f',style:'margin-top:10px',for:'tp-cost'},'Product, printing, packing and courier: % of sales',ci),
       el('div',{class:'row',style:'margin-top:10px'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{const v=+ci.value||0;if(v>100){toast('Up to 100%');return}tpPut({cost:v||''});toast('Saved');renderAdmin()}})),
       el('p',{class:'hint',text:'Then each person shows sales − these costs − salary − ads. Rent and other salaries are not in it.'})),
-    el('div',{class:'panel'},el('h3',{text:'How it is judged'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
+    el('div',{class:'panel'},el('h3',{text:'How it is judged'}),d30?null:el('p',{class:'hint',style:'margin:0 0 8px',text:'Target: month = the Arena target of each person, week (Monday to Sunday) = the weekly prize number, day = the month target over the working days. To decide about a person, look at 30 days:'}),el('p',{class:'hint',style:'margin:0',text:'⭐ full Arena target in 30 days · ✅ 75% or more · 🟡 below that · 🔴 under half for 60 days, with fair leads · ⏸️ too few leads or days worked · 🆕 under 45 days in the app. The numbers do not show lead quality, health or home reasons, help given to others, or orders entered late or under another name. Hear the person before any decision.'}))];
 }
 /* 💰 Profit: is there money left after product, delivery and ads, and does it cover the fixed costs? (month picked at the top)
    Costs: the owner's own figures (Dec 2026: ₹469 product an order, ₹45 courier, ₹1,50,000 fixed a month), changeable in ⚙️. */
@@ -326,7 +366,9 @@ const tpFix=c=>{const f=c.fx||{};return TP_FIX.reduce((t,[k,,d])=>t+(+(f[k]??d)|
 const TP_COM=[['print','Printing, for one piece (DTF or vinyl, with wastage)',90],['tag','Tag inside (₹30 sheet ÷ 20)',1.5],['box','Box (premium sets)',15],['cover','Courier cover',6],['del','Courier: Speed and Safe / India Post',45],['small','Small things: sticker, padding, slip, damage',20]];
 const tpCom=c=>{const o={},v=c.com||{};TP_COM.forEach(([k,,d])=>o[k]=+(v[k]??(k==='del'&&+c.pfDel||d))||0);return o};
 const tpBoxed=(k,x)=>x&&x.boxed!=null?!!x.boxed:!/^Affordable |T SHIRT|CODSET|TURKEY|CAP/.test(k);
-const tpPiece=(x,K)=>(+x.buy||0)+(+x.bring||0)+(+x.work||0)+(x.noprint?0:K.print)+K.tag;
+/* things that go in the set with the main piece (cap, boots, mittens…): name, cost of one, how many */
+const tpExtra=x=>(Array.isArray(x&&x.extras)?x.extras:[]).reduce((t,e)=>t+(+e.c||0)*(+e.q||1),0);
+const tpPiece=(x,K)=>(+x.buy||0)+(+x.bring||0)+(+x.work||0)+tpExtra(x)+(x.noprint?0:K.print)+K.tag;
 const tpPack=(boxed,K)=>(boxed?K.box:0)+K.cover+K.small;
 const r0=v=>(v<0?'−':'')+'₹'+(Math.round(Math.abs(v)*10)/10).toLocaleString('en-IN');
 /* the price that leaves pct % of itself as profit after a full cost; ends in 9, never below */
@@ -338,7 +380,14 @@ function tpMove(p0,p1,v){if(!(p0>v)||!(p1>v)||Math.round(p0)===Math.round(p1))re
 const tpTone=(price,full,v,pct)=>price<=v?['⛔ Loss on every order','#b42318']:price<full?['🟠 Pays its own cost, not its share of salary and rent','var(--warn)']:tpPct(price,full)+.05<pct?['🟡 Profit, but under your '+pct+'%','var(--warn)']:['✅ Gives your '+pct+'%','var(--ok)'];
 /* env: average price in the orders, profit % wanted, ads an order, fixed share an order */
 function tpCostSheet(k,env){
-  const c=tpCfg(),K=tpCom(c),old=(c.pmake||{})[k]||{},x={buy:old.buy||'',bring:old.bring||'',work:old.work||'',boxed:tpBoxed(k,old),noprint:!!old.noprint,price:+old.price||Math.round(env.price)},out=el('div'),res=el('div');let pct=env.pct;
+  const c=tpCfg(),K=tpCom(c),old=(c.pmake||{})[k]||{},x={buy:old.buy||'',bring:old.bring||'',work:old.work||'',boxed:tpBoxed(k,old),noprint:!!old.noprint,price:+old.price||Math.round(env.price),extras:(Array.isArray(old.extras)?old.extras:[]).map(e=>({n:e.n||'',c:+e.c||'',q:+e.q||1}))},out=el('div'),res=el('div'),exBox=el('div',{style:'display:grid;gap:8px'});let pct=env.pct;
+  const EX_QUICK=['Cap','Boots','Mittens','Bow','Hair band','Leg socks'];
+  const exDraw=()=>{exBox.replaceChildren(...x.extras.map((e,i)=>{const nI=el('input',{type:'text',value:e.n,placeholder:'Item','aria-label':'Item name',style:'min-width:0'}),cI=el('input',{type:'number',min:'0',step:'any',inputmode:'decimal',value:String(e.c||''),placeholder:'₹ one','aria-label':e.n+' cost of one',style:'min-width:0'}),qI=el('input',{type:'number',min:'1',step:'1',inputmode:'numeric',value:String(e.q||1),'aria-label':e.n+' how many',style:'min-width:0'});
+      nI.oninput=()=>{e.n=nI.value;draw()};cI.oninput=()=>{e.c=+cI.value||0;draw()};qI.oninput=()=>{e.q=Math.max(1,Math.round(+qI.value||1));draw()};
+      return el('div',{style:'display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 58px 40px;gap:6px;align-items:center'},nI,cI,qI,el('button',{class:'btn',type:'button',style:'padding:6px 0',text:'✕','aria-label':'Remove '+(e.n||'item'),onclick:()=>{x.extras.splice(i,1);exDraw();draw()}}))}),
+      x.extras.length?el('div',{class:'hint',style:'margin:0;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 58px 40px;gap:6px'},el('span',{text:'Item'}),el('span',{text:'Cost of one'}),el('span',{text:'How many'}),el('span')):null,
+      el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...EX_QUICK.filter(q=>!x.extras.some(e=>e.n.toLowerCase()===q.toLowerCase())).map(q=>el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'+ '+q,onclick:()=>{x.extras.push({n:q,c:'',q:1});exDraw();draw();const ins=exBox.querySelectorAll('input[type=number]');if(ins.length>1)ins[ins.length-2].focus()}})),
+        el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'+ Other',onclick:()=>{x.extras.push({n:'',c:'',q:1});exDraw();draw()}})))};
   const prI=el('input',{id:'pc-price',type:'number',min:'0',inputmode:'numeric',value:String(x.price)}),pcI=el('input',{id:'pc-pct',type:'number',min:'0',max:'80',step:'any',inputmode:'decimal'});
   const num=(id,lbl)=>{const i=el('input',{id:'pc-'+id,type:'number',min:'0',step:'any',inputmode:'decimal',value:String(x[id]||''),placeholder:'₹'});i.oninput=()=>{x[id]=+i.value||0;draw()};return el('label',{class:'f',for:'pc-'+id},lbl,i)};
   const tick=(id,lbl,on,set)=>{const i=el('input',{type:'checkbox',id:'pc-'+id,style:'width:22px;height:22px;margin:0'});i.checked=on;i.onchange=()=>{set(i.checked);draw()};return el('label',{for:'pc-'+id,style:'display:flex;gap:10px;align-items:center;font-size:15px'},i,lbl)};
@@ -347,13 +396,14 @@ function tpCostSheet(k,env){
     pcI.oninput=()=>{pct=+pcI.value||0;x.price=tpAsk(all,pct);prI.value=x.price;draw()};prI.oninput=()=>{x.price=+prI.value||0;draw()};
     res.replaceChildren(el('b',{style:'color:'+tone[1],text:tone[0]}),el('p',{class:'hint',style:'margin:4px 0 0',text:tpMove(env.price,x.price,ad)}),
       el('div',{class:'scroll',style:'margin-top:8px'},el('table',{},el('thead',{},el('tr',{},...['Profit','Tap a price','You keep'].map(t=>el('th',{text:t})))),el('tbody',{},...[0,5,10,15,20,25,30].map(q=>{const a=tpAsk(all,q);return el('tr',{style:q===env.pct?'background:var(--accent-soft);font-weight:700':''},el('th',{text:q+'%'}),el('td',{},el('button',{class:'btn'+(x.price===a?' primary':''),type:'button',style:'padding:6px 12px;font-size:14px',text:rs(a),onclick:()=>{x.price=a;prI.value=a;draw()}})),el('td',{class:'mono',text:r0(Math.round(a-all))}))})))));
-    out.replaceChildren(line('Plain product',(+x.buy||0)+(+x.bring||0)),...(+x.work?[line('Extra work',+x.work)]:[]),...(x.noprint?[]:[line('Printing',K.print)]),line('Tag',K.tag),...(x.boxed?[line('Box',K.box)]:[]),line('Courier cover',K.cover),line('Small things',K.small),line('= Ready to send',mk,1),line('Courier',K.del),line('Ads for one order',env.ads),line('= Never sell below this',ad,1),line('Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price',x.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
+    out.replaceChildren(line('Plain product',(+x.buy||0)+(+x.bring||0)),...x.extras.filter(e=>+e.c).map(e=>line((e.n||'Item')+((+e.q||1)>1?' ×'+e.q:''),(+e.c||0)*(+e.q||1))),...(+x.work?[line('Extra work',+x.work)]:[]),...(x.noprint?[]:[line('Printing',K.print)]),line('Tag',K.tag),...(x.boxed?[line('Box',K.box)]:[]),line('Courier cover',K.cover),line('Small things',K.small),line('= Ready to send',mk,1),line('Courier',K.del),line('Ads for one order',env.ads),line('= Never sell below this',ad,1),line('Share of salary, rent, etc.',env.fix),line('= Full cost',all,1),line('Selling price',x.price),line(left>=0?'✅ Real profit on one':'⚠️ Real loss on one',left,1))};
   openOv(el('h2',{text:'🧮 '+k}),el('div',{class:'form2'},num('buy','Plain product: what the supplier takes'),num('bring','Bringing it to the shop, for one piece'),num('work','Stitching or hand work, for one piece')),
+    el('b',{text:'Also in the set (cap, boots, mittens…)'}),el('p',{class:'hint',style:'margin:0',text:'What each extra item costs you. Leave empty if this product goes alone.'}),exBox,
     tick('box','Goes in a box',x.boxed,v=>x.boxed=v),tick('print','Has printing',!x.noprint,v=>x.noprint=!v),
     el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('div',{class:'form2'},el('label',{class:'f',for:'pc-price'},'Selling price ₹',prI),el('label',{class:'f',for:'pc-pct'},'Profit %',pcI)),el('p',{class:'hint',style:'margin:0',text:'Change either one, the other follows. Average in the orders now: '+rs(env.price)+'.'}),res),
     el('b',{text:'Where the money goes'}),el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),el('p',{class:'hint',style:'margin:0',text:'Printing, tag, box, cover, courier and small things are the common costs. Change them once in "Common costs", for all products.'}),
-    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}const n=tpCfg();tpPut({pmake:Object.assign({},n.pmake,{[k]:Object.assign({},old,x)})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
-  draw();
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}x.extras=x.extras.filter(e=>String(e.n).trim()&&+e.c>0).map(e=>({n:String(e.n).trim(),c:+e.c,q:+e.q||1}));const n=tpCfg();tpPut({pmake:Object.assign({},n.pmake,{[k]:Object.assign({},old,x)})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+  exDraw();draw();
 }
 const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 function tpProfit(){
