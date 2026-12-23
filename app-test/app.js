@@ -4875,13 +4875,24 @@ function tpDraw(box,m,td,A,P,C,shift){
   const shown=bySales?[sales,rev]:[done,tgt],over=shown[1]>0&&shown[0]>=shown[1],oNow=done-before;
   /* expected orders on a day at the last 7 days' speed (today: at least what already came) */
   const exp=d=>d===td?Math.max(isHoliday(d)?0:pace,oNow):isHoliday(d)?0:pace,fin=Math.round(before+sum(calLeft,exp));
-  const more=[],say=(t,st)=>el('p',{style:'margin:0;font-size:16px;line-height:1.5'+(st?';'+st:''),text:t}),leftN=Math.max(0,tgt-done),big=now&&!over&&pace>0&&needDay>pace*1.5,goal=big?Math.ceil(pace*1.25):(need[td]||0),scale=big?goal/needDay:1,todo=now?Math.max(0,goal-oNow):0;   /* far behind: aim 25% above the present speed first */
+  /* ---- a missed day: the plan of the whole month (same for every working day), what is behind, and over which days to make it up ---- */
+  const PT=bySales?(aov?Math.ceil(rev/aov):0):tgt,plan={};spread(plan,work,PT);
+  const big=now&&shown[0]<shown[1]&&pace>0&&needDay>pace*1.5,step=Math.ceil(pace*1.25),lastW=work.filter(d=>d<td).pop();   /* far behind: aim 25% above the present speed first */
+  const gapAll=left-sum(workLeft,d=>plan[d]),gap=big?Math.max(0,lastW?step-oDay(lastW):0):Math.max(0,gapAll),base=d=>big?step:plan[d]||0;
+  const sunD=shift(td,(7-new Date(td+'T12:00:00').getDay())%7),wkD=workLeft.filter(d=>d<=sunD),cDays={d3:workLeft.slice(0,3),week:wkD.length?wkD:workLeft.slice(0,1),month:workLeft};
+  const best=Math.max(0,...days.concat(monthDates(shift(m+'-01',-1).slice(0,7)).map(ymd)).filter(d=>d>=wFrom&&d<td).map(d=>all.filter(o=>o.date===d).length));
+  const cPlan=k=>{const x={};spread(x,cDays[k],gap);const g={};workLeft.forEach(d=>g[d]=base(d)+(x[d]||0));return{x,g,top:Math.max(0,...workLeft.map(d=>g[d]))}};
+  const cK=['d3','week','month'],cMin=Math.min(...cK.map(k=>cPlan(k).top)),cAuto=cK.find(k=>cPlan(k).top<=Math.max(best,cMin)),cKey=cDays[cfg.catchup]?cfg.catchup:cAuto,cp=cPlan(cKey);
+  if(now&&gap>0&&!big)workLeft.forEach(d=>need[d]=cp.g[d]);
+  const more=[],say=(t,st)=>el('p',{style:'margin:0;font-size:16px;line-height:1.5'+(st?';'+st:''),text:t}),leftN=Math.max(0,tgt-done),goal=big?(cp.g[td]||0):(need[td]||0),scale=needDay?goal/needDay:1,todo=now?Math.max(0,goal-oNow):0;
   parts.push(el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('h3',{text:'🎯 '+monFull(m)}),
     el('b',{style:'font-size:24px;line-height:1.25',text:bySales?rs(sales)+' of '+rs(rev):done+' of '+tgt+' orders done'}),bar(shown[0],shown[1],over?'var(--ok)':'var(--accent)'),
     over?say('🏆 Target reached. Everything from here is extra.','font-weight:600;color:var(--ok)'):now?say((bySales?rs(Math.max(0,rev-sales))+' (about '+leftN+' orders)':leftN+' orders')+' left, '+workLeft.length+' working day'+(workLeft.length===1?'':'s')+' left.'):say((bySales?rs(Math.max(0,rev-sales)):leftN+' orders')+' short of the target.'),
     now&&!over&&!isHoliday(td)?say(todo?'👉 Today: get '+goal+' orders'+(oNow?' ('+todo+' more)':'')+'.':'✅ Today is done ('+oNow+' orders).','font-size:19px;font-weight:700'):null,
     big?say('The full target needs '+Math.ceil(needDay)+' a day and we get '+f1(pace)+' now. That is too far for one day, so go up step by step.','font-size:14px;color:var(--muted)'):null));
   more.push(el('div',{class:'panel'},el('h3',{text:'Count the target by'}),seg([['orders','Orders'],['sales','Sales ₹']],bySales?'sales':'orders',v=>save({mode:v}),'Plan by')));
+  if(now&&!over&&PT&&workLeft.length)parts.push(tpCatch({td,days,work,workLeft,plan,oDay,big,step,gap,gapAll,cDays,cKey,cAuto,cp,best,conv,cpl,aov,pace,before,tgt,PT,A,lastW,save,
+    open7:sum((P.sales||[]).concat(cur.sales||[]).filter(r=>p7.includes(r.date)),r=>+r.leads)-(ids=>all.filter(o=>p7.includes(o.date)&&ids.has(o.staffId)).length)(new Set((cur.sales||[]).filter(r=>+r.leads).map(r=>r.staffId))),m}));
   if(now){
     /* ---- where we will end: this week and this month ---- */
     const wEnd=shift(td,(7-new Date(td+'T12:00:00').getDay())%7),wk=days.filter(d=>d<=wEnd&&d>=shift(wEnd,-6)),wB=sum(wk.filter(d=>d<td),oDay),wL=wk.filter(d=>d>=td),mE=days[days.length-1];
@@ -4954,6 +4965,41 @@ function tpDraw(box,m,td,A,P,C,shift){
 }
 /* 📖 Last month (what happened, why, what to do now) and 👥 Sales staff (orders against leads, weak spot, next step).
    Plain rules on the app's own numbers, no AI. Staff: the app shows facts and a next step; the owner decides. */
+/* 🩹 a day was missed: how many, which days, and the new goal of every coming day */
+function tpCatch(z){
+  const T=(a,st)=>el('p',{style:'margin:0;font-size:15px;line-height:1.5'+(st?';'+st:''),text:a}),num=x=>Math.round(x).toLocaleString('en-IN'),s1=(n,w)=>num(n)+' '+w+(n===1?'':'s');
+  const dn=d=>DAYS[new Date(d+'T12:00:00').getDay()].slice(0,3)+' '+dm(d),col=v=>'color:var('+(v>=0?'--ok':'--warn')+')',sg=v=>v>0?'+'+v:v<0?'−'+-v:'0',past=z.days.filter(d=>d<z.td);
+  const box=el('div',{class:'panel'},el('h3',{text:'🩹 Missed a day? Make it up'}));
+  if(z.gap<=0&&!z.big)box.append(T(z.gapAll<0?'✅ Nothing to make up. We are '+s1(-z.gapAll,'order')+' ahead of the plan.':'✅ Nothing to make up. We are exactly on the plan.','font-weight:600;color:var(--ok)'));
+  else{
+    if(z.big)box.append(T(z.gapAll>0?'We are '+s1(z.gapAll,'order')+' behind the month plan. That is too many for the '+s1(z.workLeft.length,'working day')+' left, so do not push it all on one day. Goal for now: '+z.step+' a day.':'The target is far above our present speed, so go up step by step. Goal for now: '+z.step+' a day.'),
+      z.lastW?T(z.gap?'Last working day ('+dn(z.lastW)+') got '+z.oDay(z.lastW)+' of '+z.step+', so '+z.gap+' to make up.':'✅ Last working day ('+dn(z.lastW)+') got '+z.oDay(z.lastW)+'. Nothing to make up from it.','font-weight:600'):'');
+    else box.append(T('We are '+s1(z.gap,'order')+' behind the plan till yesterday.','font-weight:600'));
+    if(z.gap&&z.workLeft.length>1){
+      box.append(el('div',{class:'hint',style:'margin:0',text:'Make it up in:'}),el('div',{class:'seg',role:'group','aria-label':'Make it up in'},...[['d3','3 days'],['week','This week'],['month','This month']].map(([k,t])=>el('button',{type:'button',class:'segbtn'+(z.cKey===k?' on':''),'aria-pressed':String(z.cKey===k),text:t+(k===z.cAuto?' ⭐':''),onclick:()=>z.save({catchup:k})}))),
+        el('div',{class:'hint',style:'margin:0',text:'⭐ = the quickest one we can manage. Our best day of the last 30 days: '+z.best+' orders.'+(z.cp.top>z.best&&z.cKey===z.cAuto?' This asks for more than that, so it needs more enquiries too.':'')}));
+      if(z.cKey!==z.cAuto&&z.cp.top>z.best)box.append(T('⚠️ This asks for '+z.cp.top+' orders in one day. Our best day was '+z.best+'.','color:var(--warn);font-weight:600'))}
+    const rows=z.workLeft.map(d=>[d,z.cp.g[d]-(z.cp.x[d]||0),z.cp.x[d]||0,z.cp.g[d]]);
+    const tbl=(h,rs)=>el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...h.map(t=>el('th',{text:t})))),el('tbody',{},...rs)));
+    const line=([d,p,x,g])=>el('tr',{style:d===z.td?'background:var(--accent-soft);font-weight:700':''},el('th',{text:d===z.td?'Today':dn(d)}),el('td',{class:'mono',text:String(p)}),el('td',{class:'mono',text:x?'+'+x:'—'}),el('td',{class:'mono',style:'font-weight:700',text:String(g)}));
+    box.append(tbl(['Day','Goal','Make up','New goal'],rows.slice(0,6).map(line)));
+    if(rows.length>6)box.append(el('details',{},el('summary',{text:'The other '+s1(rows.length-6,'day')}),tbl(['Day','Goal','Make up','New goal'],rows.slice(6).map(line))));
+    if(z.big){const e=z.before+rows.reduce((t,r)=>t+r[3],0);box.append(T('If we do this every day: about '+num(e)+' orders at month end'+(e<z.tgt?', still '+num(z.tgt-e)+' short of '+num(z.tgt)+'. Going on as now gives about '+num(z.before+z.pace*z.workLeft.length)+'.':'.'))) }
+    if(z.gap){const L=z.conv?Math.ceil(z.gap/z.conv):0,rest=z.pace*z.workLeft.length,W=[];
+      if(z.open7>0)W.push(['📲 Old enquiries first','About '+num(z.open7)+' enquiries of the last 7 days have not ordered. '+(z.open7>=z.gap?'If 1 in every '+num(Math.floor(z.open7/z.gap))+' orders, it is done.':'They alone are not enough.')+' No ad money needed.']);
+      if(L)W.push(['💬 Or new enquiries',num(L)+' extra enquiries'+(z.cpl?', about '+rs(L*z.cpl*(1+GST_RATE))+' of ads with GST':'')+'.']);
+      if(z.aov&&rest>=1)W.push(['🎁 Or bigger orders','To cover only the money: '+rs(Math.ceil(z.gap*z.aov/rest))+' more on each coming order (a second set, bow, mittens).']);
+      box.append(el('b',{text:'Where '+(z.gap===1?'this 1 order':'these '+z.gap+' orders')+' can come from'}),el('div',{},...W.map(([t,b])=>el('div',{style:'padding:8px 0;border-top:1px solid var(--line)'},el('div',{style:'font-weight:600',text:t}),el('div',{class:'hint',style:'margin:0',text:b})))))}
+  }
+  const tb=(h,rs)=>el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...h.map(t=>el('th',{text:t})))),el('tbody',{},...rs)));
+  const rw=(t,p,g,x)=>el('tr',{},el('th',{text:t}),el('td',{class:'mono',text:String(p)}),el('td',{class:'mono',text:g==null?'—':String(g)}),el('td',{class:'mono',style:g==null?'':col(x),text:g==null?'':sg(x)}));
+  const wk=[0,1,2,3].map(i=>{const D=weekRange(z.m,i),p=D.reduce((t,d)=>t+(z.plan[d]||0),0),b=D.filter(d=>d<z.td);if(!b.length)return rw('Week '+(i+1),p,null);const g=b.reduce((t,d)=>t+z.oDay(d),0),pp=b.reduce((t,d)=>t+(z.plan[d]||0),0);return rw('Week '+(i+1)+(b.length<D.length?' (till yesterday)':''),pp,g,g-pp)});
+  if(past.length)box.append(el('details',{},el('summary',{text:'Which weeks and days were missed'}),el('p',{class:'hint',text:'Plan: '+num(z.PT)+' orders over '+z.work.length+' working days.'}),tb(['Week','Plan','Got','Gap'],wk),el('div',{style:'height:12px'}),
+    tb(['Day','Plan','Got','Gap'],past.slice().reverse().map(d=>{const g=z.oDay(d),p=z.plan[d]||0;return rw(dn(d)+(isHoliday(d)?' · off':''),p,g,g-p)}))));
+  const B=(z.A.board||[]).filter(b=>+b.target>0);
+  if(z.lastW&&B.length)box.append(el('details',{},el('summary',{text:'Who was short on '+dn(z.lastW)}),tb(['Staff','Plan','Got','Gap'],B.map(b=>{const p=Math.ceil(b.target/z.work.length),g=((rpCache[z.m]||{}).orders||adminOrders).filter(o=>o.date===z.lastW&&o.staffId===b.id).length;return rw(b.name,p,g,g-p)}))));
+  return box;
+}
 function tpMore(kind){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},el('div',{class:'hint',text:'Reading the last months…'})));
   const pm=x=>{const d=new Date(x+'-01T12:00:00');d.setMonth(d.getMonth()-1);return ymOf(d)},nowM=todayStr.slice(0,7),ref=adminMonth<nowM?adminMonth:pm(nowM);
