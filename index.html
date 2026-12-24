@@ -129,6 +129,9 @@ html{overflow-x:hidden;overscroll-behavior-x:none}body{overflow-x:clip;max-width
 .tbx.can-l .sbtn.l,.tbx.can-r .sbtn.r{display:block}
 .tbx .tbxhint{font-size:12px;color:var(--muted);margin:4px 2px 0}
 @media (max-width:700px){.scroll{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);overflow:auto;overscroll-behavior:contain}.tbx .scroll{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);cursor:auto}.tbx .sbtn{width:32px;height:32px;font-size:20px}} /* phone: the table is its own window that fits the screen */
+/* All orders: the order no. sits after the pincode and never leaves the screen, whichever way the table is swiped */
+td.onpin{position:sticky;left:0;right:0;z-index:1;background:var(--surface);font-weight:700;box-shadow:-1px 0 0 var(--line),1px 0 0 var(--line)}
+thead th.onpin{left:0;right:0;z-index:3;box-shadow:-1px 0 0 var(--line),1px 0 0 var(--line)}
 /* sideways bar on top of every wide table; sticks to the top of the screen while scrolling down */
 .hwrap{min-width:0;max-width:100%}
 .hbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;align-items:center;gap:8px;padding:6px 0;background:var(--surface)}
@@ -316,6 +319,6 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=166"></script>
+<script src="app.js?v=167"></script>
 </body>
 </html>
