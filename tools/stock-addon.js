@@ -23,6 +23,7 @@ function stockParts(name,type){
   if(n.includes('PANT'))return{set:[['Romber','p-pant'],['Boots','boots']],extra:[['Mittens','mittens']]};
   if(n.includes('CODSET')||n.includes('CO-ORD'))return{sizes:T.slice(0,3),extra:[['Shorts S','sh-small'],['Shorts B','sh-big']]};
   if(n.includes('T SHIRT')||n.includes('TSHIRT')||n.includes('T-SHIRT'))return{sizes:T};
+  if(n.includes('SHORTS'))return{set:[n.includes('BIG')?['Shorts Big','sh-big']:['Shorts Small','sh-small']]};
   if(n.includes('SKIRT'))return{sizes:[['Plain','sk-plain'],['Frill','sk-frill'],['Layer','sk-layer']]};
   if(n.includes('FROCK'))return{set:[['Frock','frock']]};
   if(n.includes('TURKEY'))return{set:[['Turkey','turkey']]};

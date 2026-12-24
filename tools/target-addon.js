@@ -447,7 +447,7 @@ function tpCostSheet(k,env){
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}x.extras=x.extras.filter(e=>String(e.n).trim()&&+e.c>0).map(e=>({n:String(e.n).trim(),c:+e.c,q:+e.q||1}));const n=tpCfg();tpPut({pmake:Object.assign({},n.pmake,{[k]:Object.assign({},old,x)})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
   exDraw();draw();
 }
-const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
+const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHORTS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 function tpProfit(){
   const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),K=tpCom(cfg),PM=cfg.pmake||{},has=k=>+(PM[k]||{}).buy>0,C={cost:+cfg.pfCost||TP_COST.cost,del:K.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
   const save=o=>{tpPut(o);renderAdmin()};
