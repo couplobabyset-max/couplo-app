@@ -50,6 +50,8 @@ rep("const todo=days.filter(d=>by[d]>=1);","const todo=days.filter(d=>d>=CASH_ST
 if 'cashGuide(),cashOpening()' not in app: rep("box.replaceChildren(el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
 rep("box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashGuide(),cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
 rep("color:var(--muted);font-weight:600',text:MON_GRP[g]||g}),","color:var(--muted);font-weight:600',text:payName(g)}),")
+# Daily cover: each day's pay from calcPay
+rep("  return{...info,wb,nd,paid,","  return{...info,val,wb,nd,paid,")
 add=rd(P('tools','target-addon.js'))
 m=re.search(r'/\* ===== Couplo Target Plan START.*?/\* ===== Couplo Target Plan END ===== \*/\n',app,re.S)
 if m: app=app[:m.start()]+add+app[m.end():]
