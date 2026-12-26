@@ -28,9 +28,10 @@ function tpPull(){if(tpSync)return;tpSync='…';call('planCfg',{adminPin}).then(
 function viewPlan(){
   tpPull();
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
-  const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['daily','📅 Daily cover'],['goal','🚀 Big goal'],['profit','💰 Profit'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
+  const tabs=el('div',{class:'seg',role:'group',style:'flex-wrap:wrap','aria-label':'Target Plan pages'},...[['plan','🎯 Plan'],['daily','📅 Daily cover'],['goal','🚀 Big goal'],['profit','💰 Profit'],['buy','🛒 Purchase prices'],['past','📖 Last month'],['staff','👥 Sales staff']].map(([v,t])=>el('button',{type:'button',style:'flex:1 1 40%',class:'segbtn'+(tpView===v?' on':''),'aria-pressed':String(tpView===v),text:t,onclick:()=>{tpView=v;renderAdmin()}})));
   if(tpView==='profit')return[tabs,...tpProfit()];
   if(tpView==='daily')return[tabs,...tpDaily()];
+  if(tpView==='buy')return[tabs,...tpBuy()];
   if(tpView!=='plan')return[tabs,tpMore(tpView)];
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'panel'},H('Target Plan'),el('div',{class:'hint',text:'Working it out…'})));
   const shift=(ds,n)=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
@@ -447,14 +448,18 @@ function tpCostSheet(k,env){
     tick('box','Goes in a box',x.boxed,v=>x.boxed=v),tick('print','Has printing',!x.noprint,v=>x.noprint=!v),
     el('div',{class:'panel',style:'border:2px solid var(--accent)'},el('div',{class:'form2'},el('label',{class:'f',for:'pc-price'},'Selling price ₹',prI),el('label',{class:'f',for:'pc-pct'},'Profit %',pcI)),el('p',{class:'hint',style:'margin:0',text:'Change either one, the other follows. Average in the orders now: '+rs(env.price)+'.'}),res),
     el('b',{text:'Where the money goes'}),el('div',{class:'panel',style:'background:var(--bg);gap:0'},out),el('p',{class:'hint',style:'margin:0',text:'Printing, tag, box, cover, courier and small things are the common costs. Change them once in "Common costs", for all products.'}),
-    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}x.extras=x.extras.filter(e=>String(e.n).trim()&&+e.c>0).map(e=>({n:String(e.n).trim(),c:+e.c,q:+e.q||1}));const n=tpCfg();tpPut({pmake:Object.assign({},n.pmake,{[k]:Object.assign({},old,x)})});closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(!(+x.buy>0)){toast('Type what the plain product costs');$('#pc-buy').focus();return}x.extras=x.extras.filter(e=>String(e.n).trim()&&+e.c>0).map(e=>({n:String(e.n).trim(),c:+e.c,q:+e.q||1}));const n=tpCfg(),pm=Object.assign({},n.pmake,{[k]:Object.assign({},old,x)}),acc=(Array.isArray(n.acc)?n.acc:[]).map(a=>Object.assign({},a));x.extras.forEach(e=>{const a=acc.find(b=>b.n.toLowerCase()===e.n.toLowerCase());if(a)a.c=e.c;else acc.push({n:e.n,c:e.c});Object.keys(pm).forEach(j=>{if(j!==k&&Array.isArray(pm[j].extras))pm[j]=Object.assign({},pm[j],{extras:pm[j].extras.map(q=>q.n.toLowerCase()===e.n.toLowerCase()?Object.assign({},q,{c:e.c}):q)})})});tpPut({pmake:pm,acc});tpBuyD=null;closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
   exDraw();draw();
 }
 const tpProd=l=>{const n=pkey(l.product).replace(/\s*\((S|M|L)\)\s*$/,'').replace(/\s+\d+\s*-\s*\d+\s*[MY]$/,'').trim();return!n||/^(BOW|MITTENS|EXTRA PRINTING|PRINTING|HAIR BAND|LEG SOCKS|SHORTS|SHI?PP?ING|SHPING|CAP)\b/.test(n)?'':(l.type==='affordable'?'Affordable ':'')+n};
 /* product cost of one order (same rule on the Profit and Daily cover pages) */
+/* bows, caps, shorts… sold as their own line in the order: what they cost, from the price list of set items */
+const tpAddName=p=>{const n=pkey(p);return/^BOW/.test(n)?'Bow':/^MITTENS/.test(n)?'Mittens':/^HAIR BAND/.test(n)?'Hair band':/^LEG SOCKS/.test(n)?'Leg socks':/^CAP/.test(n)?'Cap':/^SHORTS/.test(n)?(/BIG/.test(n)?'Shorts big':'Shorts small'):''};
+const tpAccCost=(c,n)=>+((Array.isArray(c.acc)?c.acc:[]).find(a=>a.n.toLowerCase()===String(n).toLowerCase())||{}).c||0;
+const tpAddons=(o,c)=>linesOf(o).reduce((t,l)=>{const a=tpAddName(l.product);return a?t+tpAccCost(c,a)*(+l.qty||1):t},0);
 function tpOrderCost(o,cfg){
   const K=tpCom(cfg),PM=cfg.pmake||{},L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);
-  return L.length&&L.every(x=>+(PM[x.k]||{}).buy>0)?tpU.sum(L,x=>tpPiece(PM[x.k],K)*x.q)+tpPack(L.some(x=>tpBoxed(x.k,PM[x.k])),K):(+cfg.pfCost||TP_COST.cost);
+  return L.length&&L.every(x=>+(PM[x.k]||{}).buy>0)?tpU.sum(L,x=>tpPiece(PM[x.k],K)*x.q)+tpAddons(o,cfg)+tpPack(L.some(x=>tpBoxed(x.k,PM[x.k])),K):(+cfg.pfCost||TP_COST.cost);
 }
 /* 📅 Daily cover: profit or loss of each day. Orders − product − courier − ads − that day's staff salary (from attendance) − a small share of every common cost.
    Monthly amounts are shared over the working days, so Sundays and holidays need nothing. */
@@ -556,9 +561,9 @@ function tpDaily(){
 const tpFold=new Set();
 /* what the product cost of these orders is made of: same rule as tpOrderCost, split in parts */
 function tpCostParts(O,cfg){
-  const K=tpCom(cfg),PM=cfg.pmake||{},T={plain:0,print:0,tag:0,box:0,cover:0,small:0},pf=+cfg.pfCost||TP_COST.cost,packed=K.print+K.tag+K.box+K.cover+K.small;let typed=0;
+  const K=tpCom(cfg),PM=cfg.pmake||{},T={plain:0,set:0,add:0,print:0,tag:0,box:0,cover:0,small:0},pf=+cfg.pfCost||TP_COST.cost,packed=K.print+K.tag+K.box+K.cover+K.small;let typed=0;
   O.forEach(o=>{const L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);
-    if(L.length&&L.every(x=>+(PM[x.k]||{}).buy>0)){typed++;L.forEach(x=>{const m=PM[x.k],pr=m.noprint?0:K.print;T.plain+=(tpPiece(m,K)-pr-K.tag)*x.q;T.print+=pr*x.q;T.tag+=K.tag*x.q});if(L.some(x=>tpBoxed(x.k,PM[x.k])))T.box+=K.box;T.cover+=K.cover;T.small+=K.small}
+    if(L.length&&L.every(x=>+(PM[x.k]||{}).buy>0)){typed++;L.forEach(x=>{const m=PM[x.k],pr=m.noprint?0:K.print;const ex=tpExtra(m);T.plain+=(tpPiece(m,K)-pr-K.tag-ex)*x.q;T.set+=ex*x.q;T.print+=pr*x.q;T.tag+=K.tag*x.q});if(L.some(x=>tpBoxed(x.k,PM[x.k])))T.box+=K.box;T.cover+=K.cover;T.small+=K.small;T.add+=tpAddons(o,cfg)}
     else if(pf<packed)T.plain+=pf;
     else{T.plain+=pf-packed;['print','tag','box','cover','small'].forEach(k=>T[k]+=K[k])}});
   return{T,typed,usual:O.length-typed,pf};
@@ -575,6 +580,45 @@ function tpNumSheet(title,hint,F,o){
     el('p',{style:'margin:0'},'Total: ',tot),
     el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(L.some(x=>x.own&&+x.v>0&&!x.t.trim())){toast('Type a name for the new cost');return}o.save(L);closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
 }
+/* 🛒 Purchase prices: what each product and each item of a set costs to buy. Saved in the same place as the Profit page uses (pmake), so everything follows */
+let tpBuyD=null;
+const TP_ACC=['Cap','Boots','Mittens','Bow','Hair band','Leg socks','Shorts small','Shorts big'];
+/* what goes in each set (owner, Dec 2026), used only until the product is saved once */
+const TP_SET={'HALF ROMBER':['Cap','Boots','Mittens'],'FULL ROMBER':['Cap'],'PANT TYPE ROMBER':['Cap','Boots'],'Affordable HALF ROMBER':['Cap'],'Affordable FULL ROMBER':['Cap']};
+function tpBuy(){
+  const cfg=tpCfg(),PM=cfg.pmake||{},K=tpCom(cfg),sold={};
+  (adminOrders||[]).filter(o=>o.codStatus!=='returned').forEach(o=>linesOf(o).forEach(l=>{const k=tpProd(l);if(k&&!/\+/.test(k))sold[k]=(sold[k]||0)+(+l.qty||1)}));
+  const keys=[...new Set([...products.filter(p=>p.active!==false).map(p=>tpProd({product:p.name,type:p.type})),...Object.keys(sold),...Object.keys(PM)])].filter(Boolean).sort((a,b)=>(sold[b]||0)-(sold[a]||0));
+  if(!tpBuyD){const acc=(Array.isArray(cfg.acc)?cfg.acc:[]).map(a=>({n:a.n,c:+a.c||0})),P={},add=(n,c)=>{const x=acc.find(a=>a.n.toLowerCase()===String(n).toLowerCase());if(!x)acc.push({n,c:+c||0});else if(!x.c&&+c)x.c=+c};
+    TP_ACC.forEach(n=>add(n,0));Object.values(PM).forEach(m=>(Array.isArray(m.extras)?m.extras:[]).forEach(e=>e.n&&add(e.n,e.c)));
+    keys.forEach(k=>{const m=PM[k];P[k]={buy:m&&+m.buy||0,set:(m&&Array.isArray(m.extras)?m.extras.map(e=>({n:e.n,q:+e.q||1})):(TP_SET[k]||[]).map(n=>({n,q:1})))}});tpBuyD={acc,P,dirty:0}}
+  const D=tpBuyD;keys.forEach(k=>D.P[k]=D.P[k]||{buy:0,set:[]});
+  const priceOf=n=>(D.acc.find(a=>a.n===n)||{}).c||0,draws=[],stat=el('div',{class:'hint',style:'margin:0;font-weight:600'}),bar=el('div',{hidden:!D.dirty,style:'position:sticky;bottom:78px;z-index:5'},el('button',{class:'btn primary',type:'button',style:'width:100%;box-shadow:0 6px 20px rgba(0,0,0,.25)',text:'Save purchase prices',onclick:()=>save()}));
+  const all=()=>{draws.forEach(f=>f());const n=keys.filter(k=>D.P[k].buy>0).length;stat.textContent=n+' of '+keys.length+' products have a price';bar.hidden=!D.dirty},touch=()=>{D.dirty=1;all()};
+  const numI=(v,lbl,f)=>{const i=el('input',{type:'number',min:'0',step:'any',inputmode:'decimal',value:v?String(v):'',placeholder:'₹','aria-label':lbl,style:'min-width:0;width:100%'});i.oninput=()=>{f(+i.value||0);touch()};return i};
+  const save=()=>{if(D.acc.some(a=>a.c>0&&!a.n.trim())){toast('Type a name for the new item');return}
+    const acc=D.acc.filter(a=>a.n.trim()).map(a=>({n:a.n.trim(),c:a.c})),now=tpCfg(),pm=Object.assign({},now.pmake);
+    keys.forEach(k=>{const x=D.P[k];if(!(x.buy>0)&&!pm[k])return;pm[k]=Object.assign({},pm[k],{buy:x.buy,extras:x.set.filter(e=>acc.some(a=>a.n===e.n)).map(e=>({n:e.n,c:priceOf(e.n),q:e.q}))})});
+    tpPut({pmake:pm,acc});tpBuyD=null;toast('Saved');renderAdmin()};
+  const accBox=el('div'),accDraw=()=>accBox.replaceChildren(...D.acc.map((a,i)=>{const own=!TP_ACC.includes(a.n)||a.own;let n;
+    if(own){a.own=1;n=el('input',{type:'text',value:a.n,placeholder:'Name of the item','aria-label':'Item name',style:'min-width:0;width:100%'});n.onchange=()=>{const was=a.n,to=n.value.trim();if(to&&D.acc.some(b=>b!==a&&b.n.toLowerCase()===to.toLowerCase())){toast(to+' is already in the list');n.value=was;return}a.n=to;Object.values(D.P).forEach(p=>p.set.forEach(e=>{if(e.n===was)e.n=to}));touch();cards()}}else n=el('span',{text:a.n});
+    return el('div',{style:'display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:15px'},n,numI(a.c,(a.n||'New item')+' price of one',v=>a.c=v))}));
+  const list=el('div',{style:'display:grid;gap:10px'}),cards=()=>{draws.length=0;list.replaceChildren(...keys.map(k=>{const x=D.P[k],out=el('div',{style:'display:grid;gap:4px;font-size:14px'}),chips=el('div',{style:'display:flex;flex-wrap:wrap;gap:6px'});
+      const dr=()=>{chips.replaceChildren(...D.acc.filter(a=>a.n.trim()).map(a=>{const e=x.set.find(s=>s.n===a.n);
+          if(!e)return el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'+ '+a.n,'aria-label':'Add '+a.n+' to '+k,onclick:()=>{x.set.push({n:a.n,q:1});touch()}});
+          return el('span',{style:'display:inline-flex;align-items:center;border:2px solid var(--accent);background:var(--accent-soft);border-radius:10px;font-size:13px;font-weight:600'},el('button',{type:'button',style:'border:0;background:none;padding:6px 4px 6px 10px;font:inherit;color:inherit;min-height:36px',text:'✓ '+a.n+(e.q>1?' ×'+e.q:''),'aria-label':'One more '+a.n+' in '+k,onclick:()=>{e.q++;touch()}}),el('button',{type:'button',style:'border:0;background:none;padding:6px 10px 6px 6px;font:inherit;color:inherit;min-height:36px',text:'−','aria-label':'One less '+a.n+' in '+k,onclick:()=>{if(e.q>1)e.q--;else x.set=x.set.filter(s=>s!==e);touch()}}))}));
+        const L=x.set.filter(e=>e.n),ex=L.reduce((t,e)=>t+priceOf(e.n)*e.q,0),miss=L.filter(e=>!priceOf(e.n)).map(e=>e.n),ln=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:8px'+(b?';font-weight:700;border-top:1px solid var(--line);padding-top:6px;font-size:15px':'')},el('span',{text:t}),el('span',{class:'mono',text:v}));
+        const m=PM[k]||{},rest=(+m.bring||0)+(+m.work||0);
+        out.replaceChildren(...(x.buy>0?[ln('Plain product',r0(x.buy)),...L.filter(e=>priceOf(e.n)).map(e=>ln(e.n+(e.q>1?' ×'+e.q:''),r0(priceOf(e.n)*e.q))),...(rest?[ln('Bringing and hand work',r0(rest))]:[]),ln('You buy it for',r0(x.buy+ex+rest),1)]:[el('span',{class:'hint',style:'margin:0',text:'Type the price to see what the full set costs you.'})]),
+          ...(miss.length&&x.buy>0?[el('span',{class:'hint',style:'margin:0;font-weight:600',text:'⚠️ No price yet: '+miss.join(', ')+'. Type it at the top.'})]:[]))};
+      draws.push(dr);
+      return el('div',{class:'panel',style:'background:var(--bg);gap:10px;padding:12px'},el('div',{style:'display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px;align-items:center'},el('div',{},el('b',{text:k}),el('div',{class:'hint',style:'margin:0',text:sold[k]?sold[k]+' sold this month':'Not sold this month'})),numI(x.buy,k+' purchase price',v=>x.buy=v)),el('div',{class:'hint',style:'margin:0',text:'Goes in the set (tap to add, − to take away):'}),chips,out)}));all()};
+  accDraw();cards();
+  return[el('div',{class:'panel'},el('h3',{text:'🛒 Purchase prices'}),el('p',{class:'hint',style:'margin:0',text:'Type what you really pay the supplier for one. The Profit and Daily cover pages use these prices by themselves. Do not add printing, box or courier here.'}),stat,
+      tpSync==='phone'?el('p',{class:'hint',style:'margin:0;font-weight:600',text:'⚠️ Saved only on this device for now. Type the prices on one phone only.'}):''),
+    el('div',{class:'panel'},el('h3',{text:'🧢 Items of a set'}),el('p',{class:'hint',style:'margin:0',text:'Price of one. Type once: it changes in every set.'}),accBox,el('button',{class:'btn',type:'button',style:'width:100%',text:'+ Add another item',onclick:()=>{D.acc.push({n:'',c:0,own:1});accDraw();const q=accBox.querySelectorAll('input[type=text]');q[q.length-1].focus()}})),
+    el('div',{class:'panel'},el('h3',{text:'👶 Products'}),el('p',{class:'hint',style:'margin:0',text:'If the supplier gives the whole set for one price, type that price and take away the items below it.'}),list),bar];
+}
 function tpProfit(){
   const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),K=tpCom(cfg),PM=cfg.pmake||{},has=k=>+(PM[k]||{}).buy>0,C={cost:+cfg.pfCost||TP_COST.cost,del:K.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
   const save=o=>{tpPut(o);renderAdmin()};
@@ -590,8 +634,8 @@ function tpProfit(){
     el('div',{style:'height:12px;background:var(--sunk);border-radius:6px;overflow:hidden;margin-top:3px'},el('div',{style:`height:100%;width:${Math.min(100,Math.max(1,w/S*100))}%;background:${c};border-radius:6px`})));
     if(!more)return el('div',{style:'margin:7px 0'},top);
     const key=t.replace(/[^a-z]/gi,'').slice(0,8),d=el('details',{style:'margin:7px 0',open:tpFold.has(key)},top,el('div',{style:'background:var(--bg);border-radius:10px;padding:8px 12px;margin:6px 0 10px;display:grid;gap:6px;font-size:14px'},...more));d.ontoggle=()=>d.open?tpFold.add(key):tpFold.delete(key);return d};
-  const ln2=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:10px'+(b?';font-weight:700;border-top:1px solid var(--line);padding-top:6px':'')},el('span',{text:t}),el('span',{class:'mono',style:'white-space:nowrap',text:v})),why=t=>el('div',{class:'hint',style:'margin:0',text:t}),edit=(t,f)=>el('button',{class:'btn',type:'button',style:'width:100%',text:'✏️ '+t,onclick:f});
-  const CP=tpCostParts(O,cfg),packed=K.print+K.tag+K.box+K.cover+K.small,NM={plain:'Plain product',print:'Printing',tag:'Tag inside',box:'Box',cover:'Courier cover',small:'Small things (sticker, padding, damage)'};
+  const ln2=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:10px'+(b?';font-weight:700;border-top:1px solid var(--line);padding-top:6px':'')},el('span',{text:t}),el('span',{class:'mono',style:'white-space:nowrap',text:v})),why=t=>el('div',{class:'hint',style:'margin:0',text:t}),edit=(t,f)=>el('button',{class:'btn',type:'button',style:'width:100%',text:(/^🛒/u.test(t)?'':'✏️ ')+t,onclick:f});
+  const CP=tpCostParts(O,cfg),packed=K.print+K.tag+K.box+K.cover+K.small,NM={plain:'Plain product',set:'Cap, boots and others in the set',add:'Bows and add-ons sold',print:'Printing',tag:'Tag inside',box:'Box',cover:'Courier cover',small:'Small things (sticker, padding, damage)'};
   const FXL=[...TP_FIX.map(([k,t,d])=>[k,t,+((cfg.fx||{})[k]??d)||0]),...(Array.isArray(cfg.fxx)?cfg.fxx:[]).filter(x=>x&&x.n&&+x.a>0).map((x,i)=>['own'+i,String(x.n),+x.a,1])];
   const editProd=()=>tpNumSheet('✏️ Product cost of one order','For one order, before the courier. The courier is counted in Delivery, so do not add it here.',[['plain','Plain product (average)',Math.max(0,Math.round((C.cost-packed)*10)/10)],...TP_COM.filter(([k])=>k!=='del').map(([k,t])=>[k,t,K[k]])],{unit:' an order',save:L=>{const com=Object.assign({},cfg.com,{del:K.del});L.forEach(x=>{if(x.k!=='plain')com[x.k]=x.v});tpPut({com,pfCost:Math.round(L.reduce((t,x)=>t+x.v,0)*10)/10})}});
   const editDel=()=>tpNumSheet('✏️ Delivery of one order','What you pay for one parcel. If the courier is already inside your product cost, type 0 here, or it is counted two times.',[['del','Courier for one order',K.del]],{unit:' an order',save:L=>tpPut({com:Object.assign({},cfg.com,{del:L[0].v})})});
@@ -600,7 +644,7 @@ function tpProfit(){
   out.push(el('div',{class:'panel',style:'border:2px solid var('+(R>=0?'--ok':'--warn')+')'},el('h3',{text:'💰 Real profit · '+monFull(m)}),now?el('div',{class:'hint',style:'margin:0',text:'1 to '+past.length+' '+MON[+m.slice(5)-1]+' · '+n+' orders'}):el('div',{class:'hint',style:'margin:0',text:n+' orders'}),
     why('Tap a line to see where it comes from and to change it.'),
     el('div',{},row('Sales',S,S,'var(--c-prem)',1,[ln2(n-rt+' orders × '+rs(S/Math.max(1,n-rt))+' average',rs(S)),why('From All orders: the amount of each order, less its discount.'+(rt?' '+rt+' returned COD left out.':'')+' Counted till yesterday.')]),
-      row('− Product cost',-P,P,'var(--c-aff)',0,[...Object.keys(NM).filter(k=>CP.T[k]>0).map(k=>ln2(NM[k],rs(CP.T[k]))),ln2('Total: '+n+' orders × '+rs(P/n),rs(P),1),why((CP.typed?CP.typed+' orders use the plain prices you typed for each product. ':'')+(CP.usual?CP.usual+' orders use the usual cost, '+rs(CP.pf)+' an order.':'')+' The courier is not in this.'),edit('Change product cost',editProd),CP.typed?why('The price of each product is changed below, in Price and profit of each product.'):'']),
+      row('− Product cost',-P,P,'var(--c-aff)',0,[...Object.keys(NM).filter(k=>CP.T[k]>0).map(k=>ln2(NM[k],rs(CP.T[k]))),ln2('Total: '+n+' orders × '+rs(P/n),rs(P),1),why((CP.typed?CP.typed+' orders use the plain prices you typed for each product. ':'')+(CP.usual?CP.usual+' orders use the usual cost, '+rs(CP.pf)+' an order.':'')+' The courier is not in this.'),edit('Change product cost',editProd),edit('🛒 Open purchase prices',()=>{tpView='buy';renderAdmin()})]),
       row('− Delivery'+(rt?' + '+rt+' returned':''),-D,D,'var(--c-aff)',0,[ln2(n+' orders × '+rs(C.del),rs(n*C.del)),rt?ln2(rt+' came back (paid again)',rs(rt*C.del)):'',why('Courier you pay. If your product cost already has the courier in it, make this 0.'),edit('Change delivery',editDel)]),
       row('− Meta ads (+GST)',-ads,ads,'var(--c-one)',0,[ln2('Ad spend',rs(sp)),ln2('GST '+f1(GST_RATE*100)+'%',rs(ads-sp)),why('Comes by itself from Meta. Nothing to type.')]),
       row('= Left after ads',A,Math.abs(A),A>=0?'var(--ok)':'#b42318',1,[ln2('Sales',rs(S)),ln2('− Product, delivery, ads',rs(P+D+ads)),ln2('Left',mny(A),1),why('This money must pay salary, rent and the other fixed costs. It is '+mny(A/n)+' an order.')]),
