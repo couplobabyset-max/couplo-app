@@ -24,7 +24,7 @@ const tpCfg=()=>{let c={};try{c=JSON.parse(LS.get('targetPlan')||'{}')||{}}catch
 /* settings live on this phone and, once the new Code.gs is in, in the sheet too (same on every phone; the newest save wins) */
 let tpSync='';
 function tpPut(o){const c=Object.assign(tpCfg(),o,{at:Date.now()});LS.set('targetPlan',JSON.stringify(c));call('planCfg',{adminPin,set:c}).then(()=>{tpSync='sheet'}).catch(()=>{tpSync='phone'});return c}
-function tpPull(){if(tpSync)return;tpSync='…';call('planCfg',{adminPin}).then(j=>{tpSync='sheet';const a=j.cfg||{},b=tpCfg();if((a.at||0)>(b.at||0)){LS.set('targetPlan',JSON.stringify(a));if(adminView==='plan')renderAdmin()}else if(b.at||Object.keys(b).length)tpPut({})}).catch(()=>{tpSync='phone'})}
+function tpPull(){if(tpSync)return;tpSync='…';call('planCfg',{adminPin}).then(j=>{tpSync='sheet';const a=j.cfg||{},b=tpCfg();if((a.at||0)>(b.at||0)){LS.set('targetPlan',JSON.stringify(a));if(adminView==='plan')renderAdmin()}else if(b.at||Object.keys(b).length)tpPut({})}).catch(()=>{tpSync='phone';if(adminView==='plan'&&tpView==='profit')renderAdmin()})}
 function viewPlan(){
   tpPull();
   const m=adminMonth,td=todayStr,H=t=>el('h3',{text:'🎯 '+t});
@@ -554,6 +554,27 @@ function tpDaily(){
   return out;
 }
 const tpFold=new Set();
+/* what the product cost of these orders is made of: same rule as tpOrderCost, split in parts */
+function tpCostParts(O,cfg){
+  const K=tpCom(cfg),PM=cfg.pmake||{},T={plain:0,print:0,tag:0,box:0,cover:0,small:0},pf=+cfg.pfCost||TP_COST.cost,packed=K.print+K.tag+K.box+K.cover+K.small;let typed=0;
+  O.forEach(o=>{const L=linesOf(o).map(l=>({k:tpProd(l),q:+l.qty||1})).filter(x=>x.k);
+    if(L.length&&L.every(x=>+(PM[x.k]||{}).buy>0)){typed++;L.forEach(x=>{const m=PM[x.k],pr=m.noprint?0:K.print;T.plain+=(tpPiece(m,K)-pr-K.tag)*x.q;T.print+=pr*x.q;T.tag+=K.tag*x.q});if(L.some(x=>tpBoxed(x.k,PM[x.k])))T.box+=K.box;T.cover+=K.cover;T.small+=K.small}
+    else if(pf<packed)T.plain+=pf;
+    else{T.plain+=pf-packed;['print','tag','box','cover','small'].forEach(k=>T[k]+=K[k])}});
+  return{T,typed,usual:O.length-typed,pf};
+}
+/* small sheet to change a few numbers. F = [[key, name, amount, own]]; own = the owner's own item, its name can change too */
+function tpNumSheet(title,hint,F,o){
+  const L=F.map(([k,t,v,own])=>({k,t,v:+v||0,own})),box=el('div'),tot=el('b',{class:'mono'}),sumUp=()=>tot.textContent=r0(L.reduce((t,x)=>t+(+x.v||0),0))+(o.unit||'');
+  const draw=()=>{box.replaceChildren(...L.map((x,i)=>{const a=el('input',{type:'number',min:'0',step:'any',inputmode:'decimal',value:String(x.v||''),placeholder:'₹','aria-label':(x.t||'New item')+' amount',style:'min-width:0'});a.oninput=()=>{x.v=+a.value||0;sumUp()};
+      let n;if(x.own){n=el('input',{type:'text',value:x.t,placeholder:'Name of the cost','aria-label':'Item name',style:'min-width:0'});n.oninput=()=>x.t=n.value}else n=el('span',{text:x.t});
+      return el('div',{style:'display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:14px'},n,a)}));sumUp()};
+  draw();
+  openOv(el('h2',{text:title}),el('p',{class:'hint',style:'margin:0',text:hint}),box,
+    o.add?el('button',{class:'btn',type:'button',style:'width:100%',text:'+ Add another cost',onclick:()=>{L.push({own:1,t:'',v:0});draw();const n=box.querySelectorAll('input[type=text]');n[n.length-1].focus()}}):null,
+    el('p',{style:'margin:0'},'Total: ',tot),
+    el('div',{class:'row'},el('button',{class:'btn primary',type:'button',text:'Save',onclick:()=>{if(L.some(x=>x.own&&+x.v>0&&!x.t.trim())){toast('Type a name for the new cost');return}o.save(L);closeOv();toast('Saved');renderAdmin()}}),el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));
+}
 function tpProfit(){
   const{f1,num,sum,kpi,li}=tpU,m=adminMonth,td=todayStr,now=m===td.slice(0,7),cfg=tpCfg(),K=tpCom(cfg),PM=cfg.pmake||{},has=k=>+(PM[k]||{}).buy>0,C={cost:+cfg.pfCost||TP_COST.cost,del:K.del,fix:tpFix(cfg)},loan=+(cfg.loan??15000)||0;
   const save=o=>{tpPut(o);renderAdmin()};
@@ -564,11 +585,28 @@ function tpProfit(){
   const costOf=o=>tpOrderCost(o,cfg);
   const S=sum(O.filter(o=>!back(o)),o=>(+o.amount||0)-(+o.discount||0)),P=sum(O,costOf),D=sum(O,o=>back(o)?C.del*2:C.del),G=S-P-D,A=G-ads,fix=C.fix*past.length/days.length,R=A-fix,rt=O.filter(back).length;
   const aov=S/n,g1=G/n,a1=ads/n,be=G>0?S/G:0,roas=ads?S/ads:0,needO=A>0?Math.ceil(C.fix/(A/n)):0,wd=days.filter(d=>!isHoliday(d)).length,pace=Math.round(n/Math.max(1,past.filter(d=>!isHoliday(d)).length)*wd),pct=x=>f1(x*100)+'%',mny=x=>(x<0?'−':'')+rs(Math.abs(x));
-  const row=(t,v,w,c,b)=>el('div',{style:'margin:7px 0'},el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px'+(b?';font-weight:700':'')},el('span',{text:t}),el('span',{class:'mono',text:mny(v)})),
+  /* more = lines shown when the row is tapped: where the number comes from, and the button to change it */
+  const row=(t,v,w,c,b,more)=>{const top=el(more?'summary':'div',{style:'list-style:none;'+(more?'cursor:pointer;min-height:36px':'')},el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:14px'+(b?';font-weight:700':'')},el('span',{},t,more?el('span',{'aria-hidden':'true',style:'color:var(--muted)',text:'  ▾'}):''),el('span',{class:'mono',text:mny(v)})),
     el('div',{style:'height:12px;background:var(--sunk);border-radius:6px;overflow:hidden;margin-top:3px'},el('div',{style:`height:100%;width:${Math.min(100,Math.max(1,w/S*100))}%;background:${c};border-radius:6px`})));
+    if(!more)return el('div',{style:'margin:7px 0'},top);
+    const key=t.replace(/[^a-z]/gi,'').slice(0,8),d=el('details',{style:'margin:7px 0',open:tpFold.has(key)},top,el('div',{style:'background:var(--bg);border-radius:10px;padding:8px 12px;margin:6px 0 10px;display:grid;gap:6px;font-size:14px'},...more));d.ontoggle=()=>d.open?tpFold.add(key):tpFold.delete(key);return d};
+  const ln2=(t,v,b)=>el('div',{style:'display:flex;justify-content:space-between;gap:10px'+(b?';font-weight:700;border-top:1px solid var(--line);padding-top:6px':'')},el('span',{text:t}),el('span',{class:'mono',style:'white-space:nowrap',text:v})),why=t=>el('div',{class:'hint',style:'margin:0',text:t}),edit=(t,f)=>el('button',{class:'btn',type:'button',style:'width:100%',text:'✏️ '+t,onclick:f});
+  const CP=tpCostParts(O,cfg),packed=K.print+K.tag+K.box+K.cover+K.small,NM={plain:'Plain product',print:'Printing',tag:'Tag inside',box:'Box',cover:'Courier cover',small:'Small things (sticker, padding, damage)'};
+  const FXL=[...TP_FIX.map(([k,t,d])=>[k,t,+((cfg.fx||{})[k]??d)||0]),...(Array.isArray(cfg.fxx)?cfg.fxx:[]).filter(x=>x&&x.n&&+x.a>0).map((x,i)=>['own'+i,String(x.n),+x.a,1])];
+  const editProd=()=>tpNumSheet('✏️ Product cost of one order','For one order, before the courier. The courier is counted in Delivery, so do not add it here.',[['plain','Plain product (average)',Math.max(0,Math.round((C.cost-packed)*10)/10)],...TP_COM.filter(([k])=>k!=='del').map(([k,t])=>[k,t,K[k]])],{unit:' an order',save:L=>{const com=Object.assign({},cfg.com,{del:K.del});L.forEach(x=>{if(x.k!=='plain')com[x.k]=x.v});tpPut({com,pfCost:Math.round(L.reduce((t,x)=>t+x.v,0)*10)/10})}});
+  const editDel=()=>tpNumSheet('✏️ Delivery of one order','What you pay for one parcel. If the courier is already inside your product cost, type 0 here, or it is counted two times.',[['del','Courier for one order',K.del]],{unit:' an order',save:L=>tpPut({com:Object.assign({},cfg.com,{del:L[0].v})})});
+  const editFix=()=>tpNumSheet('✏️ Fixed costs of one month','What you pay every month, with or without orders. Do not add ads, product or courier here. EMI is kept apart.',FXL,{unit:' a month',add:1,save:L=>{const fx=Object.assign({},cfg.fx),old=Array.isArray(cfg.fxx)?cfg.fxx.filter(x=>x&&x.n&&+x.a>0):[],fxx=[];L.forEach(x=>{if(!x.own){fx[x.k]=x.v;return}if(!(x.v>0)||!x.t.trim())return;const was=/^own/.test(x.k||'')?old[+x.k.slice(3)]:null;fxx.push(was&&was.a===x.v?Object.assign({},was,{n:x.t.trim()}):{n:x.t.trim(),a:x.v,v:x.v,p:'1'})});tpPut({fx,fxx})}});
   const out=[];
   out.push(el('div',{class:'panel',style:'border:2px solid var('+(R>=0?'--ok':'--warn')+')'},el('h3',{text:'💰 Real profit · '+monFull(m)}),now?el('div',{class:'hint',style:'margin:0',text:'1 to '+past.length+' '+MON[+m.slice(5)-1]+' · '+n+' orders'}):el('div',{class:'hint',style:'margin:0',text:n+' orders'}),
-    el('div',{},row('Sales',S,S,'var(--c-prem)',1),row('− Product cost',-P,P,'var(--c-aff)'),row('− Delivery'+(rt?' + '+rt+' returned':''),-D,D,'var(--c-aff)'),row('− Meta ads (+GST)',-ads,ads,'var(--c-one)'),row('= Left after ads',A,Math.abs(A),A>=0?'var(--ok)':'#b42318',1),row('− Fixed costs ('+past.length+' days)',-fix,fix,'var(--muted)'),row('= Real profit',R,Math.abs(R),R>=0?'var(--ok)':'#b42318',1)),
+    why('Tap a line to see where it comes from and to change it.'),
+    el('div',{},row('Sales',S,S,'var(--c-prem)',1,[ln2(n-rt+' orders × '+rs(S/Math.max(1,n-rt))+' average',rs(S)),why('From All orders: the amount of each order, less its discount.'+(rt?' '+rt+' returned COD left out.':'')+' Counted till yesterday.')]),
+      row('− Product cost',-P,P,'var(--c-aff)',0,[...Object.keys(NM).filter(k=>CP.T[k]>0).map(k=>ln2(NM[k],rs(CP.T[k]))),ln2('Total: '+n+' orders × '+rs(P/n),rs(P),1),why((CP.typed?CP.typed+' orders use the plain prices you typed for each product. ':'')+(CP.usual?CP.usual+' orders use the usual cost, '+rs(CP.pf)+' an order.':'')+' The courier is not in this.'),edit('Change product cost',editProd),CP.typed?why('The price of each product is changed below, in Price and profit of each product.'):'']),
+      row('− Delivery'+(rt?' + '+rt+' returned':''),-D,D,'var(--c-aff)',0,[ln2(n+' orders × '+rs(C.del),rs(n*C.del)),rt?ln2(rt+' came back (paid again)',rs(rt*C.del)):'',why('Courier you pay. If your product cost already has the courier in it, make this 0.'),edit('Change delivery',editDel)]),
+      row('− Meta ads (+GST)',-ads,ads,'var(--c-one)',0,[ln2('Ad spend',rs(sp)),ln2('GST '+f1(GST_RATE*100)+'%',rs(ads-sp)),why('Comes by itself from Meta. Nothing to type.')]),
+      row('= Left after ads',A,Math.abs(A),A>=0?'var(--ok)':'#b42318',1,[ln2('Sales',rs(S)),ln2('− Product, delivery, ads',rs(P+D+ads)),ln2('Left',mny(A),1),why('This money must pay salary, rent and the other fixed costs. It is '+mny(A/n)+' an order.')]),
+      row('− Fixed costs ('+past.length+' days)',-fix,fix,'var(--muted)',0,[...FXL.filter(x=>x[2]>0).map(x=>ln2(x[1],rs(x[2]))),ln2('One month',rs(C.fix),1),ln2(past.length+' of '+days.length+' days',rs(fix)),edit('Change fixed costs',editFix)]),
+      row('= Real profit',R,Math.abs(R),R>=0?'var(--ok)':'#b42318',1,[ln2('Left after ads',mny(A)),ln2('− Fixed costs',rs(fix)),ln2('Real profit',mny(R),1),loan?why('EMI and loans ('+rs(loan)+' a month) are not in this. For these days they need '+rs(loan*past.length/days.length)+(R>=loan*past.length/days.length?', and this profit covers it.':', so '+rs(loan*past.length/days.length-R)+' is short.')):''])),
+    tpSync==='phone'?el('p',{class:'hint',style:'margin:0;font-weight:600',text:'⚠️ These costs are saved only on this device. Another phone or computer shows its own numbers.'}):'',
     el('p',{style:'margin:0;font-weight:600;color:var('+(R>=0?'--ok':'--warn')+')',text:G<=0?'⛔ Orders lose money even before ads. Fix the price or cost first.':A<0?'⛔ Ads take more than the orders leave. Do not raise the budget.':R<0?'⚠️ Ads pay for themselves, but the orders do not cover the fixed costs yet.':'✅ Ads and fixed costs are both covered.'})));
   out.push(el('div',{class:'panel'},el('h3',{text:'⚖️ Break-even'}),el('div',{class:'kpis'},kpi(needO||'—','Orders a month to cover all','at this speed: '+pace),...(loan&&A>0?[kpi(Math.ceil((C.fix+loan)/(A/n)),'To pay EMI and loans too',rs(loan)+' a month')]:[]),kpi(needO?f1(needO/wd):'—','Orders a day',wd+' working days'),
       kpi(roas?f1(roas)+'x':'—','Your ROAS','with GST, all sales'),kpi(be?f1(be)+'x':'—','Break-even ROAS','before fixed costs')),
