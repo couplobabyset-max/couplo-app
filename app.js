@@ -1820,6 +1820,15 @@ function viewDailySold(){
   const stat=(v,l)=>el('div',{class:'kpi'},el('span',{text:l}),el('b',{class:'mono',text:String(v)}));
   const kpis=el('div',{class:'panel'},el('div',{class:'kpis'},stat(os.length,'Orders'),stat(all,'Pieces sold'),stat(prem,'Premium orders'),stat(os.length-prem,'Affordable orders'),stat(os.filter(o=>o.payment==='prepaid').length,'Prepaid'),stat(os.filter(o=>o.payment==='cod').length,'COD'),stat(sids.length,'Staff who sold')));
   const ordN=id=>os.filter(o=>o.staffId===id).length;
+  /* who sold today: one small card per sales person. Pieces are counted per product line, so Prepaid + COD and Premium + Affordable each add up to the pieces. */
+  const byStaff=sids.map(id=>{const l=lines.filter(o=>o.staffId===id),q=f=>l.filter(f).reduce((t,o)=>t+(+o.qty||1),0);
+    return{id,n:q(()=>true),pre:q(o=>o.payment==='prepaid'),cod:q(o=>o.payment==='cod'),pm:q(o=>o.type!=='affordable'),af:q(o=>o.type==='affordable')}}).sort((a,b)=>b.n-a.n||nm(a.id).localeCompare(nm(b.id)));
+  const noSale=staff.filter(s=>s.sales&&!staffGone(s,day.slice(0,7))&&!sids.includes(s.id)).map(s=>s.name);
+  const staffP=el('div',{class:'panel',id:'dsl-staff'},el('h3',{text:'Sold by staff'}),
+    el('div',{class:'kpis',style:'grid-template-columns:repeat(auto-fill,minmax(150px,1fr))'},...byStaff.map(r=>el('div',{class:'kpi'},el('span',{text:nm(r.id)}),
+      el('b',{style:'font-size:18px',text:r.n+(r.n===1?' product':' products')}),el('small',{text:ordN(r.id)+(ordN(r.id)===1?' order':' orders')}),
+      el('small',{text:'Prepaid '+r.pre+' · COD\u00a0'+r.cod+(r.n>r.pre+r.cod?' · Not\u00a0set\u00a0'+(r.n-r.pre-r.cod):'')}),el('small',{text:'Premium '+r.pm+' · Affordable\u00a0'+r.af})))),
+    noSale.length?el('p',{class:'hint',style:'font-size:13px',text:'No orders yet: '+noSale.join(', ')}):null);
   const grid=el('div',{class:'panel'},el('h3',{text:'Products × staff'}),el('p',{class:'hint',text:'Pieces sold of each product, by who sold it. (P) = Premium, (A) = Affordable.'}),
     el('div',{class:'scroll'},el('table',{},
       el('thead',{},el('tr',{},el('th',{text:'Product'}),...sids.map(id=>el('th',{text:nm(id)})),el('th',{text:'Total'}))),
@@ -1835,7 +1844,7 @@ function viewDailySold(){
       el('tbody',{},...lines.slice().sort((a,b)=>nm(a.staffId).localeCompare(nm(b.staffId))||String(a.orderNo||'').localeCompare(String(b.orderNo||''))).map(o=>el('tr',{},
         el('td',{class:'mono',text:o.orderNo||''}),el('td',{text:nm(o.staffId)}),el('td',{text:o.customer||'—'}),el('td',{text:o.product||'—'}),
         el('td',{class:'mono',text:String(+o.qty||1)}),el('td',{text:typeTxt(o)}),el('td',{text:payTxt(o)}),el('td',{text:o.district||''})))))));
-  return[head,kpis,grid,list];
+  return[head,kpis,staffP,grid,list];
 }
 function dspDayCell(o,sent){const n=dspAge(o,sent),t=dspTarget(o);
   if(sent)return el('td',{class:'mono',title:'Working days from order to dispatch',style:n>t?'color:#b42318':'',text:'took '+n+'d'});
