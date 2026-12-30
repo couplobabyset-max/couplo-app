@@ -50,6 +50,44 @@ rep("const todo=days.filter(d=>by[d]>=1);","const todo=days.filter(d=>d>=CASH_ST
 if 'cashGuide(),cashOpening()' not in app: rep("box.replaceChildren(el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
 rep("box.replaceChildren(cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}","box.replaceChildren(cashGuide(),cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}")
 rep("color:var(--muted);font-weight:600',text:MON_GRP[g]||g}),","color:var(--muted);font-weight:600',text:payName(g)}),")
+# Cash split: ticks that stay, and the total of the ticked days
+if 'const sel=new Set(),editRow' not in app:
+    for _a,_b in [
+        ("let mode='normal',done={},editId=null,editMode=null;",
+         "let mode='normal',done={},editId=null,editMode=null;const sel=new Set(),editRow=()=>editId&&((cashData&&cashData.rows)||[]).find(x=>x.id===editId)||null;"),
+        ("const rows=CASH_ACC.map(a=>{const v=a.k==='B'?r.toB:r.parts[a.k],on=!!done[a.k];",
+         "const er=editRow(),bank=er?cashLinkSent(cashData.rows)[er.id]||{}:{};\n    const rows=CASH_ACC.map(a=>{const v=a.k==='B'?r.toB:r.parts[a.k],same=!!er&&v===er[a.k],inBank=same&&bank[a.k]===true,on=inBank||!!done[a.k];"),
+        ('onclick:()=>{done[a.k]=!done[a.k];render()}}))});',
+         "onclick:()=>{if(ex){toast('Type the amount first');return}if(inBank){toast('Already found in the bank statement');return}done[a.k]=!done[a.k];if(same){cashTkPut({[er.id]:{[a.k]:done[a.k]?v:0}});drawLog()}render()}}))});"),
+        ('dateI.value=x.date;done={};\n',
+         'dateI.value=x.date;done={};CASH_ACC.forEach(a=>{if(cashTicked(x,a.k))done[a.k]=true});\n'),
+        ("msg.textContent='Change the numbers, then tap Save changes.'",
+         "msg.textContent='Ticks are saved at once. If you change the numbers, tap Save changes.'"),
+        ("save.disabled=true;msg.textContent='Saving…';\n    const wasEdit=!!editId,ok=",
+         "save.disabled=true;msg.textContent='Saving…';\n    const tk=Object.assign({},done),eid=editId,dv=dateI.value,cc=cashCalc(amt,num(codI),num(cxI),editId?editMode:mode),had=new Set(((cashData&&cashData.rows)||[]).map(x=>x.id));\n    const wasEdit=!!editId,ok="),
+        ('if(ok){clearForm();msg.textContent=wasEdit?',
+         "if(ok){const nr=eid?{id:eid}:(cashData.rows||[]).find(x=>!had.has(x.id)&&x.date===dv&&x.amt===amt);\n      if(nr&&cc&&(eid||Object.values(tk).some(Boolean))){const set={};CASH_ACC.forEach(a=>set[a.k]=tk[a.k]?(a.k==='B'?cc.toB:cc.parts[a.k]):0);cashTkPut({[nr.id]:set})}\n      clearForm();drawLog();msg.textContent=wasEdit?"),
+        ('const S=cashLinkSent(rows),ns=',
+         'const S=cashSentAll(rows),ns='),
+        ("text:'✅ Every saved split is found in the statement'",
+         "text:'✅ Every saved split is sent'"),
+        ('S=(cashLinkSent(rows)[x.id])||{},off=',
+         'S=SA[x.id]||{},off='),
+        ("rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','Received',",
+         "rows.length?selBox:'',\n      rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{},allC),...['Received',"),
+        ("return el('tr',{},el('td',{text:dm(x.date)}),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),",
+         "const ck=el('input',{type:'checkbox',style:'width:22px;height:22px;accent-color:var(--accent);flex:none','aria-label':'Tick '+dm(x.date)});ck.checked=sel.has(x.id);const tr=el('tr',{},el('td',{},el('label',{style:'display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer;white-space:nowrap'},ck,dm(x.date))),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),"),
+        ("text:x.id===editId?'Editing…':'Edit',onclick:()=>startEdit(x)}),del(x)))}))))",
+         "text:x.id===editId?'Editing…':'Edit',onclick:()=>startEdit(x)}),del(x)));const paint=()=>{tr.style.background=ck.checked?'var(--accent-soft)':''};cks.push([x,ck,paint]);ck.onchange=()=>{ck.checked?sel.add(x.id):sel.delete(x.id);paint();drawSel()};paint();return tr}))))"),
+        ("    logBox.replaceChildren(el('h3',{text:'Log · '+label}),",
+         "    /* tick days: the total of A–F of the ticked days, and one button to mark a part as sent for all of them */\n    const SA=cashSentAll(rows),cks=[],selBox=el('div',{style:'background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:10px;display:grid;gap:8px'});\n    [...sel].forEach(id=>{if(!rows.some(x=>x.id===id))sel.delete(id)});\n    const allC=el('input',{type:'checkbox',style:'width:22px;height:22px;accent-color:var(--accent)','aria-label':'Tick all days'});\n    const pick=f=>{cks.forEach(([x,c,paint])=>{c.checked=f(x);c.checked?sel.add(x.id):sel.delete(x.id);paint()});drawSel()};\n    allC.onchange=()=>pick(()=>allC.checked);\n    const open=(x,k)=>!SA[x.id]||!SA[x.id][k];\n    function drawSel(){const R=rows.filter(x=>sel.has(x.id)),sm=f=>R.reduce((t,x)=>t+f(x),0);allC.checked=R.length>0&&R.length===rows.length;allC.indeterminate=R.length>0&&R.length<rows.length;\n      const mini={class:'btn',type:'button',style:'flex:0 1 auto;padding:7px 10px;font-size:13px'};\n      selBox.replaceChildren(el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'},el('b',{text:R.length?R.length+' day'+(R.length>1?'s':'')+' ticked':'Tick days to see their total'}),\n          el('div',{style:'display:flex;gap:6px'},el('button',{...mini,text:'Tick not sent',onclick:()=>pick(x=>CASH_ACC.some(a=>x[a.k]>0&&open(x,a.k)))}),el('button',{...mini,text:'Clear',onclick:()=>pick(()=>false)}))),\n        el('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px'},\n          el('div',{style:'border-top:4px solid var(--accent);background:var(--bg);border-radius:8px;padding:6px 8px'},el('div',{class:'hint',style:'margin:0;font-size:12px',text:'A · Received'}),el('b',{class:'mono',style:'font-size:17px',text:fmt(sm(x=>x.amt))})),\n          ...CASH_ACC.map(a=>{const T=R.filter(x=>x[a.k]>0&&open(x,a.k)),left=T.reduce((t,x)=>t+x[a.k],0),tot=sm(x=>x[a.k]);\n            return el('div',{style:'border-top:4px solid '+a.c+';background:var(--bg);border-radius:8px;padding:6px 8px;display:grid;gap:3px;align-content:start'},el('div',{class:'hint',style:'margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',text:a.k+' · '+a.n}),el('b',{class:'mono',style:'font-size:17px',text:fmt(tot)}),\n              R.length?el('small',{style:'font-weight:600;color:'+(left?'#b4690e':'var(--ok)'),text:left===tot&&tot?'⏳ not sent':left?'⏳ '+fmt(left)+' left':'✓ sent'}):'',\n              left?el('button',{class:'btn',type:'button',style:'padding:6px 4px;font-size:12.5px;width:100%','aria-label':'Mark '+a.k+' sent for the ticked days',text:'✓ Mark sent',onclick:()=>{const set={};T.forEach(x=>set[x.id]={[a.k]:x[a.k]});cashTkPut(set);if(editId&&set[editId])done[a.k]=true;toast(a.k+' · '+fmt(left)+' marked sent');render();drawLog()}}):'')})))}\n    logBox.replaceChildren(el('h3',{text:'Log · '+label}),"),
+        ("      :el('p',{class:'empty',text:'No splits saved for these dates.'}));\n  }",
+         "      :el('p',{class:'empty',text:'No splits saved for these dates.'}),\n      cashTkSync==='phone'&&rows.length?el('p',{class:'hint',style:'margin:0',text:'⚠️ Ticks are saved only on this device for now. Another phone will not show them.'}):'');\n    drawSel();\n  }"),
+        ('  function draw(){if(cashData.mode&&',
+         '  function draw(){cashTkGot(cashData);if(cashData.mode&&'),
+        ("' from the statement');else drawLog()});",
+         "' from the statement');else{if(editId)render();drawLog()}});"),
+    ]: rep(_a,_b)
 # Daily cover: each day's pay from calcPay
 rep("  return{...info,wb,nd,paid,","  return{...info,val,wb,nd,paid,")
 add=rd(P('tools','target-addon.js'))

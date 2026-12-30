@@ -1753,7 +1753,7 @@ var ACTION_TAB = {
   crmCenter: 'crm',
   arenaAdmin: 'arena', mediaDecide: 'arena', issueDecide: 'arena', bonusAdd: 'arena', bonusDelete: 'arena', arenaSettings: 'arena',
   contentMonth: 'content', contentUpload: 'content', contentDelete: 'content', contentLink: 'content',
-  cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash',
+  cashMonth: 'cash', cashSave: 'cash', cashDelete: 'cash', cashMode: 'cash', cashTick: 'cash',
   opList: 'outprod', opProducts: 'outprod', opAlerts: 'outprod', opSave: 'outprod', opGive: 'outprod', opBack: 'outprod', opCancel: 'outprod', opReopen: 'outprod', opDelete: 'outprod'
   /* not listed = owner only: deleteStaff, sendReportNow, setAdminPin, changing report settings */
 };
@@ -2579,13 +2579,22 @@ function cashSplit_(amt, cod, cx, mode) {
   return parts;
 }
 function cashAction_(b, n, mgr) {
-  var acts = { cashMonth: 1, cashSave: 1, cashDelete: 1, cashMode: 1 };
+  var acts = { cashMonth: 1, cashSave: 1, cashDelete: 1, cashMode: 1, cashTick: 1 };
   if (!acts[b.action]) return null;
   cashSheet_();
   var month = /^\d{4}-\d{2}$/.test(String(b.month || '')) ? String(b.month) : n.date.slice(0, 7);
   if (b.action === 'cashMode') {
     if (!CASH_MODES[b.mode]) return { ok: false, error: 'Unknown mode' };
     upsert_('Settings', { key: 'cashMode', value: String(b.mode) });
+  }
+  /* "I sent this part" ticks: Settings "cashTicks" = {rowId: {B: amount}}. 0 takes a tick away. Ticks of deleted days are dropped. */
+  var ticks = {}; try { ticks = JSON.parse(setting_('cashTicks') || '{}') || {}; } catch (e) { ticks = {}; }
+  if (b.action === 'cashTick') {
+    var set = b.set || {}, live = {}, keep = {};
+    rows_('CashSplit').forEach(function (r) { live[r.id] = 1; });
+    Object.keys(set).forEach(function (id) { var t = ticks[id] || {}; ['B', 'C', 'D', 'E', 'F'].forEach(function (k) { if (set[id] && set[id][k] != null) { var v = Math.floor(Number(set[id][k]) || 0); if (v > 0) t[k] = v; else delete t[k]; } }); ticks[id] = t; });
+    Object.keys(ticks).forEach(function (id) { if (live[id] && Object.keys(ticks[id]).length) keep[id] = ticks[id]; });
+    ticks = keep; upsert_('Settings', { key: 'cashTicks', value: JSON.stringify(ticks) });
   }
   if (b.action === 'cashSave') {
     var d = String(b.date || n.date);
@@ -2607,7 +2616,7 @@ function cashAction_(b, n, mgr) {
   var rows = rows_('CashSplit').filter(function (r) { return inRange(String(r.date)); })
     .map(function (r) { return { id: r.id, date: r.date, amt: +r.amt || 0, cod: +r.cod || 0, cx: +r.cx || 0, mode: r.mode, B: +r.B || 0, C: +r.C || 0, D: +r.D || 0, E: +r.E || 0, F: +r.F || 0, by: r.by, createdAt: r.createdAt }; })
     .sort(function (x, y) { return String(y.date + y.createdAt).localeCompare(String(x.date + x.createdAt)); });
-  return { ok: true, month: month, from: from, to: to, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows };
+  return { ok: true, month: month, from: from, to: to, today: n.date, mode: CASH_MODES[setting_('cashMode')] ? setting_('cashMode') : 'normal', rows: rows, ticks: ticks };
 }
 
 /* ================= Outside production tickets (Dec 2026) =================

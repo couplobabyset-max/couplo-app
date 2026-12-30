@@ -3667,7 +3667,7 @@ function viewCash(){
   const box=el('div',{style:'display:flex;flex-direction:column;gap:12px'},el('div',{class:'empty',text:'Loading cash split…'}));
   const load=async(action,body)=>{try{cashData=await call(action||'cashMonth',Object.assign({adminPin,month:cashMonth,from:cashFrom,to:cashTo},body||{}));draw();return true}
     catch(e){const m=/Unknown action/i.test(e.message||'')?'The sheet server is not updated yet. Paste the new Code.gs in Apps Script, then Deploy → Manage deployments → Edit → Version: New version → Deploy.':e.message;toast(/Unknown action/i.test(e.message||'')?'Server not updated yet':m);if(!cashData)box.replaceChildren(el('div',{class:'empty',text:m||'Cannot load'}));return false}};
-  let mode='normal',done={},editId=null,editMode=null;
+  let mode='normal',done={},editId=null,editMode=null;const sel=new Set(),editRow=()=>editId&&((cashData&&cashData.rows)||[]).find(x=>x.id===editId)||null;
   const num=i=>{const v=parseFloat(i.value);return isFinite(v)&&v>0?Math.floor(v):0};
   const amtI=el('input',{id:'cs-amt',type:'number',inputmode:'numeric',min:'0',step:'1',placeholder:'10000',style:'font-size:26px;font-weight:700'});
   const codI=el('input',{id:'cs-cod',type:'number',inputmode:'numeric',min:'0',step:'1',placeholder:'0'});
@@ -3684,12 +3684,13 @@ function viewCash(){
     if(!r){out.replaceChildren(el('p',{class:'hint',style:'color:#b42318',text:'COD ₹100s and courier extra are more than the amount received.'}));save.disabled=true;return}
     const bar=el('div',{style:'display:flex;height:52px;border-radius:12px;overflow:hidden;background:var(--line)','aria-hidden':'true'},
       ...CASH_ACC.filter(a=>r.parts[a.k]>0).map(a=>el('div',{style:'display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;overflow:hidden;white-space:nowrap;background:'+a.c+';flex-grow:'+r.parts[a.k],text:p[a.k]>=8?a.k+' '+p[a.k]+'%':''})));
-    const rows=CASH_ACC.map(a=>{const v=a.k==='B'?r.toB:r.parts[a.k],on=!!done[a.k];
+    const er=editRow(),bank=er?cashLinkSent(cashData.rows)[er.id]||{}:{};
+    const rows=CASH_ACC.map(a=>{const v=a.k==='B'?r.toB:r.parts[a.k],same=!!er&&v===er[a.k],inBank=same&&bank[a.k]===true,on=inBank||!!done[a.k];
       return el('div',{style:'display:grid;grid-template-columns:38px minmax(0,1fr) auto 44px;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)'+(on?';opacity:.5':'')},
         el('span',{style:'width:38px;height:38px;border-radius:10px;color:#fff;font-weight:800;display:grid;place-items:center;font-size:17px;background:'+a.c,text:a.k}),
         el('div',{style:'min-width:0'},el('div',{style:'font-weight:600'+(on?';text-decoration:line-through':''),text:a.n}),el('div',{class:'hint',style:'margin:0;font-size:12.5px',text:a.u})),
         el('div',{style:'text-align:right'},el('b',{class:'mono',style:'font-size:19px;white-space:nowrap',text:fmt(v)}),el('div',{class:'hint',style:'margin:0;font-size:12px',text:p[a.k]+'%'+(a.k==='B'&&r.direct?' + direct':'')})),
-        el('button',{type:'button','aria-pressed':String(on),'aria-label':'Moved to '+a.k,style:'width:44px;height:44px;border-radius:10px;border:2px solid '+(on?'var(--ok)':'var(--line)')+';background:'+(on?'var(--ok)':'var(--surface)')+';color:#fff;font-size:20px;cursor:pointer',text:on?'✓':'',onclick:()=>{done[a.k]=!done[a.k];render()}}))});
+        el('button',{type:'button','aria-pressed':String(on),'aria-label':'Moved to '+a.k,style:'width:44px;height:44px;border-radius:10px;border:2px solid '+(on?'var(--ok)':'var(--line)')+';background:'+(on?'var(--ok)':'var(--surface)')+';color:#fff;font-size:20px;cursor:pointer',text:on?'✓':'',onclick:()=>{if(ex){toast('Type the amount first');return}if(inBank){toast('Already found in the bank statement');return}done[a.k]=!done[a.k];if(same){cashTkPut({[er.id]:{[a.k]:done[a.k]?v:0}});drawLog()}render()}}))});
     out.replaceChildren(...[
       el('div',{style:'display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap'},el('span',{class:'hint',style:'margin:0',text:ex?'Example · type today\'s amount':'To split'}),el('b',{class:'mono',style:'font-size:34px',text:fmt(r.base)})),
       bar,r.direct?el('p',{class:'hint',style:'margin:0',text:'Plus '+fmt(r.direct)+' straight to B (COD ₹100 × '+cod+(cx?' + courier extra '+fmt(cx):'')+'). Split this first.'}):null,
@@ -3700,12 +3701,15 @@ function viewCash(){
   const editNote=el('p',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',hidden:true,text:'Editing a saved entry'});
   const clearForm=()=>{amtI.value='';codI.value='';cxI.value='';dateI.value=ymd(new Date());done={};editId=null;editMode=null};
   const cancelB=el('button',{class:'btn',type:'button',text:'Cancel edit',hidden:true,onclick:()=>{clearForm();msg.textContent='';render();drawLog()}});
-  const startEdit=x=>{editId=x.id;editMode=CASH_MODES[x.mode]?x.mode:'normal';amtI.value=x.amt;codI.value=x.cod||'';cxI.value=x.cx||'';dateI.value=x.date;done={};
-    msg.textContent='Change the numbers, then tap Save changes.';render();drawLog();form.scrollIntoView({behavior:'smooth',block:'start'});amtI.focus({preventScroll:true})};
+  const startEdit=x=>{editId=x.id;editMode=CASH_MODES[x.mode]?x.mode:'normal';amtI.value=x.amt;codI.value=x.cod||'';cxI.value=x.cx||'';dateI.value=x.date;done={};CASH_ACC.forEach(a=>{if(cashTicked(x,a.k))done[a.k]=true});
+    msg.textContent='Ticks are saved at once. If you change the numbers, tap Save changes.';render();drawLog();form.scrollIntoView({behavior:'smooth',block:'start'});amtI.focus({preventScroll:true})};
   [amtI,codI,cxI].forEach(i=>i.addEventListener('input',()=>{done={};render()}));
   save.onclick=async()=>{const amt=num(amtI);if(!amt)return;save.disabled=true;msg.textContent='Saving…';
+    const tk=Object.assign({},done),eid=editId,dv=dateI.value,cc=cashCalc(amt,num(codI),num(cxI),editId?editMode:mode),had=new Set(((cashData&&cashData.rows)||[]).map(x=>x.id));
     const wasEdit=!!editId,ok=await load('cashSave',{id:editId||'',date:dateI.value,amt,cod:num(codI),cx:num(cxI),mode:editId?editMode:mode});
-    if(ok){clearForm();msg.textContent=wasEdit?'Changes saved. Fix the transfers if the amounts changed.':'Saved. Make the transfers if you have not already.';render()}else{msg.textContent='Could not save. Try again.';save.disabled=false}};
+    if(ok){const nr=eid?{id:eid}:(cashData.rows||[]).find(x=>!had.has(x.id)&&x.date===dv&&x.amt===amt);
+      if(nr&&cc&&(eid||Object.values(tk).some(Boolean))){const set={};CASH_ACC.forEach(a=>set[a.k]=tk[a.k]?(a.k==='B'?cc.toB:cc.parts[a.k]):0);cashTkPut({[nr.id]:set})}
+      clearForm();drawLog();msg.textContent=wasEdit?'Changes saved. Fix the transfers if the amounts changed.':'Saved. Make the transfers if you have not already.';render()}else{msg.textContent='Could not save. Try again.';save.disabled=false}};
   const form=el('div',{class:'panel'},el('h3',{text:'💸 Cash split'}),el('p',{class:'hint',style:'margin:0',text:'Every rupee that lands in A · Sales goes out to B–F the same day.'}),
     editNote,el('label',{class:'f',for:'cs-amt'},'Amount received in A (₹)',amtI),el('p',{class:'hint',style:'margin:0',text:'Prepaid, advance, balance and COD remittance together.'}),
     el('div',{class:'form2'},el('label',{class:'f',for:'cs-cod'},'COD orders in it',codI),el('label',{class:'f',for:'cs-cx'},'Courier extra (₹)',cxI)),
@@ -3728,6 +3732,23 @@ function viewCash(){
     const del=x=>el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px',text:'Delete',onclick:async e=>{const b=e.target;
       if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sure?';b.style.background='#b42318';b.style.color='#fff';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='Delete';b.style.background='';b.style.color=''}},3000);return}
       b.disabled=true;if(x.id===editId){clearForm();render()}if(await load('cashDelete',{id:x.id}))toast('Deleted')}});
+    /* tick days: the total of A–F of the ticked days, and one button to mark a part as sent for all of them */
+    const SA=cashSentAll(rows),cks=[],selBox=el('div',{style:'background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:10px;display:grid;gap:8px'});
+    [...sel].forEach(id=>{if(!rows.some(x=>x.id===id))sel.delete(id)});
+    const allC=el('input',{type:'checkbox',style:'width:22px;height:22px;accent-color:var(--accent)','aria-label':'Tick all days'});
+    const pick=f=>{cks.forEach(([x,c,paint])=>{c.checked=f(x);c.checked?sel.add(x.id):sel.delete(x.id);paint()});drawSel()};
+    allC.onchange=()=>pick(()=>allC.checked);
+    const open=(x,k)=>!SA[x.id]||!SA[x.id][k];
+    function drawSel(){const R=rows.filter(x=>sel.has(x.id)),sm=f=>R.reduce((t,x)=>t+f(x),0);allC.checked=R.length>0&&R.length===rows.length;allC.indeterminate=R.length>0&&R.length<rows.length;
+      const mini={class:'btn',type:'button',style:'flex:0 1 auto;padding:7px 10px;font-size:13px'};
+      selBox.replaceChildren(el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'},el('b',{text:R.length?R.length+' day'+(R.length>1?'s':'')+' ticked':'Tick days to see their total'}),
+          el('div',{style:'display:flex;gap:6px'},el('button',{...mini,text:'Tick not sent',onclick:()=>pick(x=>CASH_ACC.some(a=>x[a.k]>0&&open(x,a.k)))}),el('button',{...mini,text:'Clear',onclick:()=>pick(()=>false)}))),
+        el('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px'},
+          el('div',{style:'border-top:4px solid var(--accent);background:var(--bg);border-radius:8px;padding:6px 8px'},el('div',{class:'hint',style:'margin:0;font-size:12px',text:'A · Received'}),el('b',{class:'mono',style:'font-size:17px',text:fmt(sm(x=>x.amt))})),
+          ...CASH_ACC.map(a=>{const T=R.filter(x=>x[a.k]>0&&open(x,a.k)),left=T.reduce((t,x)=>t+x[a.k],0),tot=sm(x=>x[a.k]);
+            return el('div',{style:'border-top:4px solid '+a.c+';background:var(--bg);border-radius:8px;padding:6px 8px;display:grid;gap:3px;align-content:start'},el('div',{class:'hint',style:'margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',text:a.k+' · '+a.n}),el('b',{class:'mono',style:'font-size:17px',text:fmt(tot)}),
+              R.length?el('small',{style:'font-weight:600;color:'+(left?'#b4690e':'var(--ok)'),text:left===tot&&tot?'⏳ not sent':left?'⏳ '+fmt(left)+' left':'✓ sent'}):'',
+              left?el('button',{class:'btn',type:'button',style:'padding:6px 4px;font-size:12.5px;width:100%','aria-label':'Mark '+a.k+' sent for the ticked days',text:'✓ Mark sent',onclick:()=>{const set={};T.forEach(x=>set[x.id]={[a.k]:x[a.k]});cashTkPut(set);if(editId&&set[editId])done[a.k]=true;toast(a.k+' · '+fmt(left)+' marked sent');render();drawLog()}}):'')})))}
     logBox.replaceChildren(el('h3',{text:'Log · '+label}),
       el('div',{class:'row',style:'flex-wrap:wrap;gap:6px'},...qBtns),
       el('div',{class:'form2'},el('label',{class:'f'},'From',fI),el('label',{class:'f'},'To',tI)),
@@ -3736,19 +3757,22 @@ function viewCash(){
       el('div',{class:'kpis'},
         ...CASH_ACC.map(a=>el('div',{class:'kpi',style:'border-top:4px solid '+a.c},el('span',{text:a.k+' · '+a.n}),el('b',{class:'mono',style:'font-size:20px',text:fmt(sum[a.k])})))),
       (()=>{const L=CASHLINK.data;if(!L)return el('p',{class:'hint',text:'Reading the statement…'});if(L.none)return el('p',{class:'hint',text:L.none});
-        const S=cashLinkSent(rows),ns=rows.filter(x=>S[x.id]&&Object.values(S[x.id]).some(v=>v===false)&&x.date<td&&x.date>=CASH_START),df=rows.filter(x=>x.date>=CASH_START&&L.day[x.date]!=null&&Math.abs(L.day[x.date]-x.amt)>1);
+        const S=cashSentAll(rows),ns=rows.filter(x=>S[x.id]&&Object.values(S[x.id]).some(v=>v===false)&&x.date<td&&x.date>=CASH_START),df=rows.filter(x=>x.date>=CASH_START&&L.day[x.date]!=null&&Math.abs(L.day[x.date]-x.amt)>1);
         return el('div',{style:'display:flex;flex-direction:column;gap:4px'},el('div',{class:'hint',style:'margin:0',text:'Linked to the A · Sales statement'+(L.last?' (till '+dm(L.last)+')':'')+'.'}),
-          ns.length?el('b',{style:'color:#b4690e',text:'⏳ Not sent yet: '+ns.map(x=>dm(x.date)+' '+Object.keys(S[x.id]).filter(k=>S[x.id][k]===false).join('')).join(' · ')}):el('b',{style:'color:var(--ok)',text:'✅ Every saved split is found in the statement'}),
+          ns.length?el('b',{style:'color:#b4690e',text:'⏳ Not sent yet: '+ns.map(x=>dm(x.date)+' '+Object.keys(S[x.id]).filter(k=>S[x.id][k]===false).join('')).join(' · ')}):el('b',{style:'color:var(--ok)',text:'✅ Every saved split is sent'}),
           df.length?el('b',{style:'color:#b42318',text:'⚠ '+df.length+' day'+(df.length>1?'s':'')+' differ from the statement · tap “Use” in the list'}):'')})(),
-      rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Date','Received','Statement','B','C','D','E','F','By',''].map(t=>el('th',{text:t})))),
-        el('tbody',{},...rows.map(x=>{const L=CASHLINK.data||{},sv=L.day?L.day[x.date]:undefined,S=(cashLinkSent(rows)[x.id])||{},off=sv!=null&&Math.abs(sv-x.amt)>1;return el('tr',{},el('td',{text:dm(x.date)}),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),
+      rows.length?selBox:'',
+      rows.length?el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{},allC),...['Received','Statement','B','C','D','E','F','By',''].map(t=>el('th',{text:t})))),
+        el('tbody',{},...rows.map(x=>{const L=CASHLINK.data||{},sv=L.day?L.day[x.date]:undefined,S=SA[x.id]||{},off=sv!=null&&Math.abs(sv-x.amt)>1;const ck=el('input',{type:'checkbox',style:'width:22px;height:22px;accent-color:var(--accent);flex:none','aria-label':'Tick '+dm(x.date)});ck.checked=sel.has(x.id);const tr=el('tr',{},el('td',{},el('label',{style:'display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer;white-space:nowrap'},ck,dm(x.date))),el('td',{class:'mono',style:'font-weight:700',text:fmt(x.amt)}),
           el('td',{class:'mono',style:off?'color:#b42318;font-weight:700':'color:var(--ok)'},sv==null?'—':off?el('span',{},fmt(sv)+' ',el('button',{class:'btn',type:'button',style:'padding:4px 8px;font-size:12px',text:'Use',onclick:async()=>{if(await load('cashSave',{id:x.id,date:x.date,amt:Math.floor(sv),cod:x.cod,cx:x.cx,mode:'normal'}))toast('Updated to the statement amount')}})):'✓'),
           ...CASH_ACC.map(a=>el('td',{class:'mono',style:S[a.k]?'color:var(--ok);font-weight:600':S[a.k]===false?'color:#b4690e':'',text:(S[a.k]?'✓ ':S[a.k]===false?'⏳ ':'')+fmt(x[a.k])})),
-          el('td',{text:String(x.by||'').replace(/^admin/,'Owner')}),el('td',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px;margin-right:6px',text:x.id===editId?'Editing…':'Edit',onclick:()=>startEdit(x)}),del(x)))}))))
-      :el('p',{class:'empty',text:'No splits saved for these dates.'}));
+          el('td',{text:String(x.by||'').replace(/^admin/,'Owner')}),el('td',{style:'white-space:nowrap'},el('button',{class:'btn',type:'button',style:'padding:6px 10px;font-size:13px;margin-right:6px',text:x.id===editId?'Editing…':'Edit',onclick:()=>startEdit(x)}),del(x)));const paint=()=>{tr.style.background=ck.checked?'var(--accent-soft)':''};cks.push([x,ck,paint]);ck.onchange=()=>{ck.checked?sel.add(x.id):sel.delete(x.id);paint();drawSel()};paint();return tr}))))
+      :el('p',{class:'empty',text:'No splits saved for these dates.'}),
+      cashTkSync==='phone'&&rows.length?el('p',{class:'hint',style:'margin:0',text:'⚠️ Ticks are saved only on this device for now. Another phone will not show them.'}):'');
+    drawSel();
   }
-  function draw(){if(cashData.mode&&cashData.mode!==mode){mode=cashData.mode}render();drawLog();
-    cashLinkLoad(cashFrom,cashTo,async()=>{const n=await cashLinkFill(cashData.rows||[],'normal',b=>load('cashSave',b));if(n)toast('Added '+n+' day'+(n>1?'s':'')+' from the statement');else drawLog()});
+  function draw(){cashTkGot(cashData);if(cashData.mode&&cashData.mode!==mode){mode=cashData.mode}render();drawLog();
+    cashLinkLoad(cashFrom,cashTo,async()=>{const n=await cashLinkFill(cashData.rows||[],'normal',b=>load('cashSave',b));if(n)toast('Added '+n+' day'+(n>1?'s':'')+' from the statement');else{if(editId)render();drawLog()}});
     if(!box.contains(form))box.replaceChildren(cashGuide(),cashOpening(),el('div',{class:'grid2'},form,transfers),logBox)}
   render();load();
   return[box]}
@@ -5620,6 +5644,23 @@ function expItem(cat){
   openOv(el('h2',{text:'New expense item'}),el('p',{text:'Bank rows with this word in the name or details go to the category by themselves, now and in later statements. So type it the way the bank writes it.'}),
     el('label',{class:'f',for:'xi-n'},'Item, shop or person',n),el('label',{class:'f',for:'xi-c'},'Category',c),el('div',{class:'row'},save,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));setTimeout(()=>n.focus(),60);
 }
+/* ---- Cash split ticks (Dec 2026): "I sent this part" for each day and letter. Kept with the amount, so a tick goes
+   away by itself when the amount changes. Saved on this phone, and in the sheet (Settings "cashTicks") once the new
+   Code.gs is in. Changes the sheet has not got yet wait in cashTicksPend and are sent again later. ---- */
+let cashTkSync='';
+const cashTkRd=k=>{try{return JSON.parse(LS.get(k)||'{}')||{}}catch(e){return{}}};
+const cashTkMix=(t,p)=>{Object.keys(p).forEach(id=>{t[id]=Object.assign({},t[id],p[id]);Object.keys(t[id]).forEach(k=>{if(!t[id][k])delete t[id][k]});if(!Object.keys(t[id]).length)delete t[id]});return t};
+const cashTicked=(x,k)=>{const t=cashTkRd('cashTicks')[x.id];return!!t&&+t[k]>0&&+t[k]===+x[k]};
+function cashTkPush(){if(cashTkSync==='phone')return;const p=cashTkRd('cashTicksPend');if(!Object.keys(p).length)return;const sent=JSON.stringify(p);
+  call('cashTick',{adminPin,set:p}).then(()=>{cashTkSync='sheet';const now=cashTkRd('cashTicksPend'),was=JSON.parse(sent);
+    Object.keys(was).forEach(id=>{Object.keys(was[id]).forEach(k=>{if(now[id]&&now[id][k]===was[id][k])delete now[id][k]});if(now[id]&&!Object.keys(now[id]).length)delete now[id]});LS.set('cashTicksPend',JSON.stringify(now))}).catch(()=>{})}
+/* set = {rowId:{B:amount or 0 to untick}} */
+function cashTkPut(set){LS.set('cashTicks',JSON.stringify(cashTkMix(cashTkRd('cashTicks'),set)));
+  const p=cashTkRd('cashTicksPend');Object.keys(set).forEach(id=>p[id]=Object.assign({},p[id],set[id]));LS.set('cashTicksPend',JSON.stringify(p));cashTkPush()}
+/* ticks that came with the saved days */
+function cashTkGot(d){if(!d||!d.ticks){cashTkSync='phone';return}cashTkSync='sheet';LS.set('cashTicks',JSON.stringify(cashTkMix(d.ticks,cashTkRd('cashTicksPend'))));cashTkPush()}
+/* sent = found in the statement, or ticked by hand. true / 'me' / false (not sent) / null (nothing to send) */
+function cashSentAll(rows){const S=cashLinkSent(rows);rows.forEach(x=>{const s=S[x.id]=S[x.id]||{};CASH_ACC.forEach(a=>{if(s[a.k]!==true&&cashTicked(x,a.k))s[a.k]='me'})});return S}
 /* ---- 💸 Cash split starts fresh: days before CASH_START are not added, not checked and not shown unless picked ---- */
 const CASH_START='2026-12-21';
 let cashOpen=null;

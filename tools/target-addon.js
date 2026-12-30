@@ -767,6 +767,23 @@ function expItem(cat){
   openOv(el('h2',{text:'New expense item'}),el('p',{text:'Bank rows with this word in the name or details go to the category by themselves, now and in later statements. So type it the way the bank writes it.'}),
     el('label',{class:'f',for:'xi-n'},'Item, shop or person',n),el('label',{class:'f',for:'xi-c'},'Category',c),el('div',{class:'row'},save,el('button',{class:'btn',type:'button',text:'Cancel',onclick:closeOv})));setTimeout(()=>n.focus(),60);
 }
+/* ---- Cash split ticks (Dec 2026): "I sent this part" for each day and letter. Kept with the amount, so a tick goes
+   away by itself when the amount changes. Saved on this phone, and in the sheet (Settings "cashTicks") once the new
+   Code.gs is in. Changes the sheet has not got yet wait in cashTicksPend and are sent again later. ---- */
+let cashTkSync='';
+const cashTkRd=k=>{try{return JSON.parse(LS.get(k)||'{}')||{}}catch(e){return{}}};
+const cashTkMix=(t,p)=>{Object.keys(p).forEach(id=>{t[id]=Object.assign({},t[id],p[id]);Object.keys(t[id]).forEach(k=>{if(!t[id][k])delete t[id][k]});if(!Object.keys(t[id]).length)delete t[id]});return t};
+const cashTicked=(x,k)=>{const t=cashTkRd('cashTicks')[x.id];return!!t&&+t[k]>0&&+t[k]===+x[k]};
+function cashTkPush(){if(cashTkSync==='phone')return;const p=cashTkRd('cashTicksPend');if(!Object.keys(p).length)return;const sent=JSON.stringify(p);
+  call('cashTick',{adminPin,set:p}).then(()=>{cashTkSync='sheet';const now=cashTkRd('cashTicksPend'),was=JSON.parse(sent);
+    Object.keys(was).forEach(id=>{Object.keys(was[id]).forEach(k=>{if(now[id]&&now[id][k]===was[id][k])delete now[id][k]});if(now[id]&&!Object.keys(now[id]).length)delete now[id]});LS.set('cashTicksPend',JSON.stringify(now))}).catch(()=>{})}
+/* set = {rowId:{B:amount or 0 to untick}} */
+function cashTkPut(set){LS.set('cashTicks',JSON.stringify(cashTkMix(cashTkRd('cashTicks'),set)));
+  const p=cashTkRd('cashTicksPend');Object.keys(set).forEach(id=>p[id]=Object.assign({},p[id],set[id]));LS.set('cashTicksPend',JSON.stringify(p));cashTkPush()}
+/* ticks that came with the saved days */
+function cashTkGot(d){if(!d||!d.ticks){cashTkSync='phone';return}cashTkSync='sheet';LS.set('cashTicks',JSON.stringify(cashTkMix(d.ticks,cashTkRd('cashTicksPend'))));cashTkPush()}
+/* sent = found in the statement, or ticked by hand. true / 'me' / false (not sent) / null (nothing to send) */
+function cashSentAll(rows){const S=cashLinkSent(rows);rows.forEach(x=>{const s=S[x.id]=S[x.id]||{};CASH_ACC.forEach(a=>{if(s[a.k]!==true&&cashTicked(x,a.k))s[a.k]='me'})});return S}
 /* ---- 💸 Cash split starts fresh: days before CASH_START are not added, not checked and not shown unless picked ---- */
 const CASH_START='2026-12-21';
 let cashOpen=null;
