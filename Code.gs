@@ -16,6 +16,7 @@ var SHEETS = {
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
   Settings:   ['key','value'],
   Capi:       ['id','status','sentAt','orderNo','value','note'],   // Meta Conversions API log — one row per order sent
+  CapiFunnel: ['id','status','sentAt','event','ref','value','note'],   // extra Meta events: LeadSubmitted (CRM lead past "new") and OrderDelivered / OrderReturned (COD)
   FirstMsg:   ['phone','date','staffId','updatedAt'],   // first WhatsApp message date typed by staff after checking WhatsApp, for customers not in the CRM sheet
   EditLog:    ['time','action','staff','date','before','after'],   // every admin change to attendance / attendance settings (cannot be changed from the app)
   /* ---- Weekly Arena (Nov 2026) ---- */
@@ -1142,12 +1143,13 @@ function capiProps_() {
   return { pixel: String(p.getProperty('META_PIXEL_ID') || '').trim(), token: String(p.getProperty('META_CAPI_TOKEN') || '').trim(),
            test: String(p.getProperty('META_TEST_CODE') || '').trim(), version: String(p.getProperty('META_API_VERSION') || CAPI_VERSION).trim() };
 }
-function capiSheet_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('Capi');
+function capiSheet_(name) {
+  name = name || 'Capi';
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName(name);
   if (!sh) {
-    sh = ss.insertSheet('Capi');
-    sh.getRange(1, 1, sh.getMaxRows(), SHEETS.Capi.length).setNumberFormat('@');
-    sh.getRange(1, 1, 1, SHEETS.Capi.length).setValues([SHEETS.Capi]).setFontWeight('bold');
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, sh.getMaxRows(), SHEETS[name].length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
   return sh;
@@ -1289,7 +1291,12 @@ function capiTestCtwa() {
   return r;
 }
 function capiSend_(c, orders, ctwa) {
-  var payload = { data: orders.map(function (o) { return capiEvent_(o, ctwa); }), access_token: c.token };
+  return capiSendEvents_(c, orders.map(function (o) { return capiEvent_(o, ctwa); }));
+}
+/* posts ready-made events to the dataset; returns { sent, failed, error, test } */
+function capiSendEvents_(c, events) {
+  var orders = events;   // only its length is used below
+  var payload = { data: events, access_token: c.token };
   if (c.test) payload.test_event_code = c.test;
   var res = UrlFetchApp.fetch('https://graph.facebook.com/' + c.version + '/' + c.pixel + '/events',
     { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
@@ -1325,7 +1332,69 @@ function capiSweep() {
     sent += r.sent; if (r.error) errors.push(r.error);
   }
   Logger.log('CAPI sweep: ' + sent + ' sent of ' + todo.length + (errors.length ? ' — ' + errors[0] : ''));
+  try { capiFunnelSweep_(); } catch (e) { Logger.log('CAPI funnel sweep: ' + e); }   // extra events never stop the Purchases
   return { ok: !errors.length, sent: sent, total: todo.length, error: errors[0] };
+}
+
+/* ---------- More signals for Meta (Dec 2026) ----------
+   Besides the Purchase, two more kinds of events go to the same dataset. Each is logged once in the "CapiFunnel" sheet.
+   1. LeadSubmitted: a lead in the Leadvyne CRM sheet that came from a click-to-WhatsApp ad (has a CTWA Click ID)
+      and moved past the first steps (stage in CAPI_LEAD_STAGES). Sent once per phone, as a WhatsApp event with
+      its ctwa_clid, so Meta learns which ad clicks turn into serious buyers, not just chats.
+      Leadvyne's own "QualifiedLead" events are left alone; this uses another event name, so nothing is counted twice.
+   2. OrderDelivered / OrderReturned: COD orders when the app marks them delivered / paid or returned,
+      with the same customer details as the Purchase, so Meta can tell real sales from parcels that come back.
+   Only things from the last 7 days are sent (Meta's limit). A refused WhatsApp order event is resent the old way
+   (chat); a refused LeadSubmitted is logged "refused" with Meta's reason and not tried again. */
+var CAPI_LEAD_STAGES = ['chat_order', 'baby_order_details', 'baby_customize', 'baby_addons', 'baby_print_theme', 'human_handover', 'won'];
+var CAPI_FUNNEL_MAX = 100;   // events per hourly run at most
+function capiFunnelSweep_() {
+  var c = capiProps_();
+  if (!c.pixel || !c.token) return;
+  capiSheet_('CapiFunnel');
+  var done = {}; rows_('CapiFunnel').forEach(function (r) { if (r.status === 'sent' || r.status === 'refused') done[r.id] = 1; });
+  var nowS = Math.floor(Date.now() / 1000), oldest = nowS - 7 * 86400 + 3600, left = CAPI_FUNNEL_MAX, n = now_();
+  function log(id, ev, ref, value, r, note) {
+    upsert_('CapiFunnel', { id: id, status: r.error ? (note === 'refused' ? 'refused' : 'error') : (r.test ? 'test' : 'sent'),
+      sentAt: n.date + ' ' + n.time, event: ev, ref: ref, value: value || '', note: r.error ? String(r.error).slice(0, 500) : String(note || '').slice(0, 500) });
+  }
+  /* 1. LeadSubmitted from the CRM sheet */
+  try {
+    var data = SpreadsheetApp.openById(LEAD_CRM_ID).getSheetByName('Sheet1').getDataRange().getValues();
+    var head = data.shift().map(function (h) { return String(h).trim().toLowerCase(); });
+    var cPh = head.indexOf('phone'), cSt = head.indexOf('stage'), cClid = head.indexOf('ctwa click id'), cDate = head.indexOf('date');
+    if (cPh >= 0 && cSt >= 0 && cClid >= 0 && cDate >= 0) {
+      for (var i = data.length - 1; i >= 0 && left > 0; i--) {   // newest rows are at the bottom
+        var r = data[i], clid = String(r[cClid] || '').trim(), stage = String(r[cSt] || '').trim().toLowerCase();
+        if (!clid || CAPI_LEAD_STAGES.indexOf(stage) < 0) continue;
+        var pi = phoneInfo_(r[cPh]); if (!pi.full) continue;
+        var id = 'lead_' + pi.full; if (done[id]) continue;
+        var d = r[cDate] instanceof Date ? r[cDate] : new Date(String(r[cDate] || '').replace(' ', 'T'));
+        var t = Math.floor(d.getTime() / 1000); if (!(t > oldest)) continue;   // lead older than 7 days (or no date)
+        var ev = { event_name: 'LeadSubmitted', event_time: nowS, event_id: id, action_source: 'business_messaging', messaging_channel: 'whatsapp',
+          user_data: { ph: [sha256_(pi.full)], external_id: [sha256_(pi.full)], country: [sha256_(pi.country)],
+                       whatsapp_business_account_id: wabaId_(), ctwa_clid: clid },
+          custom_data: { lead_stage: stage } };
+        var res = capiSendEvents_(c, [ev]); left--; done[id] = 1;
+        log(id, 'LeadSubmitted', stage, '', res, res.error ? 'refused' : 'whatsapp ad (ctwa_clid)');
+      }
+    }
+  } catch (e) { Logger.log('CAPI funnel leads: ' + e); }
+  /* 2. COD delivered / returned */
+  var ctwa = ctwaMap_();
+  rows_('Orders').forEach(function (o) {
+    if (left <= 0 || o.payment !== 'cod' || !(Number(o.amount) > 0)) return;
+    var cs = String(o.codStatus || ''), kind = (cs === 'delivered' || cs === 'paid') ? 'OrderDelivered' : (cs === 'returned' ? 'OrderReturned' : '');
+    if (!kind) return;
+    var id = (kind === 'OrderDelivered' ? 'dlv_' : 'ret_') + o.id; if (done[id]) return;
+    var t = capiTime_({ createdAt: o.codAt }); if (!(t > oldest) || !o.codAt) return;   // marked more than 7 days ago
+    var make = function (withClid) { var ev = capiEvent_(o, withClid ? ctwa : null); ev.event_name = kind; ev.event_id = id; ev.event_time = t; return ev; };
+    var hasClid = !!ctwa[phoneInfo_(o.phone).full], note = hasClid ? 'whatsapp ad (ctwa_clid)' : '';
+    var res = capiSendEvents_(c, [make(hasClid)]); left--;
+    if (res.error && hasClid) { var why = res.error; res = capiSendEvents_(c, [make(false)]); note = 'ctwa refused, sent as chat: ' + why; }
+    done[id] = 1;
+    log(id, kind, o.orderNo, o.amount, res, note);
+  });
 }
 /* run once from the editor after adding the Script properties: checks the settings,
    sends the last 7 days of orders, and turns on the hourly retry */
