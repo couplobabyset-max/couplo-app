@@ -1044,6 +1044,9 @@ function copyText(t){let ok=false;const a=document.activeElement,x=el('textarea'
   if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>toast('Could not copy — hold the number to copy it'));else if(!ok)toast('Could not copy — hold the number to copy it');return ok}
 function copyBtn(get,cls){const b=el('button',{class:'btn'+(cls==null?' primary':cls),type:'button',style:'flex:0 0 auto;min-width:84px',text:'Copy',onclick:()=>{const t=get();if(!t)return;copyText(t);b.textContent='Copied ✓';clearTimeout(b._t);b._t=setTimeout(()=>b.textContent='Copy',1800)}});return b}
 function crmBtn(get,label,style){return el('a',{class:'btn',href:CRM_URL,target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none;'+(style||'margin-top:6px;display:block'),text:label,onclick:e=>{const t=get();if(!t){e.preventDefault();return}copyText(t);e.currentTarget.href=crmLink(t);toast(t+(onPhone()?' copied — paste it in the CRM search':' copied — opening the CRM'))}})}
+/* where the customer came from: 'crm' is found by the app itself (number in the Leadvyne leads sheet); the rest staff choose */
+const CRM_SRCS=[['other_no','Chatted from another number'],['insta','Instagram'],['old','Old customer'],['ref','Referral'],['direct','Direct WhatsApp / call'],['web','Website / Google'],['shop','Shop visit'],['other','Other']];
+const crmTxt=v=>{v=String(v||'');if(!v)return '';if(v==='crm'||v==='done')return 'In CRM';if(v==='none')return 'Not in CRM';if(v.startsWith('other_no'))return 'CRM (other number)';if(v.startsWith('other'))return 'Other: '+v.slice(6);return (CRM_SRCS.find(x=>x[0]===v)||['',v])[1]};
 function orderForm(o,onSave,extra){
   o=o||{};stockLoad(true);
   const f=(id,label,attrs)=>{const i=el('input',{id,...attrs});return[i,el('label',{class:'f',for:id},label,i)]};
@@ -1170,16 +1173,41 @@ function orderForm(o,onSave,extra){
   noBox.ready=true;showMix();
   const dp=el('input',{id:'o-dp',type:'checkbox'});dp.checked=o.dispatched==='TRUE'||o.dispatched===true;
   const ldp=el('label',{for:'o-dp',style:'display:flex;gap:8px;align-items:center;font-weight:500'},dp,'Dispatched');
-  /* CRM mark: needed on every order dated from CRM_FROM ('done' = Order placed in Leadvyne, 'none' = Instagram / organic) */
-  let crm=o.crm==='done'||o.crm==='none'?o.crm:'';
-  const crmRow=(v,t)=>el('label',{style:'display:flex;gap:10px;align-items:center;min-height:40px;font-weight:500'},el('input',{type:'radio',name:'o-crm',value:v,checked:crm===v,style:'width:20px;height:20px;flex:none;accent-color:var(--accent)',onchange:()=>{crm=v;crmBox.style.borderColor='var(--line)';crmErr.hidden=true}}),t);
-  const crmErr=el('p',{role:'alert',style:'margin:4px 0 0;font-weight:600;color:#b42318',hidden:true,text:'Not saved. Choose the CRM option first.'});
-  const crmBox=el('fieldset',{id:'o-crm',style:'margin:0;border:1.5px solid var(--line);border-radius:12px;padding:4px 12px 8px'},el('legend',{style:'font-weight:700;padding:0 4px',text:'CRM *'}),crmRow('done','Updated to "Order placed"'),crmRow('none','Not in CRM (Instagram / organic)'),crmErr);
+  /* Customer source: the app looks the number up in the CRM by itself. In the CRM → nothing to choose. Not in the CRM → staff must choose where from */
+  const srcHide=!!o.id&&String(o.date||'')<CRM_FROM;
+  let src=String(o.crm||''),srcMore='',srcAuto=false,look={st:'idle'},lookSeq=0,lookJob=null;
+  if(src.startsWith('other')){const k=src.indexOf(':');srcMore=src.slice(k+1);src=src.slice(0,k)}if(src==='crm'||src==='done'||src==='none')src='';
+  const srcNow=()=>look.st==='in'?'crm':!src?'':src==='other_no'||src==='other'?src+':'+srcMore.trim():src;
+  const lookBox=el('div',{id:'o-look',role:'status',hidden:true,style:'margin-top:6px;border-radius:10px;padding:9px 12px;display:grid;gap:1px'});lph.append(lookBox);
+  const srcErr=el('p',{role:'alert',style:'margin:8px 0 0;font-weight:600;color:#b42318',hidden:true});
+  const srcBtns=el('div',{role:'radiogroup','aria-label':'Where did this customer come from?',style:'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px'});
+  const srcIn=el('input',{id:'o-src-more',autocomplete:'off',style:'margin-top:8px;width:100%',oninput:e=>{srcMore=e.target.value;srcErr.hidden=true}});
+  const crmBox=el('fieldset',{id:'o-crm',hidden:true,style:'margin:0;border:1.5px solid var(--line);border-radius:12px;padding:4px 12px 12px;min-width:0'},el('legend',{style:'font-weight:700;padding:0 4px',text:'Where did this customer come from? *'}),srcBtns,srcIn,srcErr);
+  const drawSrc=()=>{
+    srcBtns.replaceChildren(...CRM_SRCS.map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(src===v),'data-src':v,class:'segbtn'+(src===v?' on':''),style:'min-height:46px;border:1.5px solid '+(src===v?'var(--accent)':'var(--line)')+';border-radius:10px;white-space:normal;line-height:1.25',text:t,
+      onclick:()=>{if(src!==v)srcMore='';src=v;srcAuto=false;srcErr.hidden=true;crmBox.style.borderColor='var(--line)';drawSrc();if(!srcIn.hidden)srcIn.focus()}})));
+    srcIn.hidden=src!=='other'&&src!=='other_no';srcIn.type=src==='other_no'?'tel':'text';srcIn.placeholder=src==='other_no'?'Number they chatted from':'Type where they came from';srcIn.setAttribute('aria-label',srcIn.placeholder);if(srcIn.value!==srcMore)srcIn.value=srcMore;
+    const L=look,dd=d=>d?d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4):'';
+    const V={checking:['Checking the CRM…','','var(--sunk)','var(--ink)'],
+      in:['✓ In CRM',L.lead?[L.lead.name,leadWho(L.lead.who),L.lead.date?'came '+dd(L.lead.date):''].filter(Boolean).join(' · '):'','var(--ok-soft)','var(--ok)'],
+      out:['Not in CRM'+(L.old?' · Old customer':''),L.old?L.old+' order'+(L.old>1?'s':'')+' before, last '+dd(L.oldLast):'This number is not in the CRM. Choose below where they came from.',L.old?'var(--warn-soft)':'#fbe9e7',L.old?'var(--warn)':'#9b1c12'],
+      fail:['Could not check the CRM','Choose below where they came from.','var(--warn-soft)','var(--warn)']}[L.st];
+    lookBox.hidden=srcHide||!V;if(V){lookBox.style.background=V[2];lookBox.style.color=V[3];lookBox.replaceChildren(el('b',{text:V[0]}),V[1]?el('span',{style:'font-size:13px',text:V[1]}):'')}
+    crmBox.hidden=srcHide||!(L.st==='out'||L.st==='fail'||L.st==='ask')};
+  const leadWho=w=>{w=String(w||'');const x=w.toLowerCase().slice(0,5);const s=x&&(staff||[]).find(s=>String(s.name).toLowerCase().slice(0,5)===x);return s?s.name:w==='Unassigned'?'':w};
+  const lookUp=()=>{if(srcHide||!extra||!extra.find)return;const p=fullPhone(),n=++lookSeq;clearTimeout(lookUp._t);
+    if(srcAuto){src='';srcAuto=false}
+    if(!p){look={st:'idle'};lookJob=null;drawSrc();return}
+    look={st:'checking'};drawSrc();
+    lookJob=new Promise(done=>{lookUp._t=setTimeout(done,200)}).then(()=>n===lookSeq?extra.find(p,o.id||''):null).then(j=>{if(n!==lookSeq||!j)return;
+      look=j.lead?{st:'in',lead:j.lead}:{st:'out',old:j.old||0,oldLast:j.oldLast};if(look.st==='out'&&look.old&&!src){src='old';srcAuto=true}drawSrc()},()=>{if(n!==lookSeq)return;look={st:'fail'};drawSrc()})};
+  ph.addEventListener('input',()=>lookUp());ccs.addEventListener('change',()=>lookUp());
   const btn=el('button',{class:'btn primary big',type:'button',text:o.id?'Save changes':'Save order'});
   /* '' = no phone; null = wrong length; India → 10 digits, GCC → code + number */
   const fullPhone=()=>{let d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d)return '';const c=CC.find(c=>c[0]===ccs.value);
     if(d.length===c[0].length+c[2]&&d.startsWith(c[0]))d=d.slice(c[0].length);
     if(d.length!==c[2])return null;return c[0]==='91'?d:c[0]+d};
+  drawSrc();if(o.phone)setTimeout(lookUp,0);
   btn.onclick=async()=>{
     const items=lines.map(r=>({product:r.pr.value==='__other'?pkey(r.other.value):r.pr.value,qty:Math.max(1,Number(r.qt.value)||1),amount:Number(r.am.value)||0,type:r.type}));
     if(!items.length){toast('Add a product: tap a button under Products.');return}
@@ -1190,7 +1218,7 @@ function orderForm(o,onSave,extra){
     const e1=noErr(no1,o.orderNo);if(e1){toast(e1);on.focus();return}
     const data={...o,orderNo:no1,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
       product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),
-      items:items.length>1?items:[],type:mixed?'premium':types[0],payment:pay,note:nt.value.trim(),crm,
+      items:items.length>1?items:[],type:mixed?'premium':types[0],payment:pay,note:nt.value.trim(),
       discount:items.some(i=>i.type==='premium')?Math.max(0,Math.min(mgrAccess?50:1e9,Number(disc.value)||0)):0,advance:Math.max(0,Number(advI.value)||0)};
     if(!advI.value&&!advMode){toast('Choose the advance received (50%, Full or Other).');return}
     if(!pay){toast('Choose Prepaid or COD.');return}
@@ -1199,7 +1227,15 @@ function orderForm(o,onSave,extra){
     if(data.pincode&&data.pincode.length!==6){toast('Pincode needs 6 digits.');return}
     /* the order date is picked outside this form: a new order counts as today or yesterday, an old one keeps its own date */
     const crmDate=(extra&&extra.date&&extra.date())||o.date||ymd(new Date());
-    if(!crm&&crmDate>=CRM_FROM){crmErr.hidden=false;crmBox.style.borderColor='#b42318';crmBox.scrollIntoView({block:'center'});toast('Choose the CRM option first.');return}
+    const srcStop=m=>{srcErr.textContent='Not saved. '+m;srcErr.hidden=false;crmBox.hidden=false;crmBox.style.borderColor='#b42318';crmBox.scrollIntoView({block:'center'});toast(m)};
+    if(!o.id&&crmDate>=CRM_FROM){
+      if(look.st==='checking'&&lookJob){btn.disabled=true;btn.textContent='Checking the CRM…';await lookJob;btn.disabled=false;btn.textContent='Save order'}
+      if(look.st==='idle'){look={st:'ask'};drawSrc()}
+      if(look.st!=='in'){
+        if(!src){srcStop('Choose where the customer came from.');return}
+        if(src==='other_no'&&srcMore.replace(/\D/g,'').length<10){srcStop('Type the full number they chatted from.');return}
+        if(src==='other'&&srcMore.trim().length<3){srcStop('Type where they came from.');return}}}
+    data.crm=srcNow()||(o.id?o.crm||'':'');
     btn.disabled=true;btn.textContent='Saving…';
     try{await onSave(data)}
     catch(e){toast('Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
@@ -2667,12 +2703,12 @@ function myOrdersView(edit,d){
     if(data.id){j=await call('editOrder',{staffId:me.id,pin:me.pin,order:data});toast('Order updated')}
     else{j=await call('addOrder',{staffId:me.id,pin:me.pin,order:data});toast('Saved · '+j.order.orderNo+(want!==td?' · '+want.slice(8)+'/'+want.slice(5,7):''))}
     if(j&&j.order&&j.order.date!==want)toast('Saved with date '+j.order.date+' — the sheet script (Code.gs) needs the new version. Tell Murshid.');
-    myPut(j&&j.order);ordersHome(null,1)},{date:()=>lockD?edit.date:odt.value}):null;
+    myPut(j&&j.order);ordersHome(null,1)},{date:()=>lockD?edit.date:odt.value,find:(p,id)=>call('myCrmFind',{staffId:me.id,pin:me.pin,phone:p,id})}):null;
   /* tracking + COD status of my own orders, so sales can answer "where is my parcel?" and send the tracking link */
   const cods=myOrders.filter(o=>o.payment==='cod'),stName=o=>(COD_ST.find(x=>x[0]===codSt(o))||['',''])[1];
   const trk=o=>o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px;margin:0',text:(courOf(o)?courOf(o)+' · ':'')+o.awb}),trackBtns(o)):el('span',{class:'hint',text:o.dispatched==='TRUE'?'Sent · no tracking yet':'Not sent'});
   const mq={v:'',all:false},tb=el('div',{class:'mycards'});
-  const crmChip=o=>o.crm?el('span',{class:'chip',style:'background:var(--ok-soft);color:var(--ok)',text:o.crm==='none'?'Not in CRM':'CRM updated'}):o.date>=CRM_FROM?el('span',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',text:'CRM not marked'}):null;
+  const crmChip=o=>o.crm?el('span',{class:'chip',style:'background:var(--ok-soft);color:var(--ok)',text:crmTxt(o.crm)}):o.date>=CRM_FROM?el('span',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',text:'Source not set'}):null;
   const myCard=o=>{const num=String(o.phone||'').replace(/\D/g,'');
     return el('div',{class:'mycard'},
       el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline'},el('b',{text:o.orderNo+(o.customer?' · '+o.customer:'')}),el('span',{class:'hint mono',style:'font-size:13px',text:o.date.slice(8)+'/'+o.date.slice(5,7)})),
@@ -3122,7 +3158,7 @@ function viewOrders(){
         el('td',{},o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px',text:courOf(o)+' · '+o.awb}),trackBtns(o)):null,el('button',{class:'btn',type:'button',text:o.awb?'Change':'Add tracking',onclick:()=>trackSheet(o)})),
         el('td',{},el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>adminOrderSheet(o)})))})))),
     rows.length>300?el('p',{class:'hint',text:'Showing the newest 300. Use search to find older ones.'}):null);
-  return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
+  return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Where customers came from (from 1 Jan)',group(o=>crmTxt(o.crm)||'Not set',src.filter(o=>o.date>=CRM_FROM)),'Source'),top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
 }
 /* ---------- merge same-day orders: same phone + same date + same staff → ONE order number (no A / B / C) ----------
    Premium and Affordable lines go into that ONE order; each line keeps its own type.
@@ -3187,7 +3223,7 @@ function adminOrderSheet(o){
   const ss=el('select',{id:'o-st'},...salesStaff().concat(o?staff.filter(s=>s.id===o.staffId&&!salesStaff().includes(s)):[]).map(s=>el('option',{value:s.id,text:s.name,selected:o?o.staffId===s.id:false})));
   const dt=el('input',{id:'o-dt',type:'date',value:o?o.date:todayStr});
   const form=orderForm(o,async data=>{data.staffId=ss.value;data.date=dt.value||todayStr;
-    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()},{date:()=>dt.value||todayStr});
+    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()},{date:()=>dt.value||todayStr,find:(p,id)=>call('crmFind',{adminPin,phone:p,id})});
   const del=o?el('button',{class:'btn danger',type:'button',text:'Delete order',onclick:async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';return}try{await call('deleteOrder',{adminPin,id:o.id});closeOv();toast('Deleted');allOrdersCache=null;reload()}catch(e){toast('Could not delete.')}}}):null;
   openOv(el('div',{class:'row'},el('label',{class:'f',for:'o-st',style:'flex:1'},'Sales staff',ss),el('label',{class:'f',for:'o-dt',style:'flex:1'},'Date',dt)),form,el('div',{class:'row'},del,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='560px';
