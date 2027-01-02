@@ -1030,12 +1030,9 @@ const orderLines=os=>os.flatMap(linesOf);
    are one purchase, not a repeat. */
 const visitDays=os=>new Set(os.map(o=>String(o.date||'').slice(0,10)).filter(Boolean)).size;
 function datalist(id,items){let d=document.getElementById(id);if(!d){d=el('datalist',{id});document.body.append(d)}d.replaceChildren(...[...new Set(items)].map(v=>el('option',{value:v})));return id}
-/* ---------- copy a phone number / open the CRM ---------- */
-const CRM_FROM='2027-01-01',CRM_URL='https://app.leadvyne.com/dashboard.html#leads';
-/* on a computer the number goes in the link: the Couplo CRM Opener extension reads #chat= and opens that customer's chat.
-   Without the extension the CRM just opens (the number is copied, to paste in its search). Phones: the CRM leads page. */
+/* ---------- copy a phone number / WhatsApp (staff do not open the CRM from the app: the app checks it by itself) ---------- */
+const CRM_FROM='2027-01-01';
 const onPhone=()=>!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
-const crmLink=t=>onPhone()?CRM_URL:'https://app.leadvyne.com/ecom-crm.html#chat='+(t.length===10?'91'+t:t);
 const waChat=t=>{const d=t.length===10?'91'+t:t;return onPhone()?'https://wa.me/'+d:'https://web.whatsapp.com/send?phone='+d};
 function waBtn(get,style){return el('a',{class:'btn',href:'https://wa.me/',target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none;'+(style||''),text:'WhatsApp',onclick:e=>{const t=get();if(!t){e.preventDefault();return}if(t.length<10){e.preventDefault();toast('Check the phone number — it is too short.');return}e.currentTarget.href=waChat(t)}})}
 /* copies at once (works even when the tap also opens another page); falls back to the newer clipboard way */
@@ -1043,7 +1040,6 @@ function copyText(t){let ok=false;const a=document.activeElement,x=el('textarea'
   try{x.select();x.setSelectionRange(0,t.length);ok=document.execCommand('copy')}catch(e){}x.remove();if(a&&a.focus&&a!==document.body)try{a.focus({preventScroll:true})}catch(e){}
   if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>toast('Could not copy — hold the number to copy it'));else if(!ok)toast('Could not copy — hold the number to copy it');return ok}
 function copyBtn(get,cls){const b=el('button',{class:'btn'+(cls==null?' primary':cls),type:'button',style:'flex:0 0 auto;min-width:84px',text:'Copy',onclick:()=>{const t=get();if(!t)return;copyText(t);b.textContent='Copied ✓';clearTimeout(b._t);b._t=setTimeout(()=>b.textContent='Copy',1800)}});return b}
-function crmBtn(get,label,style){return el('a',{class:'btn',href:CRM_URL,target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none;'+(style||'margin-top:6px;display:block'),text:label,onclick:e=>{const t=get();if(!t){e.preventDefault();return}copyText(t);e.currentTarget.href=crmLink(t);toast(t+(onPhone()?' copied — paste it in the CRM search':' copied — opening the CRM'))}})}
 /* where the customer came from: 'crm' is found by the app itself (number in the Leadvyne leads sheet); the rest staff choose */
 const CRM_SRCS=[['other_no','Chatted from another number'],['insta','Instagram'],['old','Old customer'],['ref','Referral'],['direct','Direct WhatsApp / call'],['web','Website / Google'],['shop','Shop visit'],['other','Other']];
 const crmTxt=v=>{v=String(v||'');if(!v)return '';if(v==='crm'||v==='done')return 'In CRM';if(v==='none')return 'Not in CRM';if(v.startsWith('other_no'))return 'CRM (other number)';if(v.startsWith('other'))return 'Other: '+v.slice(6);return (CRM_SRCS.find(x=>x[0]===v)||['',v])[1]};
@@ -1058,9 +1054,9 @@ function orderForm(o,onSave,extra){
   ccs.value=cc0?cc0[0]:'91';
   const ph=el('input',{id:'o-ph',type:'tel',inputmode:'numeric',maxlength:'14',autocomplete:'off',style:'flex:1;min-width:0',value:cc0?p0.slice(cc0[0].length):p0});
   const phHint=()=>{const c=CC.find(c=>c[0]===ccs.value);ph.placeholder=c[2]+' digits'};phHint();ccs.onchange=phHint;
-  /* one tap: copy the number, or copy it and open the CRM to paste it in the search */
+  /* one tap: copy the number, or open the customer's WhatsApp */
   const phNow=()=>{const d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d){toast('Type the phone number first.');ph.focus();return''}return ccs.value==='91'?d:(d.startsWith(ccs.value)?d:ccs.value+d)};
-  const lph=el('div',{class:'f',style:'grid-column:1/-1;display:grid;gap:4px'},el('label',{for:'o-ph',style:'font-size:13px;color:var(--muted);font-weight:500',text:'Phone'}),el('div',{style:'display:flex;gap:6px'},ccs,ph,copyBtn(phNow)),el('div',{style:'display:flex;gap:6px;margin-top:6px'},crmBtn(phNow,'Copy + open CRM','flex:1'),waBtn(phNow,'flex:1')));
+  const lph=el('div',{class:'f',style:'grid-column:1/-1;display:grid;gap:4px'},el('label',{for:'o-ph',style:'font-size:13px;color:var(--muted);font-weight:500',text:'Phone'}),el('div',{style:'display:flex;gap:6px'},ccs,ph,copyBtn(phNow)),waBtn(phNow,'margin-top:6px;display:block'));
   const [di,ldi]=f('o-di','District',{type:'text',value:o.district||'',list:datalist('dl-dist',DISTRICTS),autocomplete:'off'});
   const [pc,lpc]=f('o-pc','Pincode',{type:'text',inputmode:'numeric',maxlength:'6',value:o.pincode||''});
   /* India Post pincode check: shows the post office + state under the box; fills District if it is empty */
@@ -2712,7 +2708,7 @@ function myOrdersView(edit,d){
   const myCard=o=>{const num=String(o.phone||'').replace(/\D/g,'');
     return el('div',{class:'mycard'},
       el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline'},el('b',{text:o.orderNo+(o.customer?' · '+o.customer:'')}),el('span',{class:'hint mono',style:'font-size:13px',text:o.date.slice(8)+'/'+o.date.slice(5,7)})),
-      num?el('div',{style:'display:flex;gap:6px;align-items:center'},el('span',{class:'mono',style:'flex:1;min-width:0;font-size:16px',text:num}),copyBtn(()=>num,''),crmBtn(()=>num,'CRM','flex:0 0 auto')):null,
+      num?el('div',{style:'display:flex;gap:6px;align-items:center'},el('span',{class:'mono',style:'flex:1;min-width:0;font-size:16px',text:num}),copyBtn(()=>num,'')):null,
       num?waBtn(()=>num):null,
       el('div',{class:'hint',style:'font-size:13.5px'},[o.district,o.product+typeTag(o)].filter(Boolean).join(' · ')),
       el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'},el('b',{class:'mono',text:o.amount?rs(o.amount):'—'}),el('span',{text:payTxt(o)}),o.payment==='cod'?el('span',{class:'hint',style:'font-size:13px;font-weight:600',text:stName(o)}):null,crmChip(o)),
