@@ -116,7 +116,7 @@ if app!=orig:
     open(P('index.html'),'w',encoding='utf-8').write(re.sub(r'app\.js\?v=\d+','app.js?v=%d'%v,h))
     s=open(P('sw.js'),encoding='utf-8').read()
     c=int(re.search(r"couplo-att-v(\d+)",s).group(1))+1
-    open(P('sw.js'),'w',encoding='utf-8').write(re.sub(r"couplo-att-v\d+","couplo-att-v%d"%c,s))
+    open(P('sw.js'),'w',encoding='utf-8').write(re.sub(r"app\.js\?v=\d+",lambda m:"app.js?v=%d"%(int(m[0].split("=")[1])+1),re.sub(r"couplo-att-v\d+","couplo-att-v%d"%c,s)))
     print('live app.js patched, app v%d, cache v%d'%(v,c))
 else: print('live app.js already up to date')
 # live stock page = the tested stock page, without the TEST marks

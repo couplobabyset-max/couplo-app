@@ -90,7 +90,7 @@ let aiChat=[],aiBusy=false; /* declared before show() uses it (fixes 'Cannot acc
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
   document.querySelector('.brand h1').textContent=TITLES[v];banner('');
   if(v!=='kiosk')loadKioskStop();if(v!=='admin'){$('#admin').replaceChildren();adminPin=null;mgrAccess=null;aiChat=[]}window.scrollTo(0,0)}
-function goHome(prefill){me=null;LS.del('couplo_me');show('home');renderHome(prefill)}
+function goHome(prefill){me=null;LS.del('couplo_me');myForget();show('home');renderHome(prefill)}
 function openKiosk(){show('kiosk');loadKiosk()}
 function renderHome(prefill){
   const idI=el('input',{id:'lg-id',type:'text',autocomplete:'username',autocapitalize:'none',spellcheck:'false',placeholder:'Your name, e.g. vinaya',value:prefill||LS.get('couplo_last_id')||''});
@@ -1030,6 +1030,14 @@ const orderLines=os=>os.flatMap(linesOf);
    are one purchase, not a repeat. */
 const visitDays=os=>new Set(os.map(o=>String(o.date||'').slice(0,10)).filter(Boolean)).size;
 function datalist(id,items){let d=document.getElementById(id);if(!d){d=el('datalist',{id});document.body.append(d)}d.replaceChildren(...[...new Set(items)].map(v=>el('option',{value:v})));return id}
+/* ---------- copy a phone number / open the CRM ---------- */
+const CRM_FROM='2027-01-01',CRM_URL='https://app.leadvyne.com/dashboard.html#leads';
+/* copies at once (works even when the tap also opens another page); falls back to the newer clipboard way */
+function copyText(t){let ok=false;const a=document.activeElement,x=el('textarea',{readonly:true,'aria-hidden':'true',style:'position:fixed;top:0;left:0;opacity:0;font-size:16px'});x.value=t;document.body.append(x);
+  try{x.select();x.setSelectionRange(0,t.length);ok=document.execCommand('copy')}catch(e){}x.remove();if(a&&a.focus&&a!==document.body)try{a.focus({preventScroll:true})}catch(e){}
+  if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>toast('Could not copy — hold the number to copy it'));else if(!ok)toast('Could not copy — hold the number to copy it');return ok}
+function copyBtn(get,cls){const b=el('button',{class:'btn'+(cls==null?' primary':cls),type:'button',style:'flex:0 0 auto;min-width:84px',text:'Copy',onclick:()=>{const t=get();if(!t)return;copyText(t);b.textContent='Copied ✓';clearTimeout(b._t);b._t=setTimeout(()=>b.textContent='Copy',1800)}});return b}
+function crmBtn(get,label,style){return el('a',{class:'btn',href:CRM_URL,target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none;'+(style||'margin-top:6px;display:block'),text:label,onclick:e=>{const t=get();if(!t){e.preventDefault();return}copyText(t);toast(t+' copied — paste it in the CRM search')}})}
 function orderForm(o,onSave,extra){
   o=o||{};stockLoad(true);
   const f=(id,label,attrs)=>{const i=el('input',{id,...attrs});return[i,el('label',{class:'f',for:id},label,i)]};
@@ -1041,7 +1049,9 @@ function orderForm(o,onSave,extra){
   ccs.value=cc0?cc0[0]:'91';
   const ph=el('input',{id:'o-ph',type:'tel',inputmode:'numeric',maxlength:'14',autocomplete:'off',style:'flex:1;min-width:0',value:cc0?p0.slice(cc0[0].length):p0});
   const phHint=()=>{const c=CC.find(c=>c[0]===ccs.value);ph.placeholder=c[2]+' digits'};phHint();ccs.onchange=phHint;
-  const lph=el('label',{class:'f',for:'o-ph'},'Phone',el('div',{style:'display:flex;gap:6px'},ccs,ph));
+  /* one tap: copy the number, or copy it and open the CRM to paste it in the search */
+  const phNow=()=>{const d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d){toast('Type the phone number first.');ph.focus();return''}return ccs.value==='91'?d:(d.startsWith(ccs.value)?d:ccs.value+d)};
+  const lph=el('div',{class:'f',style:'grid-column:1/-1;display:grid;gap:4px'},el('label',{for:'o-ph',style:'font-size:13px;color:var(--muted);font-weight:500',text:'Phone'}),el('div',{style:'display:flex;gap:6px'},ccs,ph,copyBtn(phNow)),crmBtn(phNow,'Copy number + open CRM'));
   const [di,ldi]=f('o-di','District',{type:'text',value:o.district||'',list:datalist('dl-dist',DISTRICTS),autocomplete:'off'});
   const [pc,lpc]=f('o-pc','Pincode',{type:'text',inputmode:'numeric',maxlength:'6',value:o.pincode||''});
   /* India Post pincode check: shows the post office + state under the box; fills District if it is empty */
@@ -1154,6 +1164,11 @@ function orderForm(o,onSave,extra){
   noBox.ready=true;showMix();
   const dp=el('input',{id:'o-dp',type:'checkbox'});dp.checked=o.dispatched==='TRUE'||o.dispatched===true;
   const ldp=el('label',{for:'o-dp',style:'display:flex;gap:8px;align-items:center;font-weight:500'},dp,'Dispatched');
+  /* CRM mark: needed on every order dated from CRM_FROM ('done' = Order placed in Leadvyne, 'none' = Instagram / organic) */
+  let crm=o.crm==='done'||o.crm==='none'?o.crm:'';
+  const crmRow=(v,t)=>el('label',{style:'display:flex;gap:10px;align-items:center;min-height:40px;font-weight:500'},el('input',{type:'radio',name:'o-crm',value:v,checked:crm===v,style:'width:20px;height:20px;flex:none;accent-color:var(--accent)',onchange:()=>{crm=v;crmBox.style.borderColor='var(--line)';crmErr.hidden=true}}),t);
+  const crmErr=el('p',{role:'alert',style:'margin:4px 0 0;font-weight:600;color:#b42318',hidden:true,text:'Not saved. Choose the CRM option first.'});
+  const crmBox=el('fieldset',{id:'o-crm',style:'margin:0;border:1.5px solid var(--line);border-radius:12px;padding:4px 12px 8px'},el('legend',{style:'font-weight:700;padding:0 4px',text:'CRM *'}),crmRow('done','Updated to "Order placed"'),crmRow('none','Not in CRM (Instagram / organic)'),crmErr);
   const btn=el('button',{class:'btn primary big',type:'button',text:o.id?'Save changes':'Save order'});
   /* '' = no phone; null = wrong length; India → 10 digits, GCC → code + number */
   const fullPhone=()=>{let d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d)return '';const c=CC.find(c=>c[0]===ccs.value);
@@ -1169,20 +1184,23 @@ function orderForm(o,onSave,extra){
     const e1=noErr(no1,o.orderNo);if(e1){toast(e1);on.focus();return}
     const data={...o,orderNo:no1,dispatched:dp.checked,customer:nm.value.trim(),phone:fullPhone(),district:di.value.trim().toUpperCase(),pincode:pc.value.replace(/\D/g,''),
       product:items.map(i=>i.product).join(' + '),qty:items.reduce((t,i)=>t+i.qty,0),amount:items.reduce((t,i)=>t+i.amount,0),
-      items:items.length>1?items:[],type:mixed?'premium':types[0],payment:pay,note:nt.value.trim(),
+      items:items.length>1?items:[],type:mixed?'premium':types[0],payment:pay,note:nt.value.trim(),crm,
       discount:items.some(i=>i.type==='premium')?Math.max(0,Math.min(mgrAccess?50:1e9,Number(disc.value)||0)):0,advance:Math.max(0,Number(advI.value)||0)};
     if(!advI.value&&!advMode){toast('Choose the advance received (50%, Full or Other).');return}
     if(!pay){toast('Choose Prepaid or COD.');return}
     if(!data.customer&&!data.phone){toast('Enter the customer name or phone.');return}
     if(data.phone===null){const c=CC.find(c=>c[0]===ccs.value);toast('Phone number needs '+c[2]+' digits for '+c[1].split(' ')[1]+'.');return}
     if(data.pincode&&data.pincode.length!==6){toast('Pincode needs 6 digits.');return}
+    /* the order date is picked outside this form: a new order counts as today or yesterday, an old one keeps its own date */
+    const crmDate=(extra&&extra.date&&extra.date())||o.date||ymd(new Date());
+    if(!crm&&crmDate>=CRM_FROM){crmErr.hidden=false;crmBox.style.borderColor='#b42318';crmBox.scrollIntoView({block:'center'});toast('Choose the CRM option first.');return}
     btn.disabled=true;btn.textContent='Saving…';
     try{await onSave(data)}
     catch(e){toast('Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
   };
   return el('div',{class:'panel'},el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('h3',{text:o.id?'Edit order '+(o.orderNo||''):'New order'}),o.id?el('button',{class:'btn',type:'button',text:'🧾 Invoice',onclick:()=>shareInvoice(o)}):''),
     el('div',{class:'f'},'Payment',payBox),
-    el('div',{class:'form2'},lpr,lon,lon2,lnm,lph,ldi,lpc),lnt,ldp,btn);
+    el('div',{class:'form2'},lpr,lon,lon2,lnm,lph,ldi,lpc),lnt,ldp,crmBox,btn);
 }
 
 /* ---------- daily work (media / production) ---------- */
@@ -2544,17 +2562,44 @@ function viewArena(){
   load();return[box]}
 
 function portalOut(){goHome()}
-async function ordersBoot(){show('orders');if(!me){goHome();return}ordersHome()}
+async function ordersBoot(){show('orders');if(!me){goHome();return}ordersHome(null,1)}
 let myOrders=[];
 function openMgr(access,tab){adminPin='m:'+me.id+':'+me.pin;mgrAccess=access.slice();adminView=tab||(ADMIN_TABS.find(([v])=>can(v))||['orders'])[0];openAdmin();adminPin='m:'+me.id+':'+me.pin;mgrAccess=access.slice();document.querySelector('.brand h1').textContent=me.name}
-async function ordersHome(edit){
+/* SPEED (Jan 2027): the last copy of my page is kept on this phone (until log out) and shown at once; the sheet is read behind it.
+   quick=1 → show the saved copy first. Only tabs that do not save old typed values back use it (MY_QUICK); work / leads / design / content
+   always wait for the sheet. While someone is typing, the new data is kept but the page is not redrawn, so nothing typed is lost. */
+const MY_QUICK=['day','arena','att','orders','cust'],MY_FRESH=60000;
+let myCache=null,mySeq=0,myDirty=false;
+try{myCache=JSON.parse(LS.get('couplo_my')||'null')}catch(e){myCache=null}
+function myForget(){myCache=null;mySeq++;LS.del('couplo_my')}
+function myKeep(d,id){myCache={id,month:d.month,at:Date.now(),d};LS.set('couplo_my',JSON.stringify(myCache))}
+/* an order just saved goes into the saved copy, so it shows at once */
+function myPut(o){const c=myCache;if(!o||!o.id||!c||!me||c.id!==me.id||String(o.date||'').slice(0,7)!==c.month)return;
+  const l=c.d.orders||(c.d.orders=[]),i=l.findIndex(x=>x.id===o.id);if(i>=0)l[i]={...l[i],...o};else l.push(o);c.at=0;LS.set('couplo_my',JSON.stringify(c))}
+['input','change'].forEach(t=>$('#orders').addEventListener(t,()=>{myDirty=true},true));
+$('#orders').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('.panel button'))myDirty=true},true);
+async function ordersHome(edit,quick){
   const box=$('#orders');
   portalMonth=portalMonth||ymOf(new Date());
+  const who=me,seq=++mySeq,c=myCache;
+  const have=quick&&c&&c.id===me.id&&c.month===portalMonth&&c.d.today===ymd(new Date())&&(MY_QUICK.includes(portalTab)||(portalTab==='auto'&&me.sales));
+  if(have){myDraw(box,c.d,edit);if(Date.now()-c.at<MY_FRESH)return}
   let d;
   try{d=await call('myData',{staffId:me.id,pin:me.pin,month:portalMonth})}
-  catch(e){if(/PIN|not found/i.test(e.message)){toast(e.message);portalOut();return}box.replaceChildren(el('div',{class:'empty',text:'Cannot reach the sheet. Check the internet.'}));return}
+  catch(e){if(me!==who||seq!==mySeq)return;if(/PIN|not found|login is closed/i.test(e.message)){toast(e.message);portalOut();return}if(have){toast('Slow internet — showing the last saved copy');return}box.replaceChildren(el('div',{class:'empty',text:'Cannot reach the sheet. Check the internet.'}));return}
+  if(me!==who||seq!==mySeq)return; /* logged out, or a newer load has started */
+  d.orders=(d.orders||[]).sort(mySort);
+  const same=have&&JSON.stringify(c.d.orders)===JSON.stringify(d.orders)&&c.d.unlocked===d.unlocked&&c.d.unlockAsked===d.unlockAsked&&JSON.stringify(c.d.att)===JSON.stringify(d.att)&&JSON.stringify(c.d.products)===JSON.stringify(d.products)&&JSON.stringify(c.d.myLeads)===JSON.stringify(d.myLeads);
+  myKeep(d,me.id);
+  if(same||(have&&(portalTab==='arena'||portalTab==='cust'))){myOrders=d.orders;return} /* nothing new, or the tab reads its own data */
+  if(have&&(edit||myDirty)){myOrders=d.orders;if(d.products)products=d.products;return} /* someone is typing: leave the form alone */
+  myDraw(box,d,edit);
+}
+const mySort=(a,b)=>(b.createdAt||b.date).localeCompare(a.createdAt||a.date);
+function myDraw(box,d,edit){
+  myDirty=false;
   me.sales=d.sales;if(d.products)products=d.products;
-  myOrders=d.orders.sort((a,b)=>(b.createdAt||b.date).localeCompare(a.createdAt||a.date));
+  myOrders=d.orders.sort(mySort);
   const now=new Date(),opts=[0,1,2].map(i=>{const x=new Date(now.getFullYear(),now.getMonth()-i,1);return el('option',{value:ymOf(x),selected:ymOf(x)===portalMonth,text:MON[x.getMonth()]+' '+x.getFullYear()})});
   const head=el('div',{class:'toolbar'},el('div',{style:'font:600 22px var(--f-display)',text:me.name}),
     el('div',{class:'row'},el('select',{id:'pm','aria-label':'Month',onchange:e=>{portalMonth=e.target.value;ordersHome()}},...opts),el('button',{class:'btn',type:'button',text:'Change PIN',onclick:changeMyPin}),el('button',{class:'btn',type:'button',text:'Log out',onclick:portalOut})));
@@ -2565,7 +2610,7 @@ async function ordersHome(edit){
   if(portalTab==='auto')portalTab=d.content?'content':isProd?'design':me.sales?'day':myTasks.length?'work':'att';
   if(!tabList.some(t=>t[0]===portalTab))portalTab='att';
   me.portalTabs=tabList;const given=ADMIN_TABS.filter(([v])=>hasTab(d.access,v));
-  const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome()}})),
+  const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome(null,1)}})),
     ...given.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':'false',text:t,onclick:()=>openMgr(d.access,v)})));
   const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():portalTab==='op'?myOpView():myOrdersView(edit,d);
   const warn=me.pin==='1234'?el('div',{class:'banner'},'You are using the default PIN 1234. ',el('button',{class:'btn',type:'button',text:'Change PIN now',onclick:changeMyPin})):null;
@@ -2616,20 +2661,26 @@ function myOrdersView(edit,d){
     if(data.id){j=await call('editOrder',{staffId:me.id,pin:me.pin,order:data});toast('Order updated')}
     else{j=await call('addOrder',{staffId:me.id,pin:me.pin,order:data});toast('Saved · '+j.order.orderNo+(want!==td?' · '+want.slice(8)+'/'+want.slice(5,7):''))}
     if(j&&j.order&&j.order.date!==want)toast('Saved with date '+j.order.date+' — the sheet script (Code.gs) needs the new version. Tell Murshid.');
-    ordersHome()},myOrders.map(o=>o.product)):null;
+    myPut(j&&j.order);ordersHome(null,1)},{date:()=>lockD?edit.date:odt.value}):null;
   /* tracking + COD status of my own orders, so sales can answer "where is my parcel?" and send the tracking link */
   const cods=myOrders.filter(o=>o.payment==='cod'),stName=o=>(COD_ST.find(x=>x[0]===codSt(o))||['',''])[1];
   const trk=o=>o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px;margin:0',text:(courOf(o)?courOf(o)+' · ':'')+o.awb}),trackBtns(o)):el('span',{class:'hint',text:o.dispatched==='TRUE'?'Sent · no tracking yet':'Not sent'});
-  const mq={v:''},tb=el('tbody',{});
-  const drawMy=()=>{const q=mq.v.trim().toUpperCase();tb.replaceChildren(...myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))).map(o=>el('tr',{},el('td',{class:'mono',text:o.date.slice(8)+'/'+o.date.slice(5,7)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:(o.customer||'—')+(o.phone?' · '+o.phone:'')}),el('td',{text:o.district}),el('td',{text:o.product+typeTag(o)}),el('td',{class:'mono',text:o.amount?rs(o.amount):'—'}),
-      el('td',{},el('div',{text:payTxt(o)}),o.payment==='cod'?el('div',{class:'hint',style:'font-size:12px;margin:0;font-weight:600',text:stName(o)}):null),el('td',{},trk(o)),
-      el('td',{},thisMonth?el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>{ordersHome(o);window.scrollTo(0,0)}}):null))))};
+  const mq={v:'',all:false},tb=el('div',{class:'mycards'});
+  const crmChip=o=>o.crm?el('span',{class:'chip',style:'background:var(--ok-soft);color:var(--ok)',text:o.crm==='none'?'Not in CRM':'CRM updated'}):o.date>=CRM_FROM?el('span',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',text:'CRM not marked'}):null;
+  const myCard=o=>{const num=String(o.phone||'').replace(/\D/g,'');
+    return el('div',{class:'mycard'},
+      el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline'},el('b',{text:o.orderNo+(o.customer?' · '+o.customer:'')}),el('span',{class:'hint mono',style:'font-size:13px',text:o.date.slice(8)+'/'+o.date.slice(5,7)})),
+      num?el('div',{style:'display:flex;gap:6px;align-items:center'},el('span',{class:'mono',style:'flex:1;min-width:0;font-size:16px',text:num}),copyBtn(()=>num,''),crmBtn(()=>num,'CRM','flex:0 0 auto')):null,
+      el('div',{class:'hint',style:'font-size:13.5px'},[o.district,o.product+typeTag(o)].filter(Boolean).join(' · ')),
+      el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'},el('b',{class:'mono',text:o.amount?rs(o.amount):'—'}),el('span',{text:payTxt(o)}),o.payment==='cod'?el('span',{class:'hint',style:'font-size:13px;font-weight:600',text:stName(o)}):null,crmChip(o)),
+      el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:flex-end;flex-wrap:wrap'},trk(o),thisMonth?el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>{ordersHome(o,1);window.scrollTo(0,0)}}):null))};
+  const drawMy=()=>{const q=mq.v.trim().toUpperCase(),hit=myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))),shown=mq.all?hit:hit.slice(0,30);
+    tb.replaceChildren(...shown.map(myCard),...(hit.length>shown.length?[el('button',{class:'btn',type:'button',text:'Show all '+hit.length+' orders',onclick:()=>{mq.all=true;drawMy()}})]:[]),...(hit.length?[]:[el('div',{class:'empty',text:'No order matches.'})]))};
   drawMy();
   const codLine=cods.length?el('p',{class:'hint',style:'font-weight:600',text:'COD: '+cods.length+' orders · on the way '+cods.filter(o=>codSt(o)==='shipped').length+' · delivered, cash pending '+cods.filter(o=>codSt(o)==='delivered').length+' · cash received '+cods.filter(o=>codSt(o)==='paid').length+' · returned '+cods.filter(o=>codSt(o)==='returned').length}):null;
   const list=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'My orders'}),el('input',{type:'search',placeholder:'Search no., customer, phone, tracking…',oninput:e=>{mq.v=e.target.value;drawMy()}})),codLine,
     el('p',{class:'hint',text:'Tracking shows here once dispatch adds it. Use Send on WhatsApp to give the customer the tracking details.'}),
-    myOrders.length?el('div',{class:'scroll'},el('table',{},
-    el('thead',{},el('tr',{},...['Date','No.','Customer','District','Product','₹','Pay','Tracking',''].map(t=>el('th',{text:t})))),tb)):el('div',{class:'empty',text:'No orders in this month.'}));
+    myOrders.length?tb:el('div',{class:'empty',text:'No orders in this month.'}));
   return[info,dateBox,form,list];
 }
 
@@ -3129,7 +3180,7 @@ function adminOrderSheet(o){
   const ss=el('select',{id:'o-st'},...salesStaff().concat(o?staff.filter(s=>s.id===o.staffId&&!salesStaff().includes(s)):[]).map(s=>el('option',{value:s.id,text:s.name,selected:o?o.staffId===s.id:false})));
   const dt=el('input',{id:'o-dt',type:'date',value:o?o.date:todayStr});
   const form=orderForm(o,async data=>{data.staffId=ss.value;data.date=dt.value||todayStr;
-    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()});
+    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()},{date:()=>dt.value||todayStr});
   const del=o?el('button',{class:'btn danger',type:'button',text:'Delete order',onclick:async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';return}try{await call('deleteOrder',{adminPin,id:o.id});closeOv();toast('Deleted');allOrdersCache=null;reload()}catch(e){toast('Could not delete.')}}}):null;
   openOv(el('div',{class:'row'},el('label',{class:'f',for:'o-st',style:'flex:1'},'Sales staff',ss),el('label',{class:'f',for:'o-dt',style:'flex:1'},'Date',dt)),form,el('div',{class:'row'},del,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='560px';

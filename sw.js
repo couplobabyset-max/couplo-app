@@ -1,7 +1,7 @@
 // Newest app first, so an update shows on the first open. If the internet is off or very slow (4 s),
 // the phone's saved copy opens instead. The sheet API is never cached.
-const CACHE='couplo-att-v180';
-const SHELL=['./','index.html','app.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/logo.png'];
+const CACHE='couplo-att-v181';
+const SHELL=['./','index.html','app.js?v=177','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/logo.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
@@ -19,6 +19,9 @@ self.addEventListener('fetch',e=>{
     const c=await caches.open(CACHE);
     const net=fetch(req.url,{cache:'no-cache',credentials:'same-origin'}).then(r=>{if(r&&r.ok)c.put(req,r.clone()).catch(()=>{});return r});
     const cached=()=>c.match(req,{ignoreSearch:true});
+    /* app.js?v=NNN: the same version opens from the phone at once (and is checked behind it). A new version has a new number,
+       so always raise ?v= in index.html AND in SHELL above when app.js changes. */
+    if(/\/app\.js$/.test(u.pathname)&&/[?&]v=/.test(u.search)){const same=await c.match(req);if(same){net.catch(()=>{});return same}}
     try{
       const first=await Promise.race([net,new Promise(res=>setTimeout(()=>res(null),4000))]);
       if(first)return first;

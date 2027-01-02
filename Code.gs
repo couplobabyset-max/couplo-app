@@ -10,7 +10,7 @@ var SHEETS = {
   Attendance: ['key','date','staffId','status','in','out','note','lateReason','earlyReason'],
   Sales:      ['key','date','staffId','leads','premium','affordable','amount','calls','answered','missed','called'],
   Pay:        ['key','month','staffId','advance','extra','note'],
-  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt','delayNote','discount','advance'],  /* delayNote = why it is not dispatched yet (typed in Dispatch) */  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
+  Orders:     ['id','orderNo','date','staffId','type','customer','phone','district','pincode','product','qty','amount','dispatched','note','createdAt','items','designDoneAt','dispatchedAt','payment','codStatus','courier','awb','designStartAt','trackBy','trackAt','ipStatus','ipLast','ipAt','codAt','delayNote','discount','advance','crm'],  /* delayNote = why it is not dispatched yet (typed in Dispatch) */  // items = JSON list when one order has several products; designDoneAt / dispatchedAt = when Hiba / Jaseera finished it
   Products:   ['id','name','type','price','active','order'],
   Tasks:      ['id','category','name','kind','order','active','options'],
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
@@ -414,7 +414,8 @@ function cleanOrder_(o) {
     phone: phoneNorm_(o.phone), district: t(o.district).toUpperCase(), pincode: t(o.pincode).replace(/\D/g, '').slice(0, 6),
     product: t(o.product).toUpperCase(), qty: Number(o.qty) || 1, amount: Number(o.amount) || 0, note: t(o.note), items: '',
     payment: t(o.payment) === 'cod' || t(o.payment) === 'prepaid' ? t(o.payment) : '',   // Prepaid / COD from the order form
-    discount: Math.max(0, Number(o.discount) || 0) || '', advance: Math.max(0, Number(o.advance) || 0) || '' };   // Dec 2026: discount (premium only) + advance received
+    discount: Math.max(0, Number(o.discount) || 0) || '', advance: Math.max(0, Number(o.advance) || 0) || '',
+    crm: t(o.crm) === 'done' || t(o.crm) === 'none' ? t(o.crm) : '' };   // Dec 2026: discount (premium only) + advance received
   /* several products in one order: keep the list, and product / qty / amount become the joined name and the totals */
   var it = Array.isArray(o.items) ? o.items : [];
   if (typeof o.items === 'string') { try { it = JSON.parse(o.items || '[]'); } catch (e) { it = []; } }
@@ -430,6 +431,10 @@ function cleanOrder_(o) {
   ordersHeader_();
   return r;
 }
+/* CRM mark (Jan 2027): 'done' = lead changed to "Order placed" in Leadvyne, 'none' = customer is not in the CRM (Instagram / organic).
+   New orders dated from CRM_FROM cannot be saved without it. Older orders are left alone. */
+var CRM_FROM = '2027-01-01';
+function crmMissing_(o, date) { return date >= CRM_FROM && !o.crm ? 'Choose the CRM option first. If you cannot see it, close the app fully and open it again.' : ''; }
 /* one product line per entry — old orders have no items, so they give themselves back */
 function orderItems_(o) {
   var it = []; try { it = JSON.parse(o.items || '[]'); } catch (e) {}
@@ -499,12 +504,15 @@ function doGet(e) {
 
 /* actions that only read: they never wait in the queue, so the check-in screen refresh
    and reports don't slow down people who are saving */
-var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1 };
+var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1, opAlerts: 1 };
+/* these only read unless b.set is sent, so looking at them does not hold up someone who is saving an order */
+var READ_UNLESS_SET = { couriers: 1, planCfg: 1, dispatchDays: 1, reportSettings: 1 };
+function onlyReads_(b) { return !!READ_ONLY[b.action] || (!!READ_UNLESS_SET[b.action] && !b.set) || (b.action === 'unlockDates' && !b.staffId); }
 function doPost(e) {
   var lock = null;
   try {
     var b = JSON.parse(e.postData.contents || '{}');
-    if (!READ_ONLY[b.action] && !(b.action === 'unlockDates' && !b.staffId)) { lock = LockService.getScriptLock(); lock.waitLock(25000); } // the admin's unlock check only reads
+    if (!onlyReads_(b)) { lock = LockService.getScriptLock(); lock.waitLock(25000); } // the admin's unlock check only reads
     return out_(handle_(b));
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
@@ -688,6 +696,7 @@ function handle_(b) {
       if (pickD && !okD && b.action === 'addOrder') return { ok: false, error: 'Orders older than yesterday need admin to unlock dates for you today.' };
       if (b.action === 'addOrder') {
         var od = okD ? pickD : n.date;
+        var noCrm = crmMissing_(o, od); if (noCrm) return { ok: false, error: noCrm };
         var dupO = dupOrder_(o, od, me.id); if (dupO) return { ok: false, error: dupOrderMsg_(dupO, me.id) };
         var mine = rows_('Orders').filter(function (x) { return x.staffId === me.id && x.date === od; }).length;
         o.id = 'o' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
@@ -701,6 +710,7 @@ function handle_(b) {
       var old = rows_('Orders').filter(function (x) { return x.id === b.order.id; })[0];
       if (!old || old.staffId !== me.id) return { ok: false, error: 'Order not found' };
       if (old.date.indexOf(month) !== 0) return { ok: false, error: 'Only this month\'s orders can be changed' };
+      if (!o.crm) o.crm = old.crm || '';
       o.id = old.id; o.orderNo = String(b.order.orderNo || '').trim().toUpperCase() || old.orderNo; o.date = okD ? pickD : old.date; o.staffId = old.staffId; o.dispatched = b.order.dispatched ? 'TRUE' : 'FALSE'; o.createdAt = old.createdAt;
       keepStages_(o, old, n);
       upsert_('Orders', o);
@@ -788,8 +798,11 @@ function handle_(b) {
       if (!so.date) so.date = n.date;
       var isNew = !b.order.id;
       if (isNew) { var dupS = dupOrder_(so, so.date, so.staffId); if (dupS) return { ok: false, error: dupOrderMsg_(dupS, so.staffId) }; }
+      if (isNew) { var noCrmS = crmMissing_(so, so.date); if (noCrmS) return { ok: false, error: noCrmS }; }
       if (isNew && !so.createdAt) so.createdAt = n.date + ' ' + n.time;
-      keepStages_(so, isNew ? null : rows_('Orders').filter(function (x) { return x.id === so.id; })[0], n);
+      var oldS = isNew ? null : rows_('Orders').filter(function (x) { return x.id === so.id; })[0];
+      if (oldS && !so.crm) so.crm = oldS.crm || '';
+      keepStages_(so, oldS, n);
       upsert_('Orders', so);
       opAuto_(so, mgr ? mgr.name : 'Admin', n);
       return { ok: true, order: so };
@@ -1244,6 +1257,36 @@ function capiEvent_(o, ctwa) {
    Data sources → Datasets → Connected assets, or Meta refuses the WhatsApp events. */
 var WABA_ID = '891781476894871';
 function wabaId_() { return String(PropertiesService.getScriptProperties().getProperty('META_WABA_ID') || WABA_ID).trim(); }
+/* WhatsApp ad orders go to the dataset that belongs to the WhatsApp account (script property META_WA_DATASET_ID,
+   filled in by waDatasetSetup). Until it is set they go to META_PIXEL_ID as before. */
+function waToken_() { return String(PropertiesService.getScriptProperties().getProperty('META_WA_TOKEN') || '').trim(); }
+function waProps_(c) {
+  var id = String(PropertiesService.getScriptProperties().getProperty('META_WA_DATASET_ID') || '').trim();
+  return id ? { pixel: id, token: waToken_() || c.token, test: c.test, version: c.version } : c;
+}
+/* run once from the editor: finds the WhatsApp account's own dataset, or creates it, and saves its ID.
+   The token is sent in a header and never written to the log. */
+function waDatasetSetup() {
+  var c = capiProps_();
+  c.token = waToken_() || c.token;   // META_WA_TOKEN: a token with WhatsApp permissions, used only for WhatsApp ad orders
+  if (!c.token) throw new Error('META_WA_TOKEN not set');
+  var url = 'https://graph.facebook.com/' + c.version + '/' + wabaId_() + '/dataset';
+  function call(method) {
+    var res = UrlFetchApp.fetch(url, { method: method, headers: { Authorization: 'Bearer ' + c.token }, muteHttpExceptions: true });
+    var body = {}; try { body = JSON.parse(res.getContentText()); } catch (e) {}
+    var id = body.id || (body.data && body.data[0] && body.data[0].id) || (body.dataset && body.dataset.id) || '';
+    var er = body.error || {};
+    Logger.log(method.toUpperCase() + ' dataset: HTTP ' + res.getResponseCode() + (id ? ' id ' + id : '') +
+      (er.message ? ' error: ' + er.message + ' (code ' + er.code + ', subcode ' + (er.error_subcode || '-') + ')' : ''));
+    return { id: String(id), error: er.message || '' };
+  }
+  var r = call('get');
+  if (!r.id && !r.error) r = call('post');
+  if (!r.id) { Logger.log('NOT LINKED, nothing changed'); return r; }
+  PropertiesService.getScriptProperties().setProperty('META_WA_DATASET_ID', r.id);
+  Logger.log('LINKED: WhatsApp dataset ' + r.id + ' saved');
+  return r;
+}
 /* sends orders to Meta; returns { sent, failed, error } */
 function capiPost_(orders) {
   var c = capiProps_();
@@ -1261,7 +1304,7 @@ function capiPost_(orders) {
      Safety net: if Meta refuses one, that order is sent the old way so no Purchase is lost;
      the Capi sheet note says why */
   wa.forEach(function (o) {
-    var r = capiSend_(c, [o], ctwa);
+    var r = capiSend_(waProps_(c), [o], ctwa);
     if (r.error) {
       var why = r.error;
       o._ctwa = false;
@@ -1284,7 +1327,7 @@ function capiTestCtwa() {
   var o = rows_('Orders').filter(function (x) { return Number(x.amount) > 0 && capiTime_(x) > oldest && ctwa[phoneInfo_(x.phone).full]; })
     .sort(function (a, b) { return capiTime_(b) - capiTime_(a); })[0];
   if (!o) throw new Error('No order in the last 7 days whose phone has a Click ID in the CRM sheet');
-  var r = capiSend_(c, [o], ctwa);
+  var r = capiSend_(waProps_(c), [o], ctwa);
   Logger.log('Order ' + o.orderNo + ' → ' + (r.error ? 'REFUSED: ' + r.error : 'OK — Meta accepted the WhatsApp (ctwa_clid) test event'));
   return r;
 }

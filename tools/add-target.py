@@ -101,5 +101,5 @@ h=rd(D('index.html'))
 if mode=='test': h=re.sub(r'app\.js\?v=t(\d+)',lambda x:'app.js?v=t%d'%(int(x[1])+1),h)
 else:
     h=re.sub(r'app\.js\?v=(\d+)',lambda x:'app.js?v=%d'%(int(x[1])+1),h)
-    wr(P('sw.js'),re.sub(r'couplo-att-v(\d+)',lambda x:'couplo-att-v%d'%(int(x[1])+1),rd(P('sw.js'))))
+    wr(P('sw.js'),re.sub(r'couplo-att-v(\d+)',lambda x:'couplo-att-v%d'%(int(x[1])+1),re.sub(r'app\.js\?v=(\d+)',lambda x:'app.js?v=%d'%(int(x[1])+1),rd(P('sw.js')))))
 wr(D('index.html'),h); print(mode,'done')
