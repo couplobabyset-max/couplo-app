@@ -104,6 +104,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .btn:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row>.btn{flex:1}
+.mycards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:10px}
+.mycard{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;align-content:start;min-width:0}
+.mycard .btn{padding:9px 12px;font-size:14px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;z-index:30;max-width:calc(100% - 32px)}
 /* admin */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -317,9 +320,9 @@ table.disptbl tr.sent td{color:var(--muted)}table.disptbl tr.sent .cbwrap{color:
 <div id="ov" class="overlay" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>window.COUPLO_API="https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec";</script>
-<script src="app.js?v=t83749"></script>
+<script src="app.js?v=t32951"></script>
+<script>/* Excel and PDF tools load after the app is open, so they do not slow down opening */
+window.addEventListener('load',function(){setTimeout(function(){['xlsx/0.18.5/xlsx.full.min.js','jspdf/2.5.1/jspdf.umd.min.js'].forEach(function(p){var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/'+p;s.async=true;document.body.appendChild(s)})},4000)});</script>
 </body>
 </html>

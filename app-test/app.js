@@ -90,7 +90,7 @@ let aiChat=[],aiBusy=false; /* declared before show() uses it (fixes 'Cannot acc
 function show(v){view=v;adminOpen=v==='admin';['home','kiosk','admin','orders'].forEach(id=>{$('#'+id).hidden=id!==v});
   document.querySelector('.brand h1').textContent=TITLES[v];banner('');
   if(v!=='kiosk')loadKioskStop();if(v!=='admin'){$('#admin').replaceChildren();adminPin=null;mgrAccess=null;aiChat=[]}window.scrollTo(0,0)}
-function goHome(prefill){me=null;LS.del('couplo_me');show('home');renderHome(prefill)}
+function goHome(prefill){me=null;LS.del('couplo_me');myForget();show('home');renderHome(prefill)}
 function openKiosk(){show('kiosk');loadKiosk()}
 function renderHome(prefill){
   const idI=el('input',{id:'lg-id',type:'text',autocomplete:'username',autocapitalize:'none',spellcheck:'false',placeholder:'Your name, e.g. vinaya',value:prefill||LS.get('couplo_last_id')||''});
@@ -334,7 +334,7 @@ function renderAdmin(){
   if(!mgrAccess)parts.push(stockBanner());
   if(adminView==='dash')parts.push(...viewDashboard());
   else if(adminView==='plan')parts.push(...viewPlan());
-  else if(adminView==='crm')parts.push(...viewCrm());
+  else if(adminView==='crm')parts.push(...(mgrAccess?[]:[lvPanel()]),...viewCrm());
   else if(adminView==='arena')parts.push(...viewArena());
   else if(adminView==='reports')parts.push(...viewReports());
   else if(adminView==='register')parts.push(...viewRegister());
@@ -471,6 +471,15 @@ function actionPlan(day,last7,prev7,T,list){
     box.replaceChildren(el('h3',{text:'🎯 Action plan'}),...items,el('p',{class:'hint',style:'margin:0',text:'Worked out from this month\'s targets, leads, orders and Meta spend. Refresh after new orders.'}));
   }catch(e){box.replaceChildren(el('h3',{text:'🎯 Action plan'}),el('div',{class:'hint',text:'Could not work it out: '+e.message}))}})();
   return box;
+}
+/* one line: is the Leadvyne CRM connected? Leads come in every hour; nothing to press here */
+function lvPanel(){
+  const t=String((crmData&&crmData.synced)||''),m=t.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/);
+  const old=m?(Date.now()-new Date(m[1]+'T'+m[2]+':00+05:30').getTime())/36e5:null,newest=((crmData&&crmData.leads)||[]).reduce((a,l)=>String(l[1]||'')>a?String(l[1]):a,''),ok=old!==null&&old<4&&newest.slice(0,10)>=new Date(Date.now()-864e5+198e5).toISOString().slice(0,10);
+  const wait=!crmData&&!crmErr;
+  return el('div',{class:'panel',id:'lv-panel',style:'display:grid;gap:4px'},
+    el('p',{role:'status',style:'margin:0;font-weight:700;color:'+(wait?'var(--muted)':ok?'var(--ok)':'var(--warn)'),text:wait?'Checking the CRM…':ok?'✓ CRM connected':m?'⚠ CRM leads are not coming in':'⚠ Could not check the CRM'}),
+    wait?null:el('p',{class:'hint',style:'margin:0',text:m?'Leads updated '+dm(m[1])+', '+t12(m[2])+(ok?'. Orders move to Ordered every evening.':'. Ask Claude to check the CRM.'):'Tap Reload CRM to try again.'}));
 }
 /* 📊 CRM Center: leads from the Leadvyne CRM sheet, orders only from the app (matched by phone, last 10 digits).
    Five parts, each switched on/off by the owner (⚙️ at the bottom). Loaded once; Refresh loads it again. */
@@ -1030,6 +1039,19 @@ const orderLines=os=>os.flatMap(linesOf);
    are one purchase, not a repeat. */
 const visitDays=os=>new Set(os.map(o=>String(o.date||'').slice(0,10)).filter(Boolean)).size;
 function datalist(id,items){let d=document.getElementById(id);if(!d){d=el('datalist',{id});document.body.append(d)}d.replaceChildren(...[...new Set(items)].map(v=>el('option',{value:v})));return id}
+/* ---------- copy a phone number / WhatsApp (staff do not open the CRM from the app: the app checks it by itself) ---------- */
+const CRM_FROM='2027-01-01';
+const onPhone=()=>!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
+const waChat=t=>{const d=t.length===10?'91'+t:t;return onPhone()?'https://wa.me/'+d:'https://web.whatsapp.com/send?phone='+d};
+function waBtn(get,style){return el('a',{class:'btn',href:'https://wa.me/',target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none;'+(style||''),text:'WhatsApp',onclick:e=>{const t=get();if(!t){e.preventDefault();return}if(t.length<10){e.preventDefault();toast('Check the phone number — it is too short.');return}e.currentTarget.href=waChat(t)}})}
+/* copies at once (works even when the tap also opens another page); falls back to the newer clipboard way */
+function copyText(t){let ok=false;const a=document.activeElement,x=el('textarea',{readonly:true,'aria-hidden':'true',style:'position:fixed;top:0;left:0;opacity:0;font-size:16px'});x.value=t;document.body.append(x);
+  try{x.select();x.setSelectionRange(0,t.length);ok=document.execCommand('copy')}catch(e){}x.remove();if(a&&a.focus&&a!==document.body)try{a.focus({preventScroll:true})}catch(e){}
+  if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>toast('Could not copy — hold the number to copy it'));else if(!ok)toast('Could not copy — hold the number to copy it');return ok}
+function copyBtn(get,cls){const b=el('button',{class:'btn'+(cls==null?' primary':cls),type:'button',style:'flex:0 0 auto;min-width:84px',text:'Copy',onclick:()=>{const t=get();if(!t)return;copyText(t);b.textContent='Copied ✓';clearTimeout(b._t);b._t=setTimeout(()=>b.textContent='Copy',1800)}});return b}
+/* where the customer came from: 'crm' is found by the app itself (number in the Leadvyne leads sheet); the rest staff choose */
+const CRM_SRCS=[['other_no','Chatted from another number'],['insta','Instagram'],['old','Old customer'],['ref','Referral'],['direct','Direct WhatsApp / call'],['web','Website / Google'],['shop','Shop visit'],['other','Other']];
+const crmTxt=v=>{v=String(v||'');if(!v)return '';if(v==='crm'||v==='done')return 'In CRM';if(v==='none')return 'Not in CRM';if(v.startsWith('other_no'))return 'CRM (other number)';if(v.startsWith('other'))return 'Other: '+v.slice(6);return (CRM_SRCS.find(x=>x[0]===v)||['',v])[1]};
 function orderForm(o,onSave,extra){
   o=o||{};stockLoad(true);
   const f=(id,label,attrs)=>{const i=el('input',{id,...attrs});return[i,el('label',{class:'f',for:id},label,i)]};
@@ -1041,7 +1063,9 @@ function orderForm(o,onSave,extra){
   ccs.value=cc0?cc0[0]:'91';
   const ph=el('input',{id:'o-ph',type:'tel',inputmode:'numeric',maxlength:'14',autocomplete:'off',style:'flex:1;min-width:0',value:cc0?p0.slice(cc0[0].length):p0});
   const phHint=()=>{const c=CC.find(c=>c[0]===ccs.value);ph.placeholder=c[2]+' digits'};phHint();ccs.onchange=phHint;
-  const lph=el('label',{class:'f',for:'o-ph'},'Phone',el('div',{style:'display:flex;gap:6px'},ccs,ph));
+  /* one tap: copy the number, or open the customer's WhatsApp */
+  const phNow=()=>{const d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d){toast('Type the phone number first.');ph.focus();return''}return ccs.value==='91'?d:(d.startsWith(ccs.value)?d:ccs.value+d)};
+  const lph=el('div',{class:'f',style:'grid-column:1/-1;display:grid;gap:4px'},el('label',{for:'o-ph',style:'font-size:13px;color:var(--muted);font-weight:500',text:'Phone'}),el('div',{style:'display:flex;gap:6px'},ccs,ph,copyBtn(phNow)),waBtn(phNow,'margin-top:6px;display:block'));
   const [di,ldi]=f('o-di','District',{type:'text',value:o.district||'',list:datalist('dl-dist',DISTRICTS),autocomplete:'off'});
   const [pc,lpc]=f('o-pc','Pincode',{type:'text',inputmode:'numeric',maxlength:'6',value:o.pincode||''});
   /* India Post pincode check: shows the post office + state under the box; fills District if it is empty */
@@ -1154,11 +1178,41 @@ function orderForm(o,onSave,extra){
   noBox.ready=true;showMix();
   const dp=el('input',{id:'o-dp',type:'checkbox'});dp.checked=o.dispatched==='TRUE'||o.dispatched===true;
   const ldp=el('label',{for:'o-dp',style:'display:flex;gap:8px;align-items:center;font-weight:500'},dp,'Dispatched');
+  /* Customer source: the app looks the number up in the CRM by itself. In the CRM → nothing to choose. Not in the CRM → staff must choose where from */
+  const srcHide=!!o.id&&String(o.date||'')<CRM_FROM;
+  let src=String(o.crm||''),srcMore='',srcAuto=false,look={st:'idle'},lookSeq=0,lookJob=null;
+  if(src.startsWith('other')){const k=src.indexOf(':');srcMore=src.slice(k+1);src=src.slice(0,k)}if(src==='crm'||src==='done'||src==='none')src='';
+  const srcNow=()=>look.st==='in'?'crm':!src?'':src==='other_no'||src==='other'?src+':'+srcMore.trim():src;
+  const lookBox=el('div',{id:'o-look',role:'status',hidden:true,style:'margin-top:6px;border-radius:10px;padding:9px 12px;display:grid;gap:1px'});lph.append(lookBox);
+  const srcErr=el('p',{role:'alert',style:'margin:8px 0 0;font-weight:600;color:#b42318',hidden:true});
+  const srcBtns=el('div',{role:'radiogroup','aria-label':'Where did this customer come from?',style:'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px'});
+  const srcIn=el('input',{id:'o-src-more',autocomplete:'off',style:'margin-top:8px;width:100%',oninput:e=>{srcMore=e.target.value;srcErr.hidden=true}});
+  const crmBox=el('fieldset',{id:'o-crm',hidden:true,style:'margin:0;border:1.5px solid var(--line);border-radius:12px;padding:4px 12px 12px;min-width:0'},el('legend',{style:'font-weight:700;padding:0 4px',text:'Where did this customer come from? *'}),srcBtns,srcIn,srcErr);
+  const drawSrc=()=>{
+    srcBtns.replaceChildren(...CRM_SRCS.map(([v,t])=>el('button',{type:'button',role:'radio','aria-checked':String(src===v),'data-src':v,class:'segbtn'+(src===v?' on':''),style:'min-height:46px;border:1.5px solid '+(src===v?'var(--accent)':'var(--line)')+';border-radius:10px;white-space:normal;line-height:1.25',text:t,
+      onclick:()=>{if(src!==v)srcMore='';src=v;srcAuto=false;srcErr.hidden=true;crmBox.style.borderColor='var(--line)';drawSrc();if(!srcIn.hidden)srcIn.focus()}})));
+    srcIn.hidden=src!=='other'&&src!=='other_no';srcIn.type=src==='other_no'?'tel':'text';srcIn.placeholder=src==='other_no'?'Number they chatted from':'Type where they came from';srcIn.setAttribute('aria-label',srcIn.placeholder);if(srcIn.value!==srcMore)srcIn.value=srcMore;
+    const L=look,dd=d=>d?d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4):'';
+    const V={checking:['Checking the CRM…','','var(--sunk)','var(--ink)'],
+      in:['✓ In CRM',L.lead?[L.lead.name,leadWho(L.lead.who),L.lead.date?'came '+dd(L.lead.date):''].filter(Boolean).join(' · '):'','var(--ok-soft)','var(--ok)'],
+      out:['Not in CRM'+(L.old?' · Old customer':''),L.old?L.old+' order'+(L.old>1?'s':'')+' before, last '+dd(L.oldLast):'This number is not in the CRM. Choose below where they came from.',L.old?'var(--warn-soft)':'#fbe9e7',L.old?'var(--warn)':'#9b1c12'],
+      fail:['Could not check the CRM','Choose below where they came from.','var(--warn-soft)','var(--warn)']}[L.st];
+    lookBox.hidden=srcHide||!V;if(V){lookBox.style.background=V[2];lookBox.style.color=V[3];lookBox.replaceChildren(el('b',{text:V[0]}),V[1]?el('span',{style:'font-size:13px',text:V[1]}):'')}
+    crmBox.hidden=srcHide||!(L.st==='out'||L.st==='fail'||L.st==='ask')};
+  const leadWho=w=>{w=String(w||'');const x=w.toLowerCase().slice(0,5);const s=x&&(staff||[]).find(s=>String(s.name).toLowerCase().slice(0,5)===x);return s?s.name:w==='Unassigned'?'':w};
+  const lookUp=()=>{if(srcHide||!extra||!extra.find)return;const p=fullPhone(),n=++lookSeq;clearTimeout(lookUp._t);
+    if(srcAuto){src='';srcAuto=false}
+    if(!p){look={st:'idle'};lookJob=null;drawSrc();return}
+    look={st:'checking'};drawSrc();
+    lookJob=new Promise(done=>{lookUp._t=setTimeout(done,200)}).then(()=>n===lookSeq?extra.find(p,o.id||''):null).then(j=>{if(n!==lookSeq||!j)return;
+      look=j.lead?{st:'in',lead:j.lead}:{st:'out',old:j.old||0,oldLast:j.oldLast};if(look.st==='out'&&look.old&&!src){src='old';srcAuto=true}drawSrc()},()=>{if(n!==lookSeq)return;look={st:'fail'};drawSrc()})};
+  ph.addEventListener('input',()=>lookUp());ccs.addEventListener('change',()=>lookUp());
   const btn=el('button',{class:'btn primary big',type:'button',text:o.id?'Save changes':'Save order'});
   /* '' = no phone; null = wrong length; India → 10 digits, GCC → code + number */
   const fullPhone=()=>{let d=ph.value.replace(/\D/g,'').replace(/^0+/,'');if(!d)return '';const c=CC.find(c=>c[0]===ccs.value);
     if(d.length===c[0].length+c[2]&&d.startsWith(c[0]))d=d.slice(c[0].length);
     if(d.length!==c[2])return null;return c[0]==='91'?d:c[0]+d};
+  drawSrc();if(o.phone)setTimeout(lookUp,0);
   btn.onclick=async()=>{
     const items=lines.map(r=>({product:r.pr.value==='__other'?pkey(r.other.value):r.pr.value,qty:Math.max(1,Number(r.qt.value)||1),amount:Number(r.am.value)||0,type:r.type}));
     if(!items.length){toast('Add a product: tap a button under Products.');return}
@@ -1176,13 +1230,24 @@ function orderForm(o,onSave,extra){
     if(!data.customer&&!data.phone){toast('Enter the customer name or phone.');return}
     if(data.phone===null){const c=CC.find(c=>c[0]===ccs.value);toast('Phone number needs '+c[2]+' digits for '+c[1].split(' ')[1]+'.');return}
     if(data.pincode&&data.pincode.length!==6){toast('Pincode needs 6 digits.');return}
+    /* the order date is picked outside this form: a new order counts as today or yesterday, an old one keeps its own date */
+    const crmDate=(extra&&extra.date&&extra.date())||o.date||ymd(new Date());
+    const srcStop=m=>{srcErr.textContent='Not saved. '+m;srcErr.hidden=false;crmBox.hidden=false;crmBox.style.borderColor='#b42318';crmBox.scrollIntoView({block:'center'});toast(m)};
+    if(!o.id&&crmDate>=CRM_FROM){
+      if(look.st==='checking'&&lookJob){btn.disabled=true;btn.textContent='Checking the CRM…';await lookJob;btn.disabled=false;btn.textContent='Save order'}
+      if(look.st==='idle'){look={st:'ask'};drawSrc()}
+      if(look.st!=='in'){
+        if(!src){srcStop('Choose where the customer came from.');return}
+        if(src==='other_no'&&srcMore.replace(/\D/g,'').length<10){srcStop('Type the full number they chatted from.');return}
+        if(src==='other'&&srcMore.trim().length<3){srcStop('Type where they came from.');return}}}
+    data.crm=srcNow()||(o.id?o.crm||'':'');
     btn.disabled=true;btn.textContent='Saving…';
     try{await onSave(data)}
     catch(e){toast('Could not save: '+e.message)}finally{btn.disabled=false;btn.textContent=o.id?'Save changes':'Save order'}
   };
   return el('div',{class:'panel'},el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},el('h3',{text:o.id?'Edit order '+(o.orderNo||''):'New order'}),o.id?el('button',{class:'btn',type:'button',text:'🧾 Invoice',onclick:()=>shareInvoice(o)}):''),
     el('div',{class:'f'},'Payment',payBox),
-    el('div',{class:'form2'},lpr,lon,lon2,lnm,lph,ldi,lpc),lnt,ldp,btn);
+    el('div',{class:'form2'},lpr,lon,lon2,lnm,lph,ldi,lpc),lnt,ldp,crmBox,btn);
 }
 
 /* ---------- daily work (media / production) ---------- */
@@ -1994,7 +2059,7 @@ function viewDashboard(onlyDisp){
       el('tbody',{},...gDays.filter(ds=>ds<=todayStr||D.byDay[ds]).map(ds=>{const dt=new Date(ds+'T12:00:00'),b=D.byDay[ds]||{p:0,a:0};
         return el('tr',{class:isHoliday(ds)?'sun':''},el('th',{},el('span',{class:'mono',text:dm(ds)}),' '+DAYS[dt.getDay()].slice(0,3)+(holidays[ds]?' · '+holidays[ds]:'')),
           el('td',{class:'mono',text:String(b.p+b.a)}),el('td',{class:'mono',text:String(b.p)}),el('td',{class:'mono',text:String(b.a)}),el('td',{class:'mono',text:P.pDay[ds]?String(P.pDay[ds]):'—'}))})))))):null;
-  if(onlyDisp)return[head,dispP];
+  if(onlyDisp)return[head,prnAdminPanel(nm),dispP];
   return[head,viewWeek(),head2,staffLines(),staffOne(R0),staffP,bucketP,gridP,timeP,dispP,printP,el('div',{class:'split'},prodP,distP),repP];
 }
 /* dashboard: one staff at a time — attendance, hours, overtime, orders/leads, work — for the chosen period */
@@ -2197,7 +2262,7 @@ function prnOf(M,o){const k=prnNos(o.orderNo)[0];if(!k)return{on:'',part:''};con
   if(e[''])return{on:e[''],part:''};
   const ks=Object.keys(e).sort();return ks.length>1?{on:ks.map(x=>e[x]).sort().pop(),part:''}:{on:'',part:ks[0]}}
 const prnChip=r=>r.on?el('span',{class:'chip in',text:'🖨️ Printed '+dm(r.on)}):el('span',{class:'chip none',text:r.part?'Part printed ('+r.part+')':'Not printed'});
-let prnWork=[],prnToday='',prnSync=0,prnF={show:'todo',q:''},prnPend=new Map(),prnTimer=null,prnBusy=Promise.resolve();
+let prnWork=[],prnToday='',prnSync=0,prnF={show:'todo',q:'',day:'today',prod:''},prnAF={show:'printed',q:'',day:'today',prod:''},prnPend=new Map(),prnTimer=null,prnBusy=Promise.resolve();
 const prnPut=(month,rows)=>{prnWork=prnWork.filter(w=>w.date.slice(0,7)!==month).concat(rows||[])};
 async function prnLoad(){const now=new Date(),a=ymOf(now),b=ymOf(new Date(now.getFullYear(),now.getMonth()-1,1));
   const [x,y]=await Promise.all([a,b].map(m=>call('myData',{staffId:me.id,pin:me.pin,month:m})));
@@ -2219,38 +2284,98 @@ function prnFlush(redraw){clearTimeout(prnTimer);prnBusy=prnBusy.then(async()=>{
   }catch(e){toast('Not saved: '+e.message)}
   redraw()})}
 const prnState=(M,o)=>{const p=prnPend.get(o.id);return p?{on:p.on?(prnToday||todayStr):'',part:'',wait:true}:prnOf(M,o)};
+/* ---- orders + pieces ----
+   A piece = something that is printed: romber, T-shirt, turkey, cap. Bows, shorts, socks, extra printing, shipping… are not pieces; skirts are hand work. */
+const PRN_KINDS=[['HALF','Half romber'],['FULL','Full romber'],['PANT','Pant romber'],['T SHIRT','T-shirt'],['TURKEY','Turkey'],['CAP','Cap'],['OTHER','Other'],['SKIRT','Skirt']];
+function prnKind(l){const p=pkey(l.product);if(!p)return'';
+  if(/SKIRT|SKERT/.test(p))return'SKIRT';if(/T.?SHIRT|COD ?SET|JERSEY/.test(p))return'T SHIRT';if(/PANT/.test(p))return'PANT';if(/HALF/.test(p))return'HALF';if(/FULL/.test(p))return'FULL';
+  if(/TURKEY|TARKY/.test(p))return'TURKEY';if(/\bCAP\b/.test(p))return'CAP';
+  return /EXTRA|BOW|SHORTS|SHORST|MITTEN|SOCKS|HAIR|SHIP|SHPING|BOOT|COURIER|CHARGE/.test(p)?'':'OTHER'}
+const prnPcs=o=>{const r={};if(!o.unknown)linesOf(o).forEach(l=>{const k=prnKind(l);if(k)r[k]=(r[k]||0)+(+l.qty||1)});return r};
+const prnSum=rows=>{const by={};rows.forEach(o=>Object.entries(prnPcs(o)).forEach(([k,q])=>by[k]=(by[k]||0)+q));
+  return{orders:rows.length,pieces:Object.entries(by).reduce((t,[k,q])=>t+(k==='SKIRT'?0:q),0),by,unknown:rows.filter(o=>o.unknown).length}};
+const prnN=(n,w)=>n+' '+w+(n===1?'':'s');
+const prnSumTxt=x=>prnN(x.orders,'order')+' · '+prnN(x.pieces,'piece');
+const prnByTxt=x=>PRN_KINDS.filter(([k])=>x.by[k]).map(([k,t])=>t+' '+x.by[k]).join(', ');
+/* orders this phone has seen in the list. When one is dispatched the server stops sending it, but it can still be ticked and counted here. */
+const PRN_SEEN='couplo-prn-seen';
+const prnSeenGet=()=>{try{return JSON.parse(localStorage.getItem(PRN_SEEN)||'{}')||{}}catch(e){return{}}};
+let prnOrders=[];
+function prnRemember(d){const seen=prnSeenGet(),now=new Set(),old=addDays(todayStr,-45);
+  const keep=(o,sent,at)=>{now.add(o.id);seen[o.id]={id:o.id,orderNo:o.orderNo,date:o.date,staffId:o.staffId,product:o.product,type:o.type,items:o.items||'',dispatched:sent?'TRUE':'FALSE',dispatchedAt:at||''}};
+  (d.queue||[]).forEach(o=>keep(o,false));(d.sentRecent||[]).forEach(o=>keep(o,true,o.dispatchedAt));
+  Object.values(seen).forEach(o=>{if(o.date<old)delete seen[o.id];else if(!now.has(o.id)&&o.dispatched!=='TRUE'){o.dispatched='TRUE';o.dispatchedAt=todayStr}});
+  try{localStorage.setItem(PRN_SEEN,JSON.stringify(seen))}catch(e){}
+  prnOrders=(d.queue||[]).concat(Object.values(seen).filter(o=>o.dispatched==='TRUE'))}
+/* every ticked number that matches no order we know: shown, counted as an order, pieces not known */
+function prnUnknown(work,orders){const have=new Set(orders.flatMap(o=>prnNos(o.orderNo).map(x=>x.base))),M=prnMap(work);
+  return Object.keys(M).filter(b=>!have.has(b)).map(b=>({id:'num-'+b,orderNo:b,date:Object.values(M[b]).sort().pop(),product:'',unknown:true,dispatched:''}))}
+const PRN_DAYS=[['today','Today'],['yday','Yesterday'],['week','Last 7 days'],['month','This month']];
+const prnIn=(on,day,td)=>!!on&&on<=td&&(day==='today'?on===td:day==='yday'?on===addDays(td,-1):day==='week'?on>addDays(td,-7):on.slice(0,7)===td.slice(0,7));
 /* My work: the order numbers come from the ticks, no typing */
-function prnWorkNote(rows){if(!myTasks.some(t=>t.id===PRN_TASK))return null;const v=(rows.find(r=>r.taskId===PRN_TASK)||{}).value||'',n=prnNos(v).length;
-  return el('div',{class:'f',style:'background:var(--sunk);border-radius:10px;padding:10px;margin-bottom:12px'},el('b',{text:'🖨️ Printed orders · '+n}),el('div',{class:'mono',style:'overflow-wrap:anywhere',text:v||'None yet'}),
+function prnWorkNote(rows){if(!myTasks.some(t=>t.id===PRN_TASK))return null;const v=(rows.find(r=>r.taskId===PRN_TASK)||{}).value||'';
+  const known=Object.values(prnSeenGet()).concat(prnOrders),bases=[...new Set(prnNos(v).map(x=>x.base))];
+  const x=prnSum(bases.map(b=>known.find(o=>prnNos(o.orderNo).some(y=>y.base===b))||{orderNo:b,unknown:true}));
+  const typed=colTotal((rows.find(r=>r.taskId==='printed-items')||{}).value||'')||0;
+  return el('div',{class:'f',style:'background:var(--sunk);border-radius:10px;padding:10px;margin-bottom:12px'},el('b',{text:'🖨️ Printed: '+prnSumTxt(x)}),
+    x.pieces?el('div',{text:prnByTxt(x)}):null,x.unknown?el('div',{class:'hint',style:'margin:0',text:'Pieces not known for '+prnN(x.unknown,'order')+'.'}):null,
+    el('div',{class:'mono',style:'overflow-wrap:anywhere',text:v||'None yet'}),
+    !x.unknown&&typed>x.pieces?el('div',{style:'color:#b42318;font-weight:600',text:'You wrote '+typed+' pieces, but the ticked orders have '+x.pieces+'. Tick the other printed orders in the checklist.'}):null,
     el('span',{class:'hint',style:'margin:0',text:'No typing needed. This fills by itself when you tick orders in Printing work.'}),
     el('button',{class:'btn',type:'button',style:'justify-self:start;margin-top:6px',text:'Open checklist',onclick:()=>{portalTab='design';ordersHome()}}))}
+/* one screen for Jaseera (ticks) and the admin (view only): what is done, what is left, by day and product */
+function prnBoard({orders,work,nm,F,td,tick,sentBtn}){
+  const list=el('div',{class:'dsp-cards',style:'margin-top:10px'}),top=el('div',{style:'display:flex;flex-direction:column;gap:8px'});
+  const qI=el('input',{type:'search',placeholder:'Search order no, customer, product…','aria-label':'Search orders',value:F.q,oninput:()=>{F.q=qI.value;draw()}});
+  const sent=o=>o.dispatched==='TRUE'||o.dispatched===true;
+  const draw=()=>{const W=work(),M=prnMap(W),Q=orders().concat(prnUnknown(W,orders())),S=new Map(Q.map(o=>[o.id,tick?prnState(M,o):prnOf(M,o)])),s=F.q.trim().toUpperCase();
+    const on=o=>S.get(o.id).on,needs=o=>o.unknown||Object.keys(prnPcs(o)).some(k=>k!=='SKIRT');
+    const G={todo:Q.filter(o=>!o.unknown&&!sent(o)&&!on(o)),printed:Q.filter(o=>prnIn(on(o),F.day,td)),done:Q.filter(o=>!o.unknown&&!sent(o)&&on(o)),
+      missed:Q.filter(o=>!o.unknown&&sent(o)&&!on(o)&&needs(o)&&String(o.dispatchedAt||'').slice(0,10)>'2027-01-01'&&String(o.dispatchedAt).slice(0,10)>addDays(td,-15)),all:Q.filter(o=>!o.unknown&&!sent(o))};
+    if(F.show==='missed'&&!G.missed.length)F.show=tick?'todo':'printed';
+    const chip=(hit,t,fn,c)=>el('button',{type:'button',class:'fchip'+(c||'')+(hit?' on':''),'aria-pressed':String(!!hit),text:t,onclick:fn});
+    const st=(k,t,c)=>chip(F.show===k,t+' ('+G[k].length+')',()=>{F.show=k;F.prod='';draw()},c);
+    const pool=G[F.show],kinds=PRN_KINDS.filter(([k])=>pool.some(o=>prnPcs(o)[k]));if(F.prod&&!kinds.some(([k])=>k===F.prod))F.prod='';
+    const rows=pool.filter(o=>(!F.prod||prnPcs(o)[F.prod])&&(!s||[o.orderNo,o.customer,o.product].some(v=>String(v||'').toUpperCase().includes(s))))
+      .sort((a,b)=>F.show==='printed'?String(on(b)).localeCompare(String(on(a))):a.date.localeCompare(b.date));
+    const T=prnSum(Q.filter(o=>on(o)===td)),L=prnSum(G.todo),X=prnSum(rows);
+    const big=(t,x,c)=>el('div',{class:'kpi'},el('span',{text:t}),el('b',{class:'mono',style:c?'color:'+c:'',text:prnSumTxt(x)}),el('small',{text:prnByTxt(x)||'—'}));
+    top.replaceChildren(...[el('h3',{text:tick?'🖨️ Print checklist':'🖨️ Printing'}),
+      el('p',{class:'hint',style:'margin:0',text:tick?'New orders come here by themselves. Tick an order when its printing is finished.':'From the ticks in the print checklist. View only.'}),
+      el('div',{class:'kpis',style:'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))'},big('Printed today',T,'var(--ok)'),big('Left to print',L)),
+      el('div',{class:'fchips'},st('todo','Not printed'),st('printed','✅ Printed'),st('done','Printed, not sent'),G.missed.length?st('missed','⚠️ Sent, not ticked',' warnchip'):null,st('all','All not sent')),
+      F.show==='printed'?el('div',{class:'fchips'},...PRN_DAYS.map(([k,t])=>chip(F.day===k,t,()=>{F.day=k;F.prod='';draw()}))):null,
+      kinds.length>1?el('div',{class:'fchips'},chip(!F.prod,'All products',()=>{F.prod='';draw()}),...kinds.map(([k,t])=>chip(F.prod===k,t+' ('+pool.reduce((n,o)=>n+(prnPcs(o)[k]||0),0)+')',()=>{F.prod=k;draw()}))):null,
+      F.show==='missed'?el('p',{class:'hint',style:'margin:0',text:tick?'These were dispatched without a printed tick. Tick the ones you printed today.':'These were dispatched without a printed tick.'}):null,
+      el('b',{style:'margin-top:2px',text:'Showing: '+(F.prod?prnN(X.orders,'order')+' · '+prnN(X.by[F.prod]||0,'piece')+' of '+PRN_KINDS.find(k=>k[0]===F.prod)[1]:prnSumTxt(X))+(X.by.SKIRT&&!F.prod?' + '+prnN(X.by.SKIRT,'skirt'):'')+(X.unknown?' (pieces not known for '+X.unknown+')':'')})].filter(Boolean));
+    list.replaceChildren(...(rows.length?rows.slice(0,300).map(o=>{const r=S.get(o.id),n=dspAge(o,sent(o)),t=dspTarget(o),pc=prnSum([o]);
+      const cb=tick?el('input',{type:'checkbox',class:'bigcb','aria-label':'Printed '+(o.orderNo||'')}):null;
+      if(cb){cb.checked=!!r.on;cb.disabled=!prnNos(o.orderNo).length;cb.onchange=()=>{prnPend.set(o.id,{o,on:cb.checked});clearTimeout(prnTimer);prnTimer=setTimeout(()=>prnFlush(draw),900);draw()}}
+      const days=o.unknown||sent(o)?el('span',{class:'dsp-days',style:'color:var(--muted)',text:sent(o)?'Sent':''}):el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':n===t?'#c77700':'var(--ok)'),text:n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')});
+      return el('div',{class:'dsp-card'},el('div',{class:'dsp-top'},cb?el('label',{class:'cbwrap'},cb,el('span',{text:r.on?'Printed':'Tick'})):null,
+        el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:(o.orderNo||'—')+(pc.pieces?' · '+prnN(pc.pieces,'piece'):'')}),days),
+          ...(o.unknown?[el('div',{class:'hint',style:'margin:0',text:'Number ticked or typed; order details not available here'})]:linesOf(o).map(l=>el('div',{text:(l.product||'—')+(+l.qty>1?' × '+l.qty:'')}))),
+          o.unknown?null:el('div',{class:'hint',style:'margin:0',text:[o.customer,nm(o.staffId),dm(o.date)].filter(Boolean).join(' · ')+typeTag(o)}),
+          el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px'},r.wait?el('span',{class:'chip none',text:'Saving…'}):prnChip(r),r.on&&!r.wait&&sentBtn&&!sent(o)&&!o.unknown?sentBtn(o):null))))})
+      :[el('div',{class:'empty',text:s||F.prod?'No orders match.':F.show==='todo'?'Everything is printed ✓':F.show==='printed'?'Nothing ticked as printed in this period.':'Nothing here.'})]))};
+  draw();return{top,qI,list,draw}}
 function prnPanel(q,nm,sentBtn){
-  const box=el('div',{class:'panel',style:'border:2px solid var(--accent)'}),list=el('div',{class:'dsp-cards',style:'margin-top:10px'}),top=el('div',{});
-  const qI=el('input',{type:'search',placeholder:'Search order no, customer, product…','aria-label':'Search orders',value:prnF.q,oninput:()=>{prnF.q=qI.value;draw()}});
-  const draw=()=>{const M=prnMap(prnWork),S=new Map(q.map(o=>[o.id,prnState(M,o)])),s=prnF.q.trim().toUpperCase();
-    const live=q.filter(o=>o.dispatched!=='TRUE'),todo=live.filter(o=>!S.get(o.id).on),done=live.filter(o=>S.get(o.id).on);
-    const chip=(k,t)=>el('button',{type:'button',class:'fchip'+(prnF.show===k?' on':''),'aria-pressed':String(prnF.show===k),text:t,onclick:()=>{prnF.show=k;draw()}});
-    top.replaceChildren(el('h3',{text:'🖨️ Print checklist'}),el('p',{class:'hint',text:'New orders come here by themselves. Tick an order when its printing is finished.'}),
-      el('div',{class:'fchips'},chip('todo','Not printed ('+todo.length+')'),chip('done','Printed, not sent ('+done.length+')'),chip('all','All ('+live.length+')')));
-    const rows=(prnF.show==='todo'?todo:prnF.show==='done'?done:live).filter(o=>!s||[o.orderNo,o.customer,o.product].some(v=>String(v||'').toUpperCase().includes(s)));
-    list.replaceChildren(...(rows.length?rows.map(o=>{const r=S.get(o.id),n=dspAge(o,false),t=dspTarget(o),cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Printed '+(o.orderNo||'')});cb.checked=!!r.on;cb.disabled=!prnNos(o.orderNo).length;
-      cb.onchange=()=>{prnPend.set(o.id,{o,on:cb.checked});clearTimeout(prnTimer);prnTimer=setTimeout(()=>prnFlush(draw),900);draw()};
-      return el('div',{class:'dsp-card'},el('div',{class:'dsp-top'},el('label',{class:'cbwrap'},cb,el('span',{text:r.on?'Printed':'Tick'})),
-        el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:o.orderNo||'—'}),el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':n===t?'#c77700':'var(--ok)'),text:n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')})),
-          ...linesOf(o).map(l=>el('div',{text:(l.product||'—')+(+l.qty>1?' × '+l.qty:'')})),
-          el('div',{class:'hint',style:'margin:0',text:[o.customer,nm(o.staffId),dm(o.date)].filter(Boolean).join(' · ')+typeTag(o)}),
-          el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px'},r.wait?el('span',{class:'chip none',text:'Saving…'}):prnChip(r),r.on&&!r.wait?sentBtn(o):null))))})
-      :[el('div',{class:'empty',text:s?'No orders match.':prnF.show==='todo'?'Everything is printed ✓':'Nothing here.'})]))};
+  const B=prnBoard({orders:()=>prnOrders,work:()=>prnWork,nm,F:prnF,td:prnToday||todayStr,tick:true,sentBtn}),draw=B.draw;
   /* printed before the sales staff entered it: add the number here, it matches by itself when the order comes */
   const nI=el('input',{type:'text',placeholder:'e.g. BDC108','aria-label':'Order number not in the list',autocapitalize:'characters',style:'flex:1;min-width:0;text-transform:uppercase'});
   const nB=el('button',{class:'btn',type:'button',text:'Add as printed',style:'flex:0 0 auto',onclick:()=>{const no=nI.value.trim().toUpperCase(),k=prnNos(no);if(k.length!==1){toast('Type one order number, like BDC108');nI.focus();return}
-    const o=q.find(x=>prnNos(x.orderNo).some(y=>y.base===k[0].base&&y.sfx===k[0].sfx))||{id:'typed-'+no,orderNo:no};prnPend.set(o.id,{o,on:true});nI.value='';prnFlush(draw);draw()}});
-  box.append(top,el('div',{style:'margin-top:8px'},qI),list,el('details',{style:'margin-top:10px'},el('summary',{style:'cursor:pointer;font-weight:600;padding:8px 0',text:'Order not in the list?'}),el('div',{style:'display:flex;gap:8px'},nI,nB)));draw();return box}
+    const o=prnOrders.find(x=>prnNos(x.orderNo).some(y=>y.base===k[0].base&&y.sfx===k[0].sfx))||{id:'typed-'+no,orderNo:no};prnPend.set(o.id,{o,on:true});nI.value='';prnFlush(draw);draw()}});
+  return el('div',{class:'panel',style:'border:2px solid var(--accent)'},B.top,el('div',{style:'margin-top:8px'},B.qI),B.list,el('details',{style:'margin-top:10px'},el('summary',{style:'cursor:pointer;font-weight:600;padding:8px 0',text:'Order not in the list?'}),el('div',{style:'display:flex;gap:8px'},nI,nB)))}
+/* admin (Murshid, Mashida): same board in Dispatch, view only */
+function prnAdminPanel(nm){const js=Object.values(rpCache),seen=new Set(),O=js.flatMap(j=>j.orders||[]).filter(o=>!seen.has(o.id)&&seen.add(o.id)),W=js.flatMap(j=>j.work||[]);
+  const B=prnBoard({orders:()=>O,work:()=>W,nm,F:prnAF,td:todayStr,tick:false});
+  return el('details',{class:'panel',id:'prn-admin',open:prnAF.open!==false,ontoggle:e=>{prnAF.open=e.target.open}},el('summary',{style:'cursor:pointer;font-weight:700;padding:4px 0',text:'🖨️ Printing: orders and pieces'}),B.top,el('div',{style:'margin-top:8px'},B.qI),el('div',{style:'max-height:60vh;overflow:auto'},B.list))}
 
 /* ---- staff: design (Hiba) & production (Jaseera) ---- */
 function arenaQueue(d,reload){
   const out=[], nm=id=>{const s=(d.staffNames||[]).find(x=>x.id===id);return s?s.name:id};
   const q=(d.queue||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(d.cats.includes('Printing'))prnRemember(d);
   if(d.dsp){dspDays=d.dsp.days;holidays=d.dsp.holidays||{}}
   const why={};
   const rowOf=(o,btn)=>[el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+typeTag(o)}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)})),
@@ -2544,17 +2669,44 @@ function viewArena(){
   load();return[box]}
 
 function portalOut(){goHome()}
-async function ordersBoot(){show('orders');if(!me){goHome();return}ordersHome()}
+async function ordersBoot(){show('orders');if(!me){goHome();return}ordersHome(null,1)}
 let myOrders=[];
 function openMgr(access,tab){adminPin='m:'+me.id+':'+me.pin;mgrAccess=access.slice();adminView=tab||(ADMIN_TABS.find(([v])=>can(v))||['orders'])[0];openAdmin();adminPin='m:'+me.id+':'+me.pin;mgrAccess=access.slice();document.querySelector('.brand h1').textContent=me.name}
-async function ordersHome(edit){
+/* SPEED (Jan 2027): the last copy of my page is kept on this phone (until log out) and shown at once; the sheet is read behind it.
+   quick=1 → show the saved copy first. Only tabs that do not save old typed values back use it (MY_QUICK); work / leads / design / content
+   always wait for the sheet. While someone is typing, the new data is kept but the page is not redrawn, so nothing typed is lost. */
+const MY_QUICK=['day','arena','att','orders','cust'],MY_FRESH=60000;
+let myCache=null,mySeq=0,myDirty=false;
+try{myCache=JSON.parse(LS.get('couplo_my')||'null')}catch(e){myCache=null}
+function myForget(){myCache=null;mySeq++;LS.del('couplo_my')}
+function myKeep(d,id){myCache={id,month:d.month,at:Date.now(),d};LS.set('couplo_my',JSON.stringify(myCache))}
+/* an order just saved goes into the saved copy, so it shows at once */
+function myPut(o){const c=myCache;if(!o||!o.id||!c||!me||c.id!==me.id||String(o.date||'').slice(0,7)!==c.month)return;
+  const l=c.d.orders||(c.d.orders=[]),i=l.findIndex(x=>x.id===o.id);if(i>=0)l[i]={...l[i],...o};else l.push(o);c.at=0;LS.set('couplo_my',JSON.stringify(c))}
+['input','change'].forEach(t=>$('#orders').addEventListener(t,()=>{myDirty=true},true));
+$('#orders').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('.panel button'))myDirty=true},true);
+async function ordersHome(edit,quick){
   const box=$('#orders');
   portalMonth=portalMonth||ymOf(new Date());
+  const who=me,seq=++mySeq,c=myCache;
+  const have=quick&&c&&c.id===me.id&&c.month===portalMonth&&c.d.today===ymd(new Date())&&(MY_QUICK.includes(portalTab)||(portalTab==='auto'&&me.sales));
+  if(have){myDraw(box,c.d,edit);if(Date.now()-c.at<MY_FRESH)return}
   let d;
   try{d=await call('myData',{staffId:me.id,pin:me.pin,month:portalMonth})}
-  catch(e){if(/PIN|not found/i.test(e.message)){toast(e.message);portalOut();return}box.replaceChildren(el('div',{class:'empty',text:'Cannot reach the sheet. Check the internet.'}));return}
+  catch(e){if(me!==who||seq!==mySeq)return;if(/PIN|not found|login is closed/i.test(e.message)){toast(e.message);portalOut();return}if(have){toast('Slow internet — showing the last saved copy');return}box.replaceChildren(el('div',{class:'empty',text:'Cannot reach the sheet. Check the internet.'}));return}
+  if(me!==who||seq!==mySeq)return; /* logged out, or a newer load has started */
+  d.orders=(d.orders||[]).sort(mySort);
+  const same=have&&JSON.stringify(c.d.orders)===JSON.stringify(d.orders)&&c.d.unlocked===d.unlocked&&c.d.unlockAsked===d.unlockAsked&&JSON.stringify(c.d.att)===JSON.stringify(d.att)&&JSON.stringify(c.d.products)===JSON.stringify(d.products)&&JSON.stringify(c.d.myLeads)===JSON.stringify(d.myLeads);
+  myKeep(d,me.id);
+  if(same||(have&&(portalTab==='arena'||portalTab==='cust'))){myOrders=d.orders;return} /* nothing new, or the tab reads its own data */
+  if(have&&(edit||myDirty)){myOrders=d.orders;if(d.products)products=d.products;return} /* someone is typing: leave the form alone */
+  myDraw(box,d,edit);
+}
+const mySort=(a,b)=>(b.createdAt||b.date).localeCompare(a.createdAt||a.date);
+function myDraw(box,d,edit){
+  myDirty=false;
   me.sales=d.sales;if(d.products)products=d.products;
-  myOrders=d.orders.sort((a,b)=>(b.createdAt||b.date).localeCompare(a.createdAt||a.date));
+  myOrders=d.orders.sort(mySort);
   const now=new Date(),opts=[0,1,2].map(i=>{const x=new Date(now.getFullYear(),now.getMonth()-i,1);return el('option',{value:ymOf(x),selected:ymOf(x)===portalMonth,text:MON[x.getMonth()]+' '+x.getFullYear()})});
   const head=el('div',{class:'toolbar'},el('div',{style:'font:600 22px var(--f-display)',text:me.name}),
     el('div',{class:'row'},el('select',{id:'pm','aria-label':'Month',onchange:e=>{portalMonth=e.target.value;ordersHome()}},...opts),el('button',{class:'btn',type:'button',text:'Change PIN',onclick:changeMyPin}),el('button',{class:'btn',type:'button',text:'Log out',onclick:portalOut})));
@@ -2565,7 +2717,7 @@ async function ordersHome(edit){
   if(portalTab==='auto')portalTab=d.content?'content':isProd?'design':me.sales?'day':myTasks.length?'work':'att';
   if(!tabList.some(t=>t[0]===portalTab))portalTab='att';
   me.portalTabs=tabList;const given=ADMIN_TABS.filter(([v])=>hasTab(d.access,v));
-  const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome()}})),
+  const tabs=el('nav',{class:'tabs',role:'tablist'},...tabList.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':String(portalTab===v),text:t,onclick:()=>{portalTab=v;ordersHome(null,1)}})),
     ...given.map(([v,t])=>el('button',{role:'tab',type:'button','aria-selected':'false',text:t,onclick:()=>openMgr(d.access,v)})));
   const body=portalTab==='content'?myContentView():portalTab==='design'?myDesignView():portalTab==='day'?myDayView(d):portalTab==='call'?myCallView():portalTab==='arena'?myArenaView():portalTab==='att'?myAttendance(d):portalTab==='work'?myWorkView(d):portalTab==='leads'?hrLeadsView(d):portalTab==='cust'?myCustomersView():portalTab==='op'?myOpView():myOrdersView(edit,d);
   const warn=me.pin==='1234'?el('div',{class:'banner'},'You are using the default PIN 1234. ',el('button',{class:'btn',type:'button',text:'Change PIN now',onclick:changeMyPin})):null;
@@ -2616,20 +2768,27 @@ function myOrdersView(edit,d){
     if(data.id){j=await call('editOrder',{staffId:me.id,pin:me.pin,order:data});toast('Order updated')}
     else{j=await call('addOrder',{staffId:me.id,pin:me.pin,order:data});toast('Saved · '+j.order.orderNo+(want!==td?' · '+want.slice(8)+'/'+want.slice(5,7):''))}
     if(j&&j.order&&j.order.date!==want)toast('Saved with date '+j.order.date+' — the sheet script (Code.gs) needs the new version. Tell Murshid.');
-    ordersHome()},myOrders.map(o=>o.product)):null;
+    myPut(j&&j.order);ordersHome(null,1)},{date:()=>lockD?edit.date:odt.value,find:(p,id)=>call('myCrmFind',{staffId:me.id,pin:me.pin,phone:p,id})}):null;
   /* tracking + COD status of my own orders, so sales can answer "where is my parcel?" and send the tracking link */
   const cods=myOrders.filter(o=>o.payment==='cod'),stName=o=>(COD_ST.find(x=>x[0]===codSt(o))||['',''])[1];
   const trk=o=>o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px;margin:0',text:(courOf(o)?courOf(o)+' · ':'')+o.awb}),trackBtns(o)):el('span',{class:'hint',text:o.dispatched==='TRUE'?'Sent · no tracking yet':'Not sent'});
-  const mq={v:''},tb=el('tbody',{});
-  const drawMy=()=>{const q=mq.v.trim().toUpperCase();tb.replaceChildren(...myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))).map(o=>el('tr',{},el('td',{class:'mono',text:o.date.slice(8)+'/'+o.date.slice(5,7)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:(o.customer||'—')+(o.phone?' · '+o.phone:'')}),el('td',{text:o.district}),el('td',{text:o.product+typeTag(o)}),el('td',{class:'mono',text:o.amount?rs(o.amount):'—'}),
-      el('td',{},el('div',{text:payTxt(o)}),o.payment==='cod'?el('div',{class:'hint',style:'font-size:12px;margin:0;font-weight:600',text:stName(o)}):null),el('td',{},trk(o)),
-      el('td',{},thisMonth?el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>{ordersHome(o);window.scrollTo(0,0)}}):null))))};
+  const mq={v:'',all:false},tb=el('div',{class:'mycards'});
+  const crmChip=o=>o.crm?el('span',{class:'chip',style:'background:var(--ok-soft);color:var(--ok)',text:crmTxt(o.crm)}):o.date>=CRM_FROM?el('span',{class:'chip',style:'background:var(--warn-soft);color:var(--warn)',text:'Source not set'}):null;
+  const myCard=o=>{const num=String(o.phone||'').replace(/\D/g,'');
+    return el('div',{class:'mycard'},
+      el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:baseline'},el('b',{text:o.orderNo+(o.customer?' · '+o.customer:'')}),el('span',{class:'hint mono',style:'font-size:13px',text:o.date.slice(8)+'/'+o.date.slice(5,7)})),
+      num?el('div',{style:'display:flex;gap:6px;align-items:center'},el('span',{class:'mono',style:'flex:1;min-width:0;font-size:16px',text:num}),copyBtn(()=>num,'')):null,
+      num?waBtn(()=>num):null,
+      el('div',{class:'hint',style:'font-size:13.5px'},[o.district,o.product+typeTag(o)].filter(Boolean).join(' · ')),
+      el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center'},el('b',{class:'mono',text:o.amount?rs(o.amount):'—'}),el('span',{text:payTxt(o)}),o.payment==='cod'?el('span',{class:'hint',style:'font-size:13px;font-weight:600',text:stName(o)}):null,crmChip(o)),
+      el('div',{style:'display:flex;justify-content:space-between;gap:8px;align-items:flex-end;flex-wrap:wrap'},trk(o),thisMonth?el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>{ordersHome(o,1);window.scrollTo(0,0)}}):null))};
+  const drawMy=()=>{const q=mq.v.trim().toUpperCase(),hit=myOrders.filter(o=>!q||[o.orderNo,o.customer,o.phone,o.awb,o.district].some(v=>String(v||'').toUpperCase().includes(q))),shown=mq.all?hit:hit.slice(0,30);
+    tb.replaceChildren(...shown.map(myCard),...(hit.length>shown.length?[el('button',{class:'btn',type:'button',text:'Show all '+hit.length+' orders',onclick:()=>{mq.all=true;drawMy()}})]:[]),...(hit.length?[]:[el('div',{class:'empty',text:'No order matches.'})]))};
   drawMy();
   const codLine=cods.length?el('p',{class:'hint',style:'font-weight:600',text:'COD: '+cods.length+' orders · on the way '+cods.filter(o=>codSt(o)==='shipped').length+' · delivered, cash pending '+cods.filter(o=>codSt(o)==='delivered').length+' · cash received '+cods.filter(o=>codSt(o)==='paid').length+' · returned '+cods.filter(o=>codSt(o)==='returned').length}):null;
   const list=el('div',{class:'panel'},el('div',{class:'toolbar'},el('h3',{text:'My orders'}),el('input',{type:'search',placeholder:'Search no., customer, phone, tracking…',oninput:e=>{mq.v=e.target.value;drawMy()}})),codLine,
     el('p',{class:'hint',text:'Tracking shows here once dispatch adds it. Use Send on WhatsApp to give the customer the tracking details.'}),
-    myOrders.length?el('div',{class:'scroll'},el('table',{},
-    el('thead',{},el('tr',{},...['Date','No.','Customer','District','Product','₹','Pay','Tracking',''].map(t=>el('th',{text:t})))),tb)):el('div',{class:'empty',text:'No orders in this month.'}));
+    myOrders.length?tb:el('div',{class:'empty',text:'No orders in this month.'}));
   return[info,dateBox,form,list];
 }
 
@@ -3064,7 +3223,7 @@ function viewOrders(){
         el('td',{},o.awb?el('div',{},el('div',{class:'hint',style:'font-size:12px',text:courOf(o)+' · '+o.awb}),trackBtns(o)):null,el('button',{class:'btn',type:'button',text:o.awb?'Change':'Add tracking',onclick:()=>trackSheet(o)})),
         el('td',{},el('button',{class:'btn',type:'button',text:'Edit',onclick:()=>adminOrderSheet(o)})))})))),
     rows.length>300?el('p',{class:'hint',text:'Showing the newest 300. Use search to find older ones.'}):null);
-  return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
+  return[filters,summary,productReport(src,m,orderScope==='month'),el('div',{class:'split'},top('Best products',group(o=>o.product?pkey(o.product)+(o.type==='affordable'?' (A)':' (P)'):'',orderLines(src)),'Product'),top('Top districts',group(o=>o.district),'District')),el('div',{class:'split'},top('Where customers came from (from 1 Jan)',group(o=>crmTxt(o.crm)||'Not set',src.filter(o=>o.date>=CRM_FROM)),'Source'),top('Top pincodes',group(o=>o.pincode),'Pincode'),top('By staff',group(o=>(staff.find(s=>s.id===o.staffId)||{}).name||o.staffId),'Staff')),rep,list];
 }
 /* ---------- merge same-day orders: same phone + same date + same staff → ONE order number (no A / B / C) ----------
    Premium and Affordable lines go into that ONE order; each line keeps its own type.
@@ -3129,7 +3288,7 @@ function adminOrderSheet(o){
   const ss=el('select',{id:'o-st'},...salesStaff().concat(o?staff.filter(s=>s.id===o.staffId&&!salesStaff().includes(s)):[]).map(s=>el('option',{value:s.id,text:s.name,selected:o?o.staffId===s.id:false})));
   const dt=el('input',{id:'o-dt',type:'date',value:o?o.date:todayStr});
   const form=orderForm(o,async data=>{data.staffId=ss.value;data.date=dt.value||todayStr;
-    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()});
+    const dup=sameDayOrder(adminOrders,data,data.staffId,data.date);if(dup)throw new Error(dupMsg(dup));await call('saveOrder',{adminPin,order:data});closeOv();toast('Order saved');allOrdersCache=null;reload()},{date:()=>dt.value||todayStr,find:(p,id)=>call('crmFind',{adminPin,phone:p,id})});
   const del=o?el('button',{class:'btn danger',type:'button',text:'Delete order',onclick:async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';return}try{await call('deleteOrder',{adminPin,id:o.id});closeOv();toast('Deleted');allOrdersCache=null;reload()}catch(e){toast('Could not delete.')}}}):null;
   openOv(el('div',{class:'row'},el('label',{class:'f',for:'o-st',style:'flex:1'},'Sales staff',ss),el('label',{class:'f',for:'o-dt',style:'flex:1'},'Date',dt)),form,el('div',{class:'row'},del,el('button',{class:'btn',type:'button',text:'Close',onclick:closeOv})));
   $('#sheet').style.maxWidth='560px';

@@ -1842,6 +1842,9 @@ function arenaStaffAction_(b, n) {
       if (can('Design') || can('Printing')) {
         out.queue = rows_('Orders').filter(function (o) { return o.date >= recent && o.dispatched !== 'TRUE'; })
           .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, customer: o.customer, product: o.product, type: o.type, items: o.items || '', designStartAt: o.designStartAt || '', designDoneAt: o.designDoneAt || '', delayNote: o.delayNote || '' }; });
+        /* print checklist: orders already dispatched, so they can still be ticked and their pieces counted */
+        if (can('Printing')) out.sentRecent = rows_('Orders').filter(function (o) { return o.date >= recent && o.dispatched === 'TRUE'; })
+          .map(function (o) { return { id: o.id, orderNo: o.orderNo, date: o.date, staffId: o.staffId, product: o.product, type: o.type, items: o.items || '', dispatchedAt: o.dispatchedAt || '' }; });
         out.dsp = { days: dispatchDays_(), holidays: holidays_() };
       }
       if (can('Printing') || can('Design')) out.issues = rows_('Issues').filter(function (x) { return x.date >= recent; }).reverse();

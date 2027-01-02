@@ -2059,7 +2059,7 @@ function viewDashboard(onlyDisp){
       el('tbody',{},...gDays.filter(ds=>ds<=todayStr||D.byDay[ds]).map(ds=>{const dt=new Date(ds+'T12:00:00'),b=D.byDay[ds]||{p:0,a:0};
         return el('tr',{class:isHoliday(ds)?'sun':''},el('th',{},el('span',{class:'mono',text:dm(ds)}),' '+DAYS[dt.getDay()].slice(0,3)+(holidays[ds]?' · '+holidays[ds]:'')),
           el('td',{class:'mono',text:String(b.p+b.a)}),el('td',{class:'mono',text:String(b.p)}),el('td',{class:'mono',text:String(b.a)}),el('td',{class:'mono',text:P.pDay[ds]?String(P.pDay[ds]):'—'}))})))))):null;
-  if(onlyDisp)return[head,dispP];
+  if(onlyDisp)return[head,prnAdminPanel(nm),dispP];
   return[head,viewWeek(),head2,staffLines(),staffOne(R0),staffP,bucketP,gridP,timeP,dispP,printP,el('div',{class:'split'},prodP,distP),repP];
 }
 /* dashboard: one staff at a time — attendance, hours, overtime, orders/leads, work — for the chosen period */
@@ -2262,7 +2262,7 @@ function prnOf(M,o){const k=prnNos(o.orderNo)[0];if(!k)return{on:'',part:''};con
   if(e[''])return{on:e[''],part:''};
   const ks=Object.keys(e).sort();return ks.length>1?{on:ks.map(x=>e[x]).sort().pop(),part:''}:{on:'',part:ks[0]}}
 const prnChip=r=>r.on?el('span',{class:'chip in',text:'🖨️ Printed '+dm(r.on)}):el('span',{class:'chip none',text:r.part?'Part printed ('+r.part+')':'Not printed'});
-let prnWork=[],prnToday='',prnSync=0,prnF={show:'todo',q:''},prnPend=new Map(),prnTimer=null,prnBusy=Promise.resolve();
+let prnWork=[],prnToday='',prnSync=0,prnF={show:'todo',q:'',day:'today',prod:''},prnAF={show:'printed',q:'',day:'today',prod:''},prnPend=new Map(),prnTimer=null,prnBusy=Promise.resolve();
 const prnPut=(month,rows)=>{prnWork=prnWork.filter(w=>w.date.slice(0,7)!==month).concat(rows||[])};
 async function prnLoad(){const now=new Date(),a=ymOf(now),b=ymOf(new Date(now.getFullYear(),now.getMonth()-1,1));
   const [x,y]=await Promise.all([a,b].map(m=>call('myData',{staffId:me.id,pin:me.pin,month:m})));
@@ -2284,38 +2284,98 @@ function prnFlush(redraw){clearTimeout(prnTimer);prnBusy=prnBusy.then(async()=>{
   }catch(e){toast('Not saved: '+e.message)}
   redraw()})}
 const prnState=(M,o)=>{const p=prnPend.get(o.id);return p?{on:p.on?(prnToday||todayStr):'',part:'',wait:true}:prnOf(M,o)};
+/* ---- orders + pieces ----
+   A piece = something that is printed: romber, T-shirt, turkey, cap. Bows, shorts, socks, extra printing, shipping… are not pieces; skirts are hand work. */
+const PRN_KINDS=[['HALF','Half romber'],['FULL','Full romber'],['PANT','Pant romber'],['T SHIRT','T-shirt'],['TURKEY','Turkey'],['CAP','Cap'],['OTHER','Other'],['SKIRT','Skirt']];
+function prnKind(l){const p=pkey(l.product);if(!p)return'';
+  if(/SKIRT|SKERT/.test(p))return'SKIRT';if(/T.?SHIRT|COD ?SET|JERSEY/.test(p))return'T SHIRT';if(/PANT/.test(p))return'PANT';if(/HALF/.test(p))return'HALF';if(/FULL/.test(p))return'FULL';
+  if(/TURKEY|TARKY/.test(p))return'TURKEY';if(/\bCAP\b/.test(p))return'CAP';
+  return /EXTRA|BOW|SHORTS|SHORST|MITTEN|SOCKS|HAIR|SHIP|SHPING|BOOT|COURIER|CHARGE/.test(p)?'':'OTHER'}
+const prnPcs=o=>{const r={};if(!o.unknown)linesOf(o).forEach(l=>{const k=prnKind(l);if(k)r[k]=(r[k]||0)+(+l.qty||1)});return r};
+const prnSum=rows=>{const by={};rows.forEach(o=>Object.entries(prnPcs(o)).forEach(([k,q])=>by[k]=(by[k]||0)+q));
+  return{orders:rows.length,pieces:Object.entries(by).reduce((t,[k,q])=>t+(k==='SKIRT'?0:q),0),by,unknown:rows.filter(o=>o.unknown).length}};
+const prnN=(n,w)=>n+' '+w+(n===1?'':'s');
+const prnSumTxt=x=>prnN(x.orders,'order')+' · '+prnN(x.pieces,'piece');
+const prnByTxt=x=>PRN_KINDS.filter(([k])=>x.by[k]).map(([k,t])=>t+' '+x.by[k]).join(', ');
+/* orders this phone has seen in the list. When one is dispatched the server stops sending it, but it can still be ticked and counted here. */
+const PRN_SEEN='couplo-prn-seen';
+const prnSeenGet=()=>{try{return JSON.parse(localStorage.getItem(PRN_SEEN)||'{}')||{}}catch(e){return{}}};
+let prnOrders=[];
+function prnRemember(d){const seen=prnSeenGet(),now=new Set(),old=addDays(todayStr,-45);
+  const keep=(o,sent,at)=>{now.add(o.id);seen[o.id]={id:o.id,orderNo:o.orderNo,date:o.date,staffId:o.staffId,product:o.product,type:o.type,items:o.items||'',dispatched:sent?'TRUE':'FALSE',dispatchedAt:at||''}};
+  (d.queue||[]).forEach(o=>keep(o,false));(d.sentRecent||[]).forEach(o=>keep(o,true,o.dispatchedAt));
+  Object.values(seen).forEach(o=>{if(o.date<old)delete seen[o.id];else if(!now.has(o.id)&&o.dispatched!=='TRUE'){o.dispatched='TRUE';o.dispatchedAt=todayStr}});
+  try{localStorage.setItem(PRN_SEEN,JSON.stringify(seen))}catch(e){}
+  prnOrders=(d.queue||[]).concat(Object.values(seen).filter(o=>o.dispatched==='TRUE'))}
+/* every ticked number that matches no order we know: shown, counted as an order, pieces not known */
+function prnUnknown(work,orders){const have=new Set(orders.flatMap(o=>prnNos(o.orderNo).map(x=>x.base))),M=prnMap(work);
+  return Object.keys(M).filter(b=>!have.has(b)).map(b=>({id:'num-'+b,orderNo:b,date:Object.values(M[b]).sort().pop(),product:'',unknown:true,dispatched:''}))}
+const PRN_DAYS=[['today','Today'],['yday','Yesterday'],['week','Last 7 days'],['month','This month']];
+const prnIn=(on,day,td)=>!!on&&on<=td&&(day==='today'?on===td:day==='yday'?on===addDays(td,-1):day==='week'?on>addDays(td,-7):on.slice(0,7)===td.slice(0,7));
 /* My work: the order numbers come from the ticks, no typing */
-function prnWorkNote(rows){if(!myTasks.some(t=>t.id===PRN_TASK))return null;const v=(rows.find(r=>r.taskId===PRN_TASK)||{}).value||'',n=prnNos(v).length;
-  return el('div',{class:'f',style:'background:var(--sunk);border-radius:10px;padding:10px;margin-bottom:12px'},el('b',{text:'🖨️ Printed orders · '+n}),el('div',{class:'mono',style:'overflow-wrap:anywhere',text:v||'None yet'}),
+function prnWorkNote(rows){if(!myTasks.some(t=>t.id===PRN_TASK))return null;const v=(rows.find(r=>r.taskId===PRN_TASK)||{}).value||'';
+  const known=Object.values(prnSeenGet()).concat(prnOrders),bases=[...new Set(prnNos(v).map(x=>x.base))];
+  const x=prnSum(bases.map(b=>known.find(o=>prnNos(o.orderNo).some(y=>y.base===b))||{orderNo:b,unknown:true}));
+  const typed=colTotal((rows.find(r=>r.taskId==='printed-items')||{}).value||'')||0;
+  return el('div',{class:'f',style:'background:var(--sunk);border-radius:10px;padding:10px;margin-bottom:12px'},el('b',{text:'🖨️ Printed: '+prnSumTxt(x)}),
+    x.pieces?el('div',{text:prnByTxt(x)}):null,x.unknown?el('div',{class:'hint',style:'margin:0',text:'Pieces not known for '+prnN(x.unknown,'order')+'.'}):null,
+    el('div',{class:'mono',style:'overflow-wrap:anywhere',text:v||'None yet'}),
+    !x.unknown&&typed>x.pieces?el('div',{style:'color:#b42318;font-weight:600',text:'You wrote '+typed+' pieces, but the ticked orders have '+x.pieces+'. Tick the other printed orders in the checklist.'}):null,
     el('span',{class:'hint',style:'margin:0',text:'No typing needed. This fills by itself when you tick orders in Printing work.'}),
     el('button',{class:'btn',type:'button',style:'justify-self:start;margin-top:6px',text:'Open checklist',onclick:()=>{portalTab='design';ordersHome()}}))}
+/* one screen for Jaseera (ticks) and the admin (view only): what is done, what is left, by day and product */
+function prnBoard({orders,work,nm,F,td,tick,sentBtn}){
+  const list=el('div',{class:'dsp-cards',style:'margin-top:10px'}),top=el('div',{style:'display:flex;flex-direction:column;gap:8px'});
+  const qI=el('input',{type:'search',placeholder:'Search order no, customer, product…','aria-label':'Search orders',value:F.q,oninput:()=>{F.q=qI.value;draw()}});
+  const sent=o=>o.dispatched==='TRUE'||o.dispatched===true;
+  const draw=()=>{const W=work(),M=prnMap(W),Q=orders().concat(prnUnknown(W,orders())),S=new Map(Q.map(o=>[o.id,tick?prnState(M,o):prnOf(M,o)])),s=F.q.trim().toUpperCase();
+    const on=o=>S.get(o.id).on,needs=o=>o.unknown||Object.keys(prnPcs(o)).some(k=>k!=='SKIRT');
+    const G={todo:Q.filter(o=>!o.unknown&&!sent(o)&&!on(o)),printed:Q.filter(o=>prnIn(on(o),F.day,td)),done:Q.filter(o=>!o.unknown&&!sent(o)&&on(o)),
+      missed:Q.filter(o=>!o.unknown&&sent(o)&&!on(o)&&needs(o)&&String(o.dispatchedAt||'').slice(0,10)>'2027-01-01'&&String(o.dispatchedAt).slice(0,10)>addDays(td,-15)),all:Q.filter(o=>!o.unknown&&!sent(o))};
+    if(F.show==='missed'&&!G.missed.length)F.show=tick?'todo':'printed';
+    const chip=(hit,t,fn,c)=>el('button',{type:'button',class:'fchip'+(c||'')+(hit?' on':''),'aria-pressed':String(!!hit),text:t,onclick:fn});
+    const st=(k,t,c)=>chip(F.show===k,t+' ('+G[k].length+')',()=>{F.show=k;F.prod='';draw()},c);
+    const pool=G[F.show],kinds=PRN_KINDS.filter(([k])=>pool.some(o=>prnPcs(o)[k]));if(F.prod&&!kinds.some(([k])=>k===F.prod))F.prod='';
+    const rows=pool.filter(o=>(!F.prod||prnPcs(o)[F.prod])&&(!s||[o.orderNo,o.customer,o.product].some(v=>String(v||'').toUpperCase().includes(s))))
+      .sort((a,b)=>F.show==='printed'?String(on(b)).localeCompare(String(on(a))):a.date.localeCompare(b.date));
+    const T=prnSum(Q.filter(o=>on(o)===td)),L=prnSum(G.todo),X=prnSum(rows);
+    const big=(t,x,c)=>el('div',{class:'kpi'},el('span',{text:t}),el('b',{class:'mono',style:c?'color:'+c:'',text:prnSumTxt(x)}),el('small',{text:prnByTxt(x)||'—'}));
+    top.replaceChildren(...[el('h3',{text:tick?'🖨️ Print checklist':'🖨️ Printing'}),
+      el('p',{class:'hint',style:'margin:0',text:tick?'New orders come here by themselves. Tick an order when its printing is finished.':'From the ticks in the print checklist. View only.'}),
+      el('div',{class:'kpis',style:'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))'},big('Printed today',T,'var(--ok)'),big('Left to print',L)),
+      el('div',{class:'fchips'},st('todo','Not printed'),st('printed','✅ Printed'),st('done','Printed, not sent'),G.missed.length?st('missed','⚠️ Sent, not ticked',' warnchip'):null,st('all','All not sent')),
+      F.show==='printed'?el('div',{class:'fchips'},...PRN_DAYS.map(([k,t])=>chip(F.day===k,t,()=>{F.day=k;F.prod='';draw()}))):null,
+      kinds.length>1?el('div',{class:'fchips'},chip(!F.prod,'All products',()=>{F.prod='';draw()}),...kinds.map(([k,t])=>chip(F.prod===k,t+' ('+pool.reduce((n,o)=>n+(prnPcs(o)[k]||0),0)+')',()=>{F.prod=k;draw()}))):null,
+      F.show==='missed'?el('p',{class:'hint',style:'margin:0',text:tick?'These were dispatched without a printed tick. Tick the ones you printed today.':'These were dispatched without a printed tick.'}):null,
+      el('b',{style:'margin-top:2px',text:'Showing: '+(F.prod?prnN(X.orders,'order')+' · '+prnN(X.by[F.prod]||0,'piece')+' of '+PRN_KINDS.find(k=>k[0]===F.prod)[1]:prnSumTxt(X))+(X.by.SKIRT&&!F.prod?' + '+prnN(X.by.SKIRT,'skirt'):'')+(X.unknown?' (pieces not known for '+X.unknown+')':'')})].filter(Boolean));
+    list.replaceChildren(...(rows.length?rows.slice(0,300).map(o=>{const r=S.get(o.id),n=dspAge(o,sent(o)),t=dspTarget(o),pc=prnSum([o]);
+      const cb=tick?el('input',{type:'checkbox',class:'bigcb','aria-label':'Printed '+(o.orderNo||'')}):null;
+      if(cb){cb.checked=!!r.on;cb.disabled=!prnNos(o.orderNo).length;cb.onchange=()=>{prnPend.set(o.id,{o,on:cb.checked});clearTimeout(prnTimer);prnTimer=setTimeout(()=>prnFlush(draw),900);draw()}}
+      const days=o.unknown||sent(o)?el('span',{class:'dsp-days',style:'color:var(--muted)',text:sent(o)?'Sent':''}):el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':n===t?'#c77700':'var(--ok)'),text:n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')});
+      return el('div',{class:'dsp-card'},el('div',{class:'dsp-top'},cb?el('label',{class:'cbwrap'},cb,el('span',{text:r.on?'Printed':'Tick'})):null,
+        el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:(o.orderNo||'—')+(pc.pieces?' · '+prnN(pc.pieces,'piece'):'')}),days),
+          ...(o.unknown?[el('div',{class:'hint',style:'margin:0',text:'Number ticked or typed; order details not available here'})]:linesOf(o).map(l=>el('div',{text:(l.product||'—')+(+l.qty>1?' × '+l.qty:'')}))),
+          o.unknown?null:el('div',{class:'hint',style:'margin:0',text:[o.customer,nm(o.staffId),dm(o.date)].filter(Boolean).join(' · ')+typeTag(o)}),
+          el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px'},r.wait?el('span',{class:'chip none',text:'Saving…'}):prnChip(r),r.on&&!r.wait&&sentBtn&&!sent(o)&&!o.unknown?sentBtn(o):null))))})
+      :[el('div',{class:'empty',text:s||F.prod?'No orders match.':F.show==='todo'?'Everything is printed ✓':F.show==='printed'?'Nothing ticked as printed in this period.':'Nothing here.'})]))};
+  draw();return{top,qI,list,draw}}
 function prnPanel(q,nm,sentBtn){
-  const box=el('div',{class:'panel',style:'border:2px solid var(--accent)'}),list=el('div',{class:'dsp-cards',style:'margin-top:10px'}),top=el('div',{});
-  const qI=el('input',{type:'search',placeholder:'Search order no, customer, product…','aria-label':'Search orders',value:prnF.q,oninput:()=>{prnF.q=qI.value;draw()}});
-  const draw=()=>{const M=prnMap(prnWork),S=new Map(q.map(o=>[o.id,prnState(M,o)])),s=prnF.q.trim().toUpperCase();
-    const live=q.filter(o=>o.dispatched!=='TRUE'),todo=live.filter(o=>!S.get(o.id).on),done=live.filter(o=>S.get(o.id).on);
-    const chip=(k,t)=>el('button',{type:'button',class:'fchip'+(prnF.show===k?' on':''),'aria-pressed':String(prnF.show===k),text:t,onclick:()=>{prnF.show=k;draw()}});
-    top.replaceChildren(el('h3',{text:'🖨️ Print checklist'}),el('p',{class:'hint',text:'New orders come here by themselves. Tick an order when its printing is finished.'}),
-      el('div',{class:'fchips'},chip('todo','Not printed ('+todo.length+')'),chip('done','Printed, not sent ('+done.length+')'),chip('all','All ('+live.length+')')));
-    const rows=(prnF.show==='todo'?todo:prnF.show==='done'?done:live).filter(o=>!s||[o.orderNo,o.customer,o.product].some(v=>String(v||'').toUpperCase().includes(s)));
-    list.replaceChildren(...(rows.length?rows.map(o=>{const r=S.get(o.id),n=dspAge(o,false),t=dspTarget(o),cb=el('input',{type:'checkbox',class:'bigcb','aria-label':'Printed '+(o.orderNo||'')});cb.checked=!!r.on;cb.disabled=!prnNos(o.orderNo).length;
-      cb.onchange=()=>{prnPend.set(o.id,{o,on:cb.checked});clearTimeout(prnTimer);prnTimer=setTimeout(()=>prnFlush(draw),900);draw()};
-      return el('div',{class:'dsp-card'},el('div',{class:'dsp-top'},el('label',{class:'cbwrap'},cb,el('span',{text:r.on?'Printed':'Tick'})),
-        el('div',{class:'dsp-main'},el('div',{class:'dsp-line'},el('b',{class:'mono',text:o.orderNo||'—'}),el('span',{class:'dsp-days',style:'color:'+(n>t?'#b42318':n===t?'#c77700':'var(--ok)'),text:n+'/'+t+'d'+(n>t?' · '+(n-t)+' late':n===t?' · today':'')})),
-          ...linesOf(o).map(l=>el('div',{text:(l.product||'—')+(+l.qty>1?' × '+l.qty:'')})),
-          el('div',{class:'hint',style:'margin:0',text:[o.customer,nm(o.staffId),dm(o.date)].filter(Boolean).join(' · ')+typeTag(o)}),
-          el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px'},r.wait?el('span',{class:'chip none',text:'Saving…'}):prnChip(r),r.on&&!r.wait?sentBtn(o):null))))})
-      :[el('div',{class:'empty',text:s?'No orders match.':prnF.show==='todo'?'Everything is printed ✓':'Nothing here.'})]))};
+  const B=prnBoard({orders:()=>prnOrders,work:()=>prnWork,nm,F:prnF,td:prnToday||todayStr,tick:true,sentBtn}),draw=B.draw;
   /* printed before the sales staff entered it: add the number here, it matches by itself when the order comes */
   const nI=el('input',{type:'text',placeholder:'e.g. BDC108','aria-label':'Order number not in the list',autocapitalize:'characters',style:'flex:1;min-width:0;text-transform:uppercase'});
   const nB=el('button',{class:'btn',type:'button',text:'Add as printed',style:'flex:0 0 auto',onclick:()=>{const no=nI.value.trim().toUpperCase(),k=prnNos(no);if(k.length!==1){toast('Type one order number, like BDC108');nI.focus();return}
-    const o=q.find(x=>prnNos(x.orderNo).some(y=>y.base===k[0].base&&y.sfx===k[0].sfx))||{id:'typed-'+no,orderNo:no};prnPend.set(o.id,{o,on:true});nI.value='';prnFlush(draw);draw()}});
-  box.append(top,el('div',{style:'margin-top:8px'},qI),list,el('details',{style:'margin-top:10px'},el('summary',{style:'cursor:pointer;font-weight:600;padding:8px 0',text:'Order not in the list?'}),el('div',{style:'display:flex;gap:8px'},nI,nB)));draw();return box}
+    const o=prnOrders.find(x=>prnNos(x.orderNo).some(y=>y.base===k[0].base&&y.sfx===k[0].sfx))||{id:'typed-'+no,orderNo:no};prnPend.set(o.id,{o,on:true});nI.value='';prnFlush(draw);draw()}});
+  return el('div',{class:'panel',style:'border:2px solid var(--accent)'},B.top,el('div',{style:'margin-top:8px'},B.qI),B.list,el('details',{style:'margin-top:10px'},el('summary',{style:'cursor:pointer;font-weight:600;padding:8px 0',text:'Order not in the list?'}),el('div',{style:'display:flex;gap:8px'},nI,nB)))}
+/* admin (Murshid, Mashida): same board in Dispatch, view only */
+function prnAdminPanel(nm){const js=Object.values(rpCache),seen=new Set(),O=js.flatMap(j=>j.orders||[]).filter(o=>!seen.has(o.id)&&seen.add(o.id)),W=js.flatMap(j=>j.work||[]);
+  const B=prnBoard({orders:()=>O,work:()=>W,nm,F:prnAF,td:todayStr,tick:false});
+  return el('details',{class:'panel',id:'prn-admin',open:prnAF.open!==false,ontoggle:e=>{prnAF.open=e.target.open}},el('summary',{style:'cursor:pointer;font-weight:700;padding:4px 0',text:'🖨️ Printing: orders and pieces'}),B.top,el('div',{style:'margin-top:8px'},B.qI),el('div',{style:'max-height:60vh;overflow:auto'},B.list))}
 
 /* ---- staff: design (Hiba) & production (Jaseera) ---- */
 function arenaQueue(d,reload){
   const out=[], nm=id=>{const s=(d.staffNames||[]).find(x=>x.id===id);return s?s.name:id};
   const q=(d.queue||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(d.cats.includes('Printing'))prnRemember(d);
   if(d.dsp){dspDays=d.dsp.days;holidays=d.dsp.holidays||{}}
   const why={};
   const rowOf=(o,btn)=>[el('tr',{},el('td',{},btn),el('td',{class:'mono',text:dm(o.date)}),el('td',{class:'mono',text:o.orderNo}),el('td',{text:o.product+typeTag(o)}),el('td',{text:(o.customer||'')}),el('td',{text:nm(o.staffId)})),
