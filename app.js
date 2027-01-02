@@ -472,28 +472,14 @@ function actionPlan(day,last7,prev7,T,list){
   }catch(e){box.replaceChildren(el('h3',{text:'🎯 Action plan'}),el('div',{class:'hint',text:'Could not work it out: '+e.message}))}})();
   return box;
 }
-/* Orders → "Ordered" in the Leadvyne CRM, by itself (owner only). Connect once: Leadvyne's own page asks the owner to allow it */
-let lvS=null,lvBusy=false,lvMsg='',lvLink='',lvDraw=()=>{}; /* kept outside the panel: the page is redrawn while the CRM numbers load */
+/* one line: is the Leadvyne CRM connected? Leads come in every hour; nothing to press here */
 function lvPanel(){
-  const box=el('div',{class:'panel',id:'lv-panel'});
-  const run=async(action,data,note)=>{if(lvBusy)return null;lvBusy=true;lvMsg=note||'';lvDraw();let j=null;try{j=await call(action,{adminPin,...(data||{})});lvMsg='';if(action!=='lvStart')lvS=j}catch(e){lvMsg=/Unknown action/i.test(e.message)?'The sheet script needs the new version first.':e.message}lvBusy=false;lvDraw();return j};
-  const B=(t,f,cls)=>el('button',{class:'btn'+(cls||''),type:'button',text:t,disabled:lvBusy,onclick:f});
-  const connect=async()=>{const j=await run('lvStart',null,'Asking Leadvyne…');if(j&&j.url&&j.url.startsWith('https://leadvyne-api-proxy.leadvyne.workers.dev/')){lvLink=j.url;lvDraw()}};
-  const draw=lvDraw=()=>{const s=lvS;box.replaceChildren(...[el('h3',{text:'🔗 Orders → Ordered in the CRM'}),
-    !s?el('p',{class:'hint',text:lvMsg||'Checking…'}):null,
-    s&&!s.connected?el('p',{class:'hint',text:'Connect once. Then every new order whose number is in the CRM is set to Ordered there by itself. Staff do nothing.'}):null,
-    s&&s.connected?el('p',{style:'margin:0;font-weight:600;color:'+(s.on?'var(--ok)':'var(--warn)'),text:(s.on?'✓ On':'Off')+' · connected to '+(s.who||'Leadvyne')+(s.write?'':' (view only)')}):null,
-    s&&s.connected?el('p',{class:'hint',text:s.done+' orders set to Ordered · '+s.waiting+' waiting. Checked every 5 minutes.'}):null,
-    s&&s.error?el('p',{role:'alert',style:'color:#b42318;font-weight:600;margin:0',text:s.error}):null,
-    s&&s.last&&s.last.length?el('p',{class:'hint',text:'Last: '+s.last.map(x=>x.orderNo+' '+({done:'✓',already:'✓ (already)',missing:'not found',error:'will try again'}[x.status]||x.status)).join(' · ')}):null,
-    s&&lvMsg?el('p',{class:'hint',role:'status',style:'font-weight:600',text:lvMsg}):null,
-    lvLink?el('div',{style:'display:grid;gap:6px'},el('p',{style:'margin:0;font-weight:600',text:'On the Leadvyne page choose “View and make changes”, then press Allow.'}),el('a',{class:'btn primary',href:lvLink,target:'_blank',rel:'noopener',style:'text-align:center;text-decoration:none',text:'Open Leadvyne and allow',onclick:()=>setTimeout(()=>{lvLink='';lvMsg='After you allow it, tap Refresh.';lvDraw()},400)})):null,
-    s?el('div',{class:'row',style:'flex-wrap:wrap'},
-      !s.connected||!s.write?(lvLink?null:B('Connect CRM',connect,' primary')):B(s.on?'Turn off':'Turn on',()=>run('lvSwitch',{on:!s.on})),
-      s.connected&&s.on&&s.waiting?B('Do it now',()=>run('lvSyncNow',null,'Working…')):null,
-      B('Refresh',()=>run('lvStatus')),
-      s.connected?B('Disconnect',e=>{const b=e.currentTarget;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to disconnect';return}run('lvOff')}):null):null].filter(Boolean))};
-  lvDraw();if(!lvS&&!lvBusy)run('lvStatus');return box;
+  const t=String((crmData&&crmData.synced)||''),m=t.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/);
+  const old=m?(Date.now()-new Date(m[1]+'T'+m[2]+':00+05:30').getTime())/36e5:null,newest=((crmData&&crmData.leads)||[]).reduce((a,l)=>String(l[1]||'')>a?String(l[1]):a,''),ok=old!==null&&old<4&&newest.slice(0,10)>=new Date(Date.now()-864e5+198e5).toISOString().slice(0,10);
+  const wait=!crmData&&!crmErr;
+  return el('div',{class:'panel',id:'lv-panel',style:'display:grid;gap:4px'},
+    el('p',{role:'status',style:'margin:0;font-weight:700;color:'+(wait?'var(--muted)':ok?'var(--ok)':'var(--warn)'),text:wait?'Checking the CRM…':ok?'✓ CRM connected':m?'⚠ CRM leads are not coming in':'⚠ Could not check the CRM'}),
+    wait?null:el('p',{class:'hint',style:'margin:0',text:m?'Leads updated '+dm(m[1])+', '+t12(m[2])+(ok?'. Orders move to Ordered every evening.':'. Ask Claude to check the CRM.'):'Tap Reload CRM to try again.'}));
 }
 /* 📊 CRM Center: leads from the Leadvyne CRM sheet, orders only from the app (matched by phone, last 10 digits).
    Five parts, each switched on/off by the owner (⚙️ at the bottom). Loaded once; Refresh loads it again. */
