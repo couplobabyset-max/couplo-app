@@ -415,7 +415,7 @@ function cleanOrder_(o) {
     product: t(o.product).toUpperCase(), qty: Number(o.qty) || 1, amount: Number(o.amount) || 0, note: t(o.note), items: '',
     payment: t(o.payment) === 'cod' || t(o.payment) === 'prepaid' ? t(o.payment) : '',   // Prepaid / COD from the order form
     discount: Math.max(0, Number(o.discount) || 0) || '', advance: Math.max(0, Number(o.advance) || 0) || '',
-    crm: t(o.crm) === 'done' || t(o.crm) === 'none' ? t(o.crm) : '' };   // Dec 2026: discount (premium only) + advance received
+    crm: crmClean_(o.crm) };   // Dec 2026: discount (premium only) + advance received
   /* several products in one order: keep the list, and product / qty / amount become the joined name and the totals */
   var it = Array.isArray(o.items) ? o.items : [];
   if (typeof o.items === 'string') { try { it = JSON.parse(o.items || '[]'); } catch (e) { it = []; } }
@@ -431,10 +431,60 @@ function cleanOrder_(o) {
   ordersHeader_();
   return r;
 }
-/* CRM mark (Jan 2027): 'done' = lead changed to "Order placed" in Leadvyne, 'none' = customer is not in the CRM (Instagram / organic).
-   New orders dated from CRM_FROM cannot be saved without it. Older orders are left alone. */
-var CRM_FROM = '2027-01-01';
-function crmMissing_(o, date) { return date >= CRM_FROM && !o.crm ? 'Choose the CRM option first. If you cannot see it, close the app fully and open it again.' : ''; }
+/* Customer source (2 Jan 2027, in the "crm" column). The app looks the phone number up by itself in the Leadvyne leads sheet; staff never open the CRM.
+   'crm' = the number is in the CRM. Not in the CRM → staff choose: insta, old, ref, direct, web, shop, 'other:<text>', or 'other_no:<number>' (chatted from
+   another number, which must be in the CRM). Older marks: 'done' (staff said CRM updated), 'none' (staff said not in the CRM).
+   New orders dated from CRM_FROM need it. Edits and older orders are never stopped. */
+var CRM_FROM = '2027-01-01', CRM_SRC = { crm: 1, done: 1, none: 1, insta: 1, old: 1, ref: 1, direct: 1, web: 1, shop: 1 };
+function crmClean_(v) {
+  v = String(v == null ? '' : v).trim(); if (CRM_SRC[v]) return v;
+  var m = v.match(/^other_no:(.*)$/); if (m) { var d = m[1].replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 ? 'other_no:' + d : ''; }
+  m = v.match(/^other:([\s\S]*)$/); if (m) { var x = m[1].replace(/\s+/g, ' ').trim().slice(0, 80); return x.length >= 3 ? 'other:' + x : ''; }
+  return '';
+}
+function crmPhone_(v) { var d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+/* one number in the Leadvyne leads sheet → { name, who, date } (newest row) or null. Found is kept 6 hours, not found only 1 minute (the lead may come in any time) */
+function crmLook_(phone) {
+  var p = crmPhone_(phone); if (!p) return null;
+  var cache = CacheService.getScriptCache(), ck = 'crmf_' + p, hit = cache.get(ck);
+  if (hit) return hit === '-' ? null : JSON.parse(hit);
+  var sh = SpreadsheetApp.openById(LEAD_CRM_ID).getSheetByName('Sheet1'), last = sh.getLastRow(), w = sh.getLastColumn(), best = null;
+  var head = sh.getRange(1, 1, 1, w).getValues()[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  var cP = head.indexOf('phone'), cN = head.indexOf('name'), cW = head.indexOf('assigned to'), cD = head.indexOf('date');
+  if (cP < 0) throw new Error('CRM sheet: Phone column not found');
+  if (last > 1) sh.getRange(2, cP + 1, last - 1, 1).createTextFinder(p).findAll().forEach(function (c) {
+    var r = sh.getRange(c.getRow(), 1, 1, w).getValues()[0]; if (crmPhone_(r[cP]) !== p) return;
+    var d = cD >= 0 ? r[cD] : ''; if (d && !(d instanceof Date)) d = new Date(String(d).trim().replace(' ', 'T'));
+    var ds = d && !isNaN(d) ? Utilities.formatDate(d, TZ, 'yyyy-MM-dd') : '';
+    if (!best || ds > best.date) best = { name: cN >= 0 ? String(r[cN] || '').slice(0, 60) : '', who: cW >= 0 ? String(r[cW] || '') : '', date: ds };
+  });
+  cache.put(ck, best ? JSON.stringify(best) : '-', best ? 21600 : 60);
+  return best;
+}
+/* order form: is this number in the CRM, and did it order before? */
+function crmFind_(phone, skipId) {
+  var p = crmPhone_(phone); if (!p) return { ok: false, error: 'Type the full phone number' };
+  var days = {}, last = '';
+  rows_('Orders').forEach(function (o) { if (o.id !== skipId && crmPhone_(o.phone) === p && o.date) { days[o.date] = 1; if (o.date > last) last = o.date; } });
+  return { ok: true, lead: crmLook_(p), old: Object.keys(days).length, oldLast: last };
+}
+/* sets o.crm from the real CRM sheet; gives back an error text when a NEW order still needs the staff's answer. If the CRM sheet cannot be read, the staff's answer is used */
+function crmResolve_(o, date, isNew, old) {
+  if (old && !o.crm) o.crm = old.crm || '';
+  if (date < CRM_FROM) return '';
+  if (old && o.crm === (old.crm || '') && crmPhone_(o.phone) === crmPhone_(old.phone)) return '';
+  var ask = 'This number is not in the CRM. Choose where the customer came from. If you cannot see the choices, close the app fully and open it again.';
+  var hit = null, read = true;
+  try { hit = crmLook_(o.phone); } catch (e) { read = false; }
+  if (hit) { o.crm = 'crm'; return ''; }
+  if (!isNew) return '';
+  if (!o.crm) return ask;
+  if (!read) return '';
+  if (o.crm === 'crm' || o.crm === 'done') return ask;
+  if (o.crm.indexOf('other_no:') === 0) { var h2 = null; try { h2 = crmLook_(o.crm.slice(9)); } catch (e) { return ''; }
+    if (!h2) return 'The other number is not in the CRM either. Check it, or choose where the customer came from.'; }
+  return '';
+}
 /* one product line per entry — old orders have no items, so they give themselves back */
 function orderItems_(o) {
   var it = []; try { it = JSON.parse(o.items || '[]'); } catch (e) {}
@@ -504,7 +554,7 @@ function doGet(e) {
 
 /* actions that only read: they never wait in the queue, so the check-in screen refresh
    and reports don't slow down people who are saving */
-var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1, opAlerts: 1 };
+var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, crmFind: 1, myCrmFind: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1, opAlerts: 1 };
 /* these only read unless b.set is sent, so looking at them does not hold up someone who is saving an order */
 var READ_UNLESS_SET = { couriers: 1, planCfg: 1, dispatchDays: 1, reportSettings: 1 };
 function onlyReads_(b) { return !!READ_ONLY[b.action] || (!!READ_UNLESS_SET[b.action] && !b.set) || (b.action === 'unlockDates' && !b.staffId); }
@@ -634,7 +684,7 @@ function handle_(b) {
     case 'salesStaff':
       return { ok: true, staff: staffList_().filter(function (s) { return s.sales && !hasLeft_(s, n.date); })
         .map(function (s) { return { id: s.id, name: s.name, order: s.order, hasPin: !!s.pin }; }) };
-    case 'staffLogin': case 'addOrder': case 'myOrders': case 'editOrder': case 'askUnlock': case 'myCustomers': case 'editCustomer': case 'setFirstMsg': case 'myCallList': case 'logCall': {
+    case 'staffLogin': case 'addOrder': case 'myOrders': case 'editOrder': case 'askUnlock': case 'myCustomers': case 'editCustomer': case 'setFirstMsg': case 'myCallList': case 'logCall': case 'myCrmFind': {
       var me = staffList_().filter(function (x) { return x.id === b.staffId && x.sales; })[0];
       if (!me) return { ok: false, error: 'Not a sales staff' };
       if (me.pin && String(me.pin) !== String(b.pin)) return { ok: false, error: 'Wrong PIN' };
@@ -642,6 +692,7 @@ function handle_(b) {
       if (b.action === 'staffLogin') return { ok: true, name: me.name };
       if (b.action === 'myCallList') return crmCallList_(me, n);
       if (b.action === 'logCall') return crmLogCall_(me, b, n);
+      if (b.action === 'myCrmFind') return crmFind_(b.phone, b.id);
       if (b.action === 'askUnlock') {
         if (unlocked_(me.id, n)) return { ok: true, unlocked: true };
         var prev = unlockReq_(me.id, n); if (prev) return { ok: true, asked: true, again: true };
@@ -696,7 +747,7 @@ function handle_(b) {
       if (pickD && !okD && b.action === 'addOrder') return { ok: false, error: 'Orders older than yesterday need admin to unlock dates for you today.' };
       if (b.action === 'addOrder') {
         var od = okD ? pickD : n.date;
-        var noCrm = crmMissing_(o, od); if (noCrm) return { ok: false, error: noCrm };
+        var noCrm = crmResolve_(o, od, true, null); if (noCrm) return { ok: false, error: noCrm };
         var dupO = dupOrder_(o, od, me.id); if (dupO) return { ok: false, error: dupOrderMsg_(dupO, me.id) };
         var mine = rows_('Orders').filter(function (x) { return x.staffId === me.id && x.date === od; }).length;
         o.id = 'o' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
@@ -710,7 +761,7 @@ function handle_(b) {
       var old = rows_('Orders').filter(function (x) { return x.id === b.order.id; })[0];
       if (!old || old.staffId !== me.id) return { ok: false, error: 'Order not found' };
       if (old.date.indexOf(month) !== 0) return { ok: false, error: 'Only this month\'s orders can be changed' };
-      if (!o.crm) o.crm = old.crm || '';
+      crmResolve_(o, old.date, false, old);
       o.id = old.id; o.orderNo = String(b.order.orderNo || '').trim().toUpperCase() || old.orderNo; o.date = okD ? pickD : old.date; o.staffId = old.staffId; o.dispatched = b.order.dispatched ? 'TRUE' : 'FALSE'; o.createdAt = old.createdAt;
       keepStages_(o, old, n);
       upsert_('Orders', o);
@@ -774,6 +825,7 @@ function handle_(b) {
     case 'ipStatus': return ipStatusAction_();       // India Post: is the API connected
     case 'aiAsk': return aiAsk_(b, mgr, can, n);
     case 'leadMatch': return leadMatch_();
+    case 'crmFind': return crmFind_(b.phone, b.id);
     case 'saveFirstMsg': return fmSave_(b.phone, b.date, 'admin', n);
     case 'adSpendByAd': return adSpendByAd_(String(b.from || ''), String(b.to || ''));
     case 'crmCenter': return crmCenter_(mgr, n);
@@ -798,10 +850,10 @@ function handle_(b) {
       if (!so.date) so.date = n.date;
       var isNew = !b.order.id;
       if (isNew) { var dupS = dupOrder_(so, so.date, so.staffId); if (dupS) return { ok: false, error: dupOrderMsg_(dupS, so.staffId) }; }
-      if (isNew) { var noCrmS = crmMissing_(so, so.date); if (noCrmS) return { ok: false, error: noCrmS }; }
+      if (isNew) { var noCrmS = crmResolve_(so, so.date, true, null); if (noCrmS) return { ok: false, error: noCrmS }; }
       if (isNew && !so.createdAt) so.createdAt = n.date + ' ' + n.time;
       var oldS = isNew ? null : rows_('Orders').filter(function (x) { return x.id === so.id; })[0];
-      if (oldS && !so.crm) so.crm = oldS.crm || '';
+      if (oldS) crmResolve_(so, oldS.date, false, oldS);
       keepStages_(so, oldS, n);
       upsert_('Orders', so);
       opAuto_(so, mgr ? mgr.name : 'Admin', n);
@@ -1786,7 +1838,7 @@ function arenaAdminAction_(b, n) {
 var TABS = ['dash', 'arena', 'reports', 'register', 'orders', 'products', 'work', 'sales', 'salary', 'staff', 'ai', 'cash'];
 var ACTION_TAB = {
   month: '*', reportSettings: '*',
-  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', couriers: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders', setDelay: 'orders', dispatchDays: 'orders',
+  allOrders: 'orders', ipTrack: 'orders', ipTariff: 'orders', ipSync: 'orders', ipStatus: 'orders', leadMatch: 'orders', crmFind: 'orders', saveFirstMsg: 'orders', setCod: 'orders', setTrack: 'orders', couriers: 'orders', saveOrder: 'orders', deleteOrder: 'orders', setDispatched: 'orders', setDelay: 'orders', dispatchDays: 'orders',
   saveAtt: 'register', deleteAtt: 'register', saveHoliday: 'register',
   saveSales: 'sales', savePay: 'salary', emailSlips: 'salary',
   saveStaff: 'staff',
