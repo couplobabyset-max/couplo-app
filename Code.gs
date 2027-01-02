@@ -16,6 +16,7 @@ var SHEETS = {
   Work:       ['key','date','staffId','taskId','value','updatedAt'],
   Settings:   ['key','value'],
   Capi:       ['id','status','sentAt','orderNo','value','note'],   // Meta Conversions API log — one row per order sent
+  CrmSync:    ['id','orderNo','phone','leadId','status','was','tries','at'],   // one row per order whose lead was set to "Ordered" in Leadvyne (status done | already | missing | error)
   FirstMsg:   ['phone','date','staffId','updatedAt'],   // first WhatsApp message date typed by staff after checking WhatsApp, for customers not in the CRM sheet
   EditLog:    ['time','action','staff','date','before','after'],   // every admin change to attendance / attendance settings (cannot be changed from the app)
   /* ---- Weekly Arena (Nov 2026) ---- */
@@ -537,6 +538,7 @@ function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 /* ---------- API ---------- */
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  if (p.state && (p.code || p.error)) return lvBack_(p); // Leadvyne sends the owner back here after Allow
   if (p.a === 'unlock') {
     var lock = LockService.getScriptLock(); lock.waitLock(25000);
     try {
@@ -554,7 +556,7 @@ function doGet(e) {
 
 /* actions that only read: they never wait in the queue, so the check-in screen refresh
    and reports don't slow down people who are saving */
-var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, crmFind: 1, myCrmFind: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1, opAlerts: 1 };
+var READ_ONLY = { ipPincode: 1, ipTariff: 1, logError: 1, publicTrack: 1, kiosk: 1, portalStaff: 1, salesStaff: 1, portalLogin: 1, myData: 1, staffLogin: 1, myOrders: 1, myCustomers: 1, myCallList: 1, adminCheck: 1, month: 1, allOrders: 1, leadMatch: 1, crmFind: 1, myCrmFind: 1, lvStatus: 1, lvStart: 1, lvSyncNow: 1, adSpendByAd: 1, crmCenter: 1, arenaMe: 1, arenaAdmin: 1, aiAsk: 1, opAlerts: 1 };
 /* these only read unless b.set is sent, so looking at them does not hold up someone who is saving an order */
 var READ_UNLESS_SET = { couriers: 1, planCfg: 1, dispatchDays: 1, reportSettings: 1 };
 function onlyReads_(b) { return !!READ_ONLY[b.action] || (!!READ_UNLESS_SET[b.action] && !b.set) || (b.action === 'unlockDates' && !b.staffId); }
@@ -834,6 +836,11 @@ function handle_(b) {
       var pv = {}; try { pv = JSON.parse(setting_('planCfg') || '{}') || {}; } catch (e) { pv = {}; }
       return { ok: true, cfg: pv };
     }
+    case 'lvStatus': return lvStatus_();      // these five: owner only (not in ACTION_TAB)
+    case 'lvStart': return lvStart_();
+    case 'lvSyncNow': return lvSyncNow_();
+    case 'lvSwitch': return lvSwitch_(!!b.on);
+    case 'lvOff': return lvOff_();
     case 'crmSettings': { // owner only (not in ACTION_TAB): which CRM Center parts show, and the monthly sales target in rupees
       var cc = crmCfg_(), inp = b.cfg || {};
       CRM_MODS.forEach(function (k) { if (inp.mods && k in inp.mods) cc.mods[k] = !!inp.mods[k]; });
@@ -1090,6 +1097,145 @@ function syncLeadvyneLeads() {
     upsert_('Settings', { key: 'leadSyncLast', value: now_().date + ' ' + now_().time });
     return { ok: true, days: Object.keys(count).length, notMatched: unknown };
   } finally { lock.releaseLock(); }
+}
+/* ---------- Leadvyne CRM: an order in the app sets the customer's lead to "Ordered" (2 Jan 2027) ----------
+   Uses Leadvyne's own connection (MCP + OAuth). The owner connects it once: CRM Center → Connect CRM → Allow on Leadvyne's page.
+   This code uses only two of its tools: find a lead by phone, and change a lead's stage to Ordered. It never sends messages and never changes anything else.
+   The login keys stay in Script Properties on the server; no phone ever gets them. Every 5 minutes lvSync() takes the new orders whose number is in the CRM. */
+var LV_URL = 'https://leadvyne-api-proxy.leadvyne.workers.dev', LV_STAGE = 'won'; // "won" is shown as Ordered
+function lvP_() { return PropertiesService.getScriptProperties(); }
+function lvB64_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
+function lvRand_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); }
+function lvApp_() { return setting_('appUrl') || 'https://script.google.com/macros/s/AKfycbxUUZvu5SU3GLEFSZSFeUFdrLXy0WrOfPlFVGlL_gKnX2oK84mGf08HiD30jdDs4OEX/exec'; }
+function lvPost_(path, form, json) {
+  var r = UrlFetchApp.fetch(LV_URL + path, { method: 'post', contentType: json ? 'application/json' : 'application/x-www-form-urlencoded', payload: json ? JSON.stringify(form) : form, muteHttpExceptions: true });
+  var j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+  return { code: r.getResponseCode(), j: j, why: String(j.error_description || j.error || ('code ' + r.getResponseCode())).slice(0, 200) };
+}
+function lvStart_() {
+  var back = lvApp_(), cl = lvP_().getProperty('LV_CLIENT');
+  if (!cl) {
+    var r = lvPost_('/oauth/register', { client_name: 'Couplo app', redirect_uris: [back], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }, true);
+    if (!r.j.client_id) return { ok: false, error: 'Leadvyne did not accept the Couplo app: ' + r.why };
+    cl = r.j.client_id; lvP_().setProperty('LV_CLIENT', cl);
+  }
+  var st = lvRand_(), ver = lvRand_(), ch = lvB64_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ver, Utilities.Charset.US_ASCII));
+  lvP_().setProperty('LV_STATE', JSON.stringify({ s: st, v: ver, t: Date.now() }));
+  var q = { response_type: 'code', client_id: cl, redirect_uri: back, scope: 'leadvyne.read leadvyne.write', state: st, code_challenge: ch, code_challenge_method: 'S256', resource: LV_URL + '/mcp' };
+  return { ok: true, url: LV_URL + '/oauth/authorize?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&') };
+}
+function lvKeep_(j) {
+  var o = { LV_ACCESS: j.access_token, LV_EXP: String(Date.now() + (Number(j.expires_in) || 3600) * 1000) };
+  if (j.refresh_token) o.LV_REFRESH = j.refresh_token;
+  lvP_().setProperties(o, false);
+}
+function lvBack_(p) {
+  var say = function (ok, t) { return HtmlService.createHtmlOutput('<div style="font-family:Arial,sans-serif;font-size:20px;padding:40px;text-align:center">' + (ok ? '✅ ' : '⚠️ ') + String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>').setTitle('Couplo CRM'); };
+  var s = {}; try { s = JSON.parse(lvP_().getProperty('LV_STATE') || '{}'); } catch (e) {}
+  if (!s.s || s.s !== p.state || Date.now() - s.t > 20 * 60000) return say(false, 'This link is old. Open the Couplo app → CRM Center → Connect CRM again.');
+  lvP_().deleteProperty('LV_STATE');
+  if (p.error) return say(false, 'Not connected: ' + String(p.error_description || p.error).slice(0, 200));
+  var r = lvPost_('/oauth/token', { grant_type: 'authorization_code', code: p.code, redirect_uri: lvApp_(), client_id: lvP_().getProperty('LV_CLIENT'), code_verifier: s.v, resource: LV_URL + '/mcp' });
+  if (!r.j.access_token) return say(false, 'Not connected: ' + r.why);
+  lvKeep_(r.j);
+  try {
+    var me = lvTool_('leadvyne_get_account', {}), w = /change/i.test(String(me.claude_access || ''));
+    lvP_().setProperties({ LV_WHO: String(me.business || ''), LV_WRITE: w ? '1' : '', LV_ERR: '' }, false);
+    if (!w) { lvSwitch_(false); return say(false, 'Connected to ' + (me.business || 'Leadvyne') + ', but only to view. To set orders to Ordered, connect again and choose "View and make changes".'); }
+    lvSwitch_(true);
+    return say(true, 'Connected to ' + (me.business || 'Leadvyne') + '. New orders will be set to Ordered in the CRM by themselves. You can close this page.');
+  } catch (e) { return say(false, 'Allowed, but the CRM did not answer: ' + String(e.message || e).slice(0, 200)); }
+}
+function lvToken_() {
+  var get = function () { return lvP_().getProperties(); }, p = get();
+  if (!p.LV_REFRESH && !p.LV_ACCESS) throw new Error('CRM is not connected');
+  if (p.LV_ACCESS && Number(p.LV_EXP) > Date.now() + 60000) return p.LV_ACCESS;
+  var lk = LockService.getUserLock(); lk.waitLock(20000); // one refresh at a time: the refresh key may change each time
+  try {
+    p = get(); if (p.LV_ACCESS && Number(p.LV_EXP) > Date.now() + 60000) return p.LV_ACCESS;
+    if (!p.LV_REFRESH) throw new Error('CRM login ended. Connect it again');
+    var r = lvPost_('/oauth/token', { grant_type: 'refresh_token', refresh_token: p.LV_REFRESH, client_id: p.LV_CLIENT, resource: LV_URL + '/mcp' });
+    if (!r.j.access_token) { if (r.code === 400 || r.code === 401) { lvP_().deleteProperty('LV_REFRESH'); lvP_().deleteProperty('LV_ACCESS'); throw new Error('CRM login ended. Connect it again'); } throw new Error('CRM login: ' + r.why); }
+    lvKeep_(r.j); return r.j.access_token;
+  } finally { lk.releaseLock(); }
+}
+var LV_SID_ = null, LV_TOOLS = { leadvyne_get_account: 1, leadvyne_search_leads: 1, leadvyne_update_lead: 1 };
+function lvRpc_(method, params, id) {
+  var h = { Authorization: 'Bearer ' + lvToken_(), Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' }; if (LV_SID_) h['Mcp-Session-Id'] = LV_SID_;
+  var body = { jsonrpc: '2.0', method: method, params: params || {} }; if (id) body.id = id;
+  var r = UrlFetchApp.fetch(LV_URL + '/mcp', { method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(body), muteHttpExceptions: true });
+  var c = r.getResponseCode(), t = r.getContentText(), hd = r.getHeaders(), sid = hd['Mcp-Session-Id'] || hd['mcp-session-id']; if (sid) LV_SID_ = sid;
+  if (c >= 400) throw new Error('CRM answered with code ' + c);
+  if (!id) return null;
+  var j = null; if (/^\s*\{/.test(t)) j = JSON.parse(t); else t.split(/\r?\n/).forEach(function (l) { if (l.indexOf('data:') === 0) { try { var x = JSON.parse(l.slice(5)); if (x.id === id) j = x; } catch (e) {} } });
+  if (!j) throw new Error('CRM gave an empty answer'); if (j.error) throw new Error('CRM: ' + String(j.error.message || '').slice(0, 200));
+  return j.result;
+}
+var LV_READY_ = false;
+function lvTool_(name, args) {
+  if (!LV_TOOLS[name]) throw new Error('Not allowed');
+  if (!LV_READY_) { lvRpc_('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Couplo app', version: '1' } }, 1); try { lvRpc_('notifications/initialized', {}); } catch (e) {} LV_READY_ = true; }
+  var r = lvRpc_('tools/call', { name: name, arguments: args }, 2), txt = ((r.content || [])[0] || {}).text || '';
+  if (r.isError) throw new Error('CRM: ' + txt.slice(0, 200));
+  return r.structuredContent || JSON.parse(txt);
+}
+/* one customer → Ordered. Only an exact number match counts */
+function lvOrdered_(phone) {
+  var p = crmPhone_(phone), l = (lvTool_('leadvyne_search_leads', { query: p, limit: 10 }).leads || []).filter(function (x) { return crmPhone_(x.phone) === p; })[0];
+  if (!l) return { status: 'missing', leadId: '', was: '' };
+  if (String(l.stage).toLowerCase() === LV_STAGE) return { status: 'already', leadId: l.lead_id, was: l.stage };
+  lvTool_('leadvyne_update_lead', { lead_id: l.lead_id, stage: LV_STAGE });
+  return { status: 'done', leadId: l.lead_id, was: l.stage || '' };
+}
+function lvSheet_() {
+  var sh = sh_('CrmSync'); if (sh) return sh;
+  sh = SpreadsheetApp.getActiveSpreadsheet().insertSheet('CrmSync');
+  sh.getRange(1, 1, 1, SHEETS.CrmSync.length).setValues([SHEETS.CrmSync]).setFontWeight('bold'); sh.setFrozenRows(1); return sh;
+}
+/* orders entered since the switch went on, whose number (or the other number) is in the CRM, and not finished yet */
+function lvTodo_() {
+  var since = setting_('lvSince'), log = {}; if (!since) return [];
+  if (sh_('CrmSync')) rows_('CrmSync').forEach(function (r) { log[r.id] = r; });
+  return rows_('Orders').filter(function (o) {
+    var c = String(o.crm || ''); if (String(o.createdAt || '') < since || !(c === 'crm' || c === 'done' || c.indexOf('other_no:') === 0)) return false;
+    var r = log[o.id]; return !r || (r.status !== 'done' && r.status !== 'already' && Number(r.tries || 0) < 10);
+  }).map(function (o) { return { o: o, r: log[o.id] || null, phone: String(o.crm).indexOf('other_no:') === 0 ? String(o.crm).slice(9) : o.phone }; });
+}
+function lvSync() { // runs every 5 minutes
+  if (setting_('lvOn') !== 'TRUE') return { done: 0, left: 0 };
+  var lk = LockService.getDocumentLock(); if (lk && !lk.tryLock(1000)) return { done: 0, left: 0, busy: true };
+  var done = 0, t0 = Date.now(), todo = [], err = '';
+  try {
+    todo = lvTodo_(); if (todo.length) lvSheet_();
+    for (var i = 0; i < todo.length && Date.now() - t0 < 120000; i++) {
+      var x = todo[i], n = now_(), res;
+      try { res = lvOrdered_(x.phone); } catch (e) { err = String(e.message || e); if (/not connected|login/i.test(err)) break; res = { status: 'error', leadId: '', was: '' }; }
+      if (res.status === 'done' || res.status === 'already') done++;
+      upsert_('CrmSync', { id: x.o.id, orderNo: x.o.orderNo, phone: crmPhone_(x.phone), leadId: res.leadId, status: res.status, was: res.was, tries: Number(x.r && x.r.tries || 0) + 1, at: n.date + ' ' + n.time });
+    }
+    if (todo.length) lvP_().setProperty('LV_ERR', err);
+  } finally { if (lk) lk.releaseLock(); }
+  return { done: done, left: todo.length - done, error: err };
+}
+function lvSyncNow_() { var r = lvSync(); if (r.busy) return { ok: false, error: 'Already working. Try again in a minute.' }; delete MEMO_.CrmSync; var s = lvStatus_(); s.justDone = r.done; return s; }
+function lvSwitch_(on) {
+  if (on) { var p = lvP_().getProperties(); if (!p.LV_REFRESH && !p.LV_ACCESS) return { ok: false, error: 'Connect the CRM first' }; if (!p.LV_WRITE) return { ok: false, error: 'Connect again and choose "View and make changes"' }; }
+  upsert_('Settings', { key: 'lvOn', value: on ? 'TRUE' : 'FALSE' });
+  if (on && !setting_('lvSince')) upsert_('Settings', { key: 'lvSince', value: now_().date + ' 00:00' });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'lvSync') ScriptApp.deleteTrigger(t); });
+  if (on) ScriptApp.newTrigger('lvSync').timeBased().everyMinutes(5).create();
+  return lvStatus_();
+}
+function lvOff_() {
+  var p = lvP_().getProperties();
+  try { if (p.LV_REFRESH) lvPost_('/oauth/revoke', { token: p.LV_REFRESH, client_id: p.LV_CLIENT }); } catch (e) {}
+  ['LV_REFRESH', 'LV_ACCESS', 'LV_EXP', 'LV_WHO', 'LV_WRITE', 'LV_ERR', 'LV_STATE'].forEach(function (k) { lvP_().deleteProperty(k); });
+  return lvSwitch_(false);
+}
+function lvStatus_() {
+  var p = lvP_().getProperties(), l = sh_('CrmSync') ? rows_('CrmSync') : [], td = lvTodo_();
+  return { ok: true, connected: !!(p.LV_REFRESH || p.LV_ACCESS), who: p.LV_WHO || '', write: !!p.LV_WRITE, on: setting_('lvOn') === 'TRUE', error: p.LV_ERR || '',
+    done: l.filter(function (r) { return r.status === 'done' || r.status === 'already'; }).length, waiting: td.length, last: l.slice(-5).reverse().map(function (r) { return { orderNo: r.orderNo, status: r.status, at: r.at }; }) };
 }
 /* ---------- Customers tab: when did each customer first message us, and from which ad ----------
    Reads the Leadvyne CRM sheet ("COUPLO LEADS CRM": Phone, Date, Ad ID, Assigned To) and returns, per phone
@@ -1993,6 +2139,8 @@ function healthCheck() {
   var leadsY = rows_('Sales').filter(function (r) { return r.date === yd; }).length;
   lines.push('Lead counts synced for yesterday: ' + (leadsY ? 'yes' : 'NO'));
   if (!leadsY && new Date().getDay() !== 1) problems.push('Leadvyne lead sync has no data for yesterday');
+  /* CRM: orders → Ordered */
+  var lv = lvStatus_(); if (lv.connected || lv.error) { lines.push('CRM auto Ordered: ' + (lv.on ? 'on' : 'off') + ' · ' + lv.done + ' done' + (lv.error ? ' · ' + lv.error : '')); if (lv.error) problems.push('CRM auto Ordered: ' + lv.error); }
   /* 5. backup */
   var b = backupSheet_(); lines.push('Backup: ' + b);
   if (/fail/i.test(b)) problems.push('Backup failed');
